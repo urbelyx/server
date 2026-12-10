@@ -31,7 +31,7 @@ async function seed() {
   ids.lamp = await wt('lamp', ids.zheu);
 }
 
-const newTask = (workTypeId: string) => ({ workTypeId, title: 'Течь', address: { text: 'ул. Выдуманная, 1' } });
+const newTask = (workTypeId: string | undefined) => ({ workTypeId, title: 'Течь', address: { text: 'ул. Выдуманная, 1' } });
 
 beforeAll(async () => {
   if (!url) return;
