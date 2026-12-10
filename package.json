@@ -16,7 +16,7 @@
     "migrations": "node scripts/check-migrations.mjs",
     "rules": "npm run size && npm run imports && npm run migrations",
     "test": "vitest run --exclude '**/*.db.test.ts'",
-    "test:db": "vitest run db.test",
+    "test:db": "vitest run db.test --no-file-parallelism",
     "contract:sync": "node scripts/sync-contract.mjs",
     "check": "npm run rules && npm run lint && npm run typecheck && npm test"
   },

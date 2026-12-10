@@ -6,6 +6,7 @@ const config = readConfig();
 const pool = config.databaseUrl ? createPool(config.databaseUrl) : null;
 const app = buildApp({
   version: config.version,
+  pool,
   pingDb: pool ? async () => void (await pool.query('select 1')) : undefined,
 });
 

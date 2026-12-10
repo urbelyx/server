@@ -38,6 +38,30 @@ jobs:
       - name: Тесты и соответствие договору
         run: npm test
 
+  contract:
+    name: Копия договора совпадает с api
+    runs-on: ubuntu-latest
+    env:
+      REDOCLY_TELEMETRY: 'off'
+    steps:
+      - uses: actions/checkout@v5
+      - name: Какой коммит api
+        id: src
+        run: echo "commit=$(node -p "require('./contract/source.json').commit")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          repository: urbelyx/api
+          ref: ${{ steps.src.outputs.commit }}
+          path: api-src
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Собрать договор
+        working-directory: api-src
+        run: npm ci && npm run bundle && npm run rights
+      - name: Сверить
+        run: node scripts/check-contract.mjs api-src/dist
+
   database:
     name: Миграции и журнал на настоящей базе
     runs-on: ubuntu-latest

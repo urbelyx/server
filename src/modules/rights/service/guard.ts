@@ -1,12 +1,15 @@
 import type { Operation } from '../../../contract/index.ts';
 import { hasPermission } from './grants.ts';
 
-/** Кто делает запрос. Заполняется входом; пока вход не сделан, всегда null. */
+export type Position = 'worker' | 'master' | 'chief';
+
+/** Кто делает запрос: сотрудник организации. Заполняется входом (модуль auth). */
 export interface Principal {
   userId: string;
   orgId: string;
   name: string;
   roles: string[];
+  memberships: { serviceId: string; position: Position }[];
 }
 
 export type Decision =

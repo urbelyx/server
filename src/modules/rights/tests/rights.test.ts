@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../../../app.ts';
 import { authorize, grantsForRoles, type Principal } from '../index.ts';
 
-const worker: Principal = { userId: 'u1', orgId: 'o1', name: 'Тест Работник', roles: ['worker'] };
+const worker: Principal = { userId: 'u1', orgId: 'o1', name: 'Тест Работник', roles: ['worker'], memberships: [] };
 const asUser = (p: Principal) => buildApp({ authenticate: async () => p });
 
 describe('проверка прав по договору', () => {

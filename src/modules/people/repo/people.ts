@@ -1,0 +1,105 @@
+import type { Queryable } from '../../../db/pool.ts';
+import type { Position } from '../../rights/index.ts';
+
+export interface Membership {
+  serviceId: string;
+  position: Position;
+}
+
+export interface Person {
+  id: string;
+  orgId: string;
+  name: string;
+  phone: string | null;
+  loginSubject: string | null;
+  roles: string[];
+  memberships: Membership[];
+  active: boolean;
+  createdAt: string;
+}
+
+const SELECT = `select p.id, p.org_id as "orgId", p.name, p.phone, p.login_subject as "loginSubject",
+  p.roles, p.active, p.created_at as "createdAt",
+  coalesce(json_agg(json_build_object('serviceId', m.service_id, 'position', m.position))
+    filter (where m.service_id is not null), '[]') as memberships
+  from core.people p left join core.service_members m on m.person_id = p.id`;
+
+export interface PeopleFilter {
+  serviceIds: string[] | null;
+  serviceId?: string;
+  active?: boolean;
+}
+
+export async function listPeople(db: Queryable, f: PeopleFilter): Promise<Person[]> {
+  const { rows } = await db.query<Person>(
+    `${SELECT}
+     where ($1::uuid[] is null or exists (select 1 from core.service_members x
+              where x.person_id = p.id and x.service_id = any($1)))
+       and ($2::uuid is null or exists (select 1 from core.service_members y
+              where y.person_id = p.id and y.service_id = $2))
+       and ($3::boolean is null or p.active = $3)
+     group by p.id order by p.name, p.id`,
+    [f.serviceIds, f.serviceId ?? null, f.active ?? null],
+  );
+  return rows;
+}
+
+export async function getPerson(db: Queryable, id: string): Promise<Person | null> {
+  const { rows } = await db.query<Person>(`${SELECT} where p.id = $1 group by p.id`, [id]);
+  return rows[0] ?? null;
+}
+
+export interface PersonFields {
+  name?: string;
+  phone?: string | null;
+  loginSubject?: string | null;
+  roles?: string[];
+  active?: boolean;
+}
+
+export async function insertPerson(db: Queryable, orgId: string, f: PersonFields): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into core.people (org_id, name, phone, login_subject, roles) values ($1, $2, $3, $4, $5) returning id`,
+    [orgId, f.name, f.phone ?? null, f.loginSubject ?? null, f.roles ?? []],
+  );
+  return rows[0]!.id;
+}
+
+export async function updatePerson(db: Queryable, id: string, f: PersonFields): Promise<void> {
+  await db.query(
+    `update core.people set
+       name = coalesce($2, name),
+       phone = case when $3 then $4 else phone end,
+       login_subject = case when $5 then $6 else login_subject end,
+       roles = coalesce($7, roles),
+       active = coalesce($8, active)
+     where id = $1`,
+    [id, f.name ?? null, 'phone' in f, f.phone ?? null, 'loginSubject' in f, f.loginSubject ?? null,
+      f.roles ?? null, f.active ?? null],
+  );
+}
+
+/** Заменить места сотрудника в службах: убрать лишние, добавить новые, обновить должность. */
+export async function setMemberships(db: Queryable, orgId: string, personId: string, list: Membership[]): Promise<void> {
+  const ids = list.map((m) => m.serviceId);
+  await db.query(`delete from core.service_members where person_id = $1 and not (service_id = any($2::uuid[]))`, [
+    personId,
+    ids,
+  ]);
+  for (const m of list) {
+    await db.query(
+      `insert into core.service_members (org_id, person_id, service_id, position) values ($1, $2, $3, $4)
+       on conflict (person_id, service_id) do update set position = excluded.position`,
+      [orgId, personId, m.serviceId, m.position],
+    );
+  }
+}
+
+export async function membershipOf(db: Queryable, personId: string, serviceId: string): Promise<Position | null> {
+  const { rows } = await db.query<{ position: Position }>(
+    `select m.position from core.service_members m join core.people p on p.id = m.person_id
+     where m.person_id = $1 and m.service_id = $2 and p.active`,
+    [personId, serviceId],
+  );
+  return rows[0]?.position ?? null;
+}

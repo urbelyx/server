@@ -1,0 +1,51 @@
+import type { PoolClient } from 'pg';
+import { badRequest, conflict, forbidden, fromDbError, notFound } from '../../../http/errors.ts';
+import { record } from '../../journal/index.ts';
+import { membershipOf } from '../../people/index.ts';
+import { allowsService, type Principal } from '../../rights/index.ts';
+import * as repo from '../repo/duty.ts';
+import { getVisible } from './services.ts';
+
+const WEEK = 7 * 24 * 3600 * 1000;
+
+export async function list(db: PoolClient, me: Principal, serviceId: string, from?: string, to?: string) {
+  await getVisible(db, me, serviceId);
+  const start = from ?? new Date().toISOString();
+  const end = to ?? new Date(Date.parse(start) + WEEK).toISOString();
+  if (Date.parse(end) <= Date.parse(start)) throw badRequest('Конец периода раньше начала');
+  return repo.listShifts(db, serviceId, start, end);
+}
+
+export async function now(db: PoolClient, me: Principal, serviceId: string) {
+  await getVisible(db, me, serviceId);
+  return repo.onDutyAt(db, serviceId, new Date().toISOString());
+}
+
+export interface ShiftInput {
+  personId: string;
+  startsAt: string;
+  endsAt: string;
+}
+
+export async function create(db: PoolClient, me: Principal, serviceId: string, s: ShiftInput) {
+  await getVisible(db, me, serviceId);
+  if (!allowsService(me, 'duty.manage', serviceId)) throw forbidden();
+  const span = Date.parse(s.endsAt) - Date.parse(s.startsAt);
+  if (!(span > 0 && span <= WEEK)) throw badRequest('Смена должна заканчиваться позже начала и быть не длиннее 7 суток');
+  if (!(await membershipOf(db, s.personId, serviceId))) throw conflict('Сотрудник не состоит в этой службе или неактивен');
+  const shift = await repo.insertShift(db, me.orgId, { serviceId, ...s }).catch((e) => Promise.reject(fromDbError(e) ?? e));
+  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'duty.created', objectType: 'duty_shift', objectId: shift.id, details: { serviceId } });
+  return shift;
+}
+
+export async function remove(db: PoolClient, me: Principal, serviceId: string, id: string): Promise<void> {
+  await getVisible(db, me, serviceId);
+  if (!allowsService(me, 'duty.manage', serviceId)) throw forbidden();
+  if (!(await repo.deleteShift(db, serviceId, id))) throw notFound();
+  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'duty.deleted', objectType: 'duty_shift', objectId: id, details: { serviceId } });
+}
+
+/** Для доставки задач: кто дежурит в службе сейчас, без проверки прав (решает ядро). */
+export async function onDutyNow(db: PoolClient, serviceId: string): Promise<string[]> {
+  return (await repo.onDutyAt(db, serviceId, new Date().toISOString())).map((s) => s.personId);
+}
