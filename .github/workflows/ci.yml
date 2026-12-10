@@ -1,0 +1,75 @@
+name: Проверки
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Секреты
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Поиск секретов во всей истории
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.24.0 git /repo --redact --verbose
+
+  code:
+    name: Правила, проверка кода, тесты
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Размер файлов, границы модулей, «добавляющие» миграции
+        run: npm run rules
+      - name: Проверка кода (файл ≤300, функция ≤50)
+        run: npm run lint
+      - name: Типы
+        run: npm run typecheck
+      - name: Тесты и соответствие договору
+        run: npm test
+
+  database:
+    name: Миграции и журнал на настоящей базе
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:ci-only@localhost:5432/test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:db
+
+  image:
+    name: Сборка образа
+    runs-on: ubuntu-latest
+    needs: [code]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Собрать образ и проверить запуск
+        run: |
+          docker build -t server:ci .
+          docker run -d --name s -p 3000:3000 server:ci
+          for i in $(seq 1 20); do curl -fs localhost:3000/health && exit 0; sleep 1; done
+          docker logs s; exit 1

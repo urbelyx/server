@@ -1,0 +1,305 @@
+{
+  "contract": "0.1.0",
+  "permissions": [
+    {
+      "code": "self.view",
+      "title": "Видеть себя и свои права",
+      "scopes": [
+        "own"
+      ]
+    },
+    {
+      "code": "tasks.view",
+      "title": "Видеть задачи",
+      "scopes": [
+        "own",
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "tasks.create",
+      "title": "Создавать задачи вручную",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "tasks.assign",
+      "title": "Назначать и переназначать исполнителя",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "tasks.complete",
+      "title": "Отмечать выполнение с фото",
+      "scopes": [
+        "own",
+        "service"
+      ]
+    },
+    {
+      "code": "tasks.confirm",
+      "title": "Подтверждать выполнение и закрывать",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "tasks.cancel",
+      "title": "Отменять задачи",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "debts.view",
+      "title": "Видеть долги по домам и счетам",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "journal.view",
+      "title": "Видеть журнал действий",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "people.manage",
+      "title": "Управлять сотрудниками и их ролями",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "settings.manage",
+      "title": "Менять настройки организации (виды работ, сроки, службы)",
+      "scopes": [
+        "org"
+      ]
+    }
+  ],
+  "roles": [
+    {
+      "code": "worker",
+      "title": "Работник",
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "tasks.view",
+          "scope": "own"
+        },
+        {
+          "permission": "tasks.complete",
+          "scope": "own"
+        }
+      ]
+    },
+    {
+      "code": "dispatcher",
+      "title": "Диспетчер",
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "tasks.view",
+          "scope": "org"
+        },
+        {
+          "permission": "tasks.create",
+          "scope": "org"
+        },
+        {
+          "permission": "tasks.assign",
+          "scope": "org"
+        },
+        {
+          "permission": "tasks.cancel",
+          "scope": "org"
+        }
+      ]
+    },
+    {
+      "code": "master",
+      "title": "Мастер",
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "tasks.view",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.create",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.assign",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.complete",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.confirm",
+          "scope": "service"
+        }
+      ]
+    },
+    {
+      "code": "chief",
+      "title": "Начальник службы",
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "tasks.view",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.create",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.assign",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.confirm",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.cancel",
+          "scope": "service"
+        },
+        {
+          "permission": "journal.view",
+          "scope": "service"
+        },
+        {
+          "permission": "people.manage",
+          "scope": "service"
+        }
+      ]
+    },
+    {
+      "code": "director",
+      "title": "Директор",
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "tasks.view",
+          "scope": "org"
+        },
+        {
+          "permission": "tasks.confirm",
+          "scope": "org"
+        },
+        {
+          "permission": "tasks.cancel",
+          "scope": "org"
+        },
+        {
+          "permission": "debts.view",
+          "scope": "org"
+        },
+        {
+          "permission": "journal.view",
+          "scope": "org"
+        },
+        {
+          "permission": "people.manage",
+          "scope": "org"
+        }
+      ]
+    },
+    {
+      "code": "admin",
+      "title": "Администратор организации",
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "people.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "settings.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "journal.view",
+          "scope": "org"
+        }
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "operationId": "getHealth",
+      "method": "GET",
+      "path": "/health",
+      "permission": null,
+      "public": true
+    },
+    {
+      "operationId": "getMe",
+      "method": "GET",
+      "path": "/me",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "getRightsCatalog",
+      "method": "GET",
+      "path": "/rights/catalog",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "listTasks",
+      "method": "GET",
+      "path": "/tasks",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "createTask",
+      "method": "POST",
+      "path": "/tasks",
+      "permission": "tasks.create",
+      "public": false
+    },
+    {
+      "operationId": "getTask",
+      "method": "GET",
+      "path": "/tasks/{taskId}",
+      "permission": "tasks.view",
+      "public": false
+    }
+  ]
+}

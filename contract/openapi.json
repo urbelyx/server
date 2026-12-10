@@ -1,0 +1,638 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Договор платформы",
+    "version": "0.1.0",
+    "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n"
+  },
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "system",
+      "description": "Состояние сервера"
+    },
+    {
+      "name": "rights",
+      "description": "Кто я и что мне можно"
+    },
+    {
+      "name": "tasks",
+      "description": "Единая задача (черновик)"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Сервер жив",
+        "tags": [
+          "system"
+        ],
+        "security": [],
+        "x-public": true,
+        "responses": {
+          "200": {
+            "description": "Сервер работает",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/me": {
+      "get": {
+        "operationId": "getMe",
+        "summary": "Кто я, моя организация, мои роли и права",
+        "tags": [
+          "rights"
+        ],
+        "x-permission": "self.view",
+        "responses": {
+          "200": {
+            "description": "Текущий пользователь",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/rights/catalog": {
+      "get": {
+        "operationId": "getRightsCatalog",
+        "summary": "Все права и роли по умолчанию",
+        "tags": [
+          "rights"
+        ],
+        "x-permission": "self.view",
+        "responses": {
+          "200": {
+            "description": "Справочник прав",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks": {
+      "get": {
+        "operationId": "listTasks",
+        "summary": "Список задач, видимых по правам",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.view",
+        "x-status": "draft",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/TaskStatus"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница задач",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createTask",
+        "summary": "Создать задачу вручную",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.create",
+        "x-status": "draft",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Задача создана",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}": {
+      "get": {
+        "operationId": "getTask",
+        "summary": "Одна задача",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.view",
+        "x-status": "draft",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Задача",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Ключ входа. Способ входа (пароль, второй фактор) ещё решается."
+      }
+    },
+    "parameters": {
+      "TaskId": {
+        "name": "taskId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "description": "Метка продолжения списка из прошлого ответа",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 50
+        }
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Ошибка",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Нет входа или ключ просрочен",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Нет права на действие",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Не найдено в своей организации",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Код ошибки для программы, например `forbidden`",
+            "examples": [
+              "forbidden"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "Текст для человека, без персональных данных"
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Номер запроса для поиска в журнале"
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "required": [
+          "status",
+          "version"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "description": "Версия ядра"
+          },
+          "contract": {
+            "type": "string",
+            "description": "Версия договора, по которой собрано ядро"
+          }
+        }
+      },
+      "Id": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Идентификатор записи"
+      },
+      "Scope": {
+        "type": "string",
+        "description": "Охват права: `own` — только своё, `service` — своя служба,\n`org` — вся организация.\n",
+        "enum": [
+          "own",
+          "service",
+          "org"
+        ]
+      },
+      "Grant": {
+        "type": "object",
+        "required": [
+          "permission",
+          "scope"
+        ],
+        "properties": {
+          "permission": {
+            "type": "string",
+            "description": "Код права из `rights/permissions.yaml`"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "required": [
+          "userId",
+          "orgId",
+          "name",
+          "roles",
+          "grants"
+        ],
+        "properties": {
+          "userId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "orgId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Grant"
+            }
+          }
+        }
+      },
+      "Permission": {
+        "type": "object",
+        "required": [
+          "code",
+          "title",
+          "scopes"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Scope"
+            }
+          }
+        }
+      },
+      "Role": {
+        "type": "object",
+        "required": [
+          "code",
+          "title",
+          "grants"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Grant"
+            }
+          }
+        }
+      },
+      "Catalog": {
+        "type": "object",
+        "required": [
+          "permissions",
+          "roles"
+        ],
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            }
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            }
+          }
+        }
+      },
+      "TaskStatus": {
+        "type": "string",
+        "description": "new — новая, assigned — назначена, in_progress — в работе,\ndone — выполнена (ждёт подтверждения), closed — закрыта, cancelled — отменена.\n",
+        "enum": [
+          "new",
+          "assigned",
+          "in_progress",
+          "done",
+          "closed",
+          "cancelled"
+        ]
+      },
+      "TaskAddress": {
+        "type": "object",
+        "required": [
+          "houseId"
+        ],
+        "properties": {
+          "houseId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "premise": {
+            "type": "string",
+            "description": "Помещение или квартира"
+          },
+          "entrance": {
+            "type": "string"
+          }
+        }
+      },
+      "TaskCreate": {
+        "type": "object",
+        "required": [
+          "workTypeId",
+          "title",
+          "address"
+        ],
+        "properties": {
+          "workTypeId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "address": {
+            "$ref": "#/components/schemas/TaskAddress"
+          },
+          "applicantPhone": {
+            "type": "string",
+            "description": "Видят только те, кому нужен для связи"
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
+      "TaskSource": {
+        "type": "object",
+        "description": "Откуда пришла задача — чтобы не создать её дважды",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "call",
+              "messenger"
+            ]
+          },
+          "externalId": {
+            "type": "string",
+            "description": "Номер исходной записи во внешней системе"
+          }
+        }
+      },
+      "Task": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TaskCreate"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "orgId",
+              "status",
+              "source",
+              "createdAt"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "orgId": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "status": {
+                "$ref": "#/components/schemas/TaskStatus"
+              },
+              "source": {
+                "$ref": "#/components/schemas/TaskSource"
+              },
+              "assigneeId": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "dueAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Срок по панели видов работ"
+              },
+              "externalDueAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Срок внешней системы, только для показа рядом"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ]
+      },
+      "TaskPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Task"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

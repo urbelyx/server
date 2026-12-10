@@ -1,0 +1,21 @@
+import { buildApp } from './app.ts';
+import { readConfig } from './config.ts';
+import { createPool } from './db/pool.ts';
+
+const config = readConfig();
+const pool = config.databaseUrl ? createPool(config.databaseUrl) : null;
+const app = buildApp({
+  version: config.version,
+  pingDb: pool ? async () => void (await pool.query('select 1')) : undefined,
+});
+
+const shutdown = async () => {
+  await app.close();
+  await pool?.end();
+  process.exit(0);
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+
+await app.listen({ host: config.host, port: config.port });
+process.stdout.write(`Ядро ${config.version} слушает порт ${config.port}\n`);

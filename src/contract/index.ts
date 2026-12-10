@@ -1,0 +1,47 @@
+// Договор из репозитория api (папка contract/, обновляется npm run contract:sync).
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+export type Scope = 'own' | 'service' | 'org';
+
+export interface Grant {
+  permission: string;
+  scope: Scope;
+}
+
+export interface Operation {
+  operationId: string;
+  method: string;
+  path: string;
+  permission: string | null;
+  public: boolean;
+}
+
+export interface RightsCatalog {
+  contract: string;
+  permissions: { code: string; title: string; scopes: Scope[] }[];
+  roles: { code: string; title: string; grants: Grant[] }[];
+  operations: Operation[];
+}
+
+let cached: RightsCatalog | null = null;
+
+export function loadContract(dir = resolve('contract')): RightsCatalog {
+  if (!cached) cached = JSON.parse(readFileSync(resolve(dir, 'rights.json'), 'utf8')) as RightsCatalog;
+  return cached;
+}
+
+export function findOperation(operationId: string): Operation | undefined {
+  return loadContract().operations.find((op) => op.operationId === operationId);
+}
+
+export function draftOperationIds(dir = resolve('contract')): Set<string> {
+  const spec = JSON.parse(readFileSync(resolve(dir, 'openapi.json'), 'utf8'));
+  const ids = new Set<string>();
+  for (const item of Object.values<Record<string, { operationId?: string; 'x-status'?: string }>>(spec.paths)) {
+    for (const op of Object.values(item)) {
+      if (op?.['x-status'] === 'draft' && op.operationId) ids.add(op.operationId);
+    }
+  }
+  return ids;
+}
