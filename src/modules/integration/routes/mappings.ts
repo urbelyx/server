@@ -10,8 +10,12 @@ export async function mappingRoutes(app: FastifyInstance, ctx: ModuleContext): P
   app.get('/integration/topic-codes', opts('listTopicCodes'), async (req) =>
     inOrg(ctx, req, async (db) => ({ items: await repo.listTopicCodes(db) })),
   );
-  app.put<{ Body: { items: repo.TopicCode[] } }>('/integration/topic-codes', opts('replaceTopicCodes'), async (req) =>
-    inOrg(ctx, req, (db, me) => replaceTopics(db, me, req.body.items)),
+  type Put = { Body: { items: repo.TopicCode[] }; Querystring: { applyToOpen?: boolean } };
+  app.put<Put>('/integration/topic-codes', opts('replaceTopicCodes'), async (req) =>
+    inOrg(ctx, req, (db, me) => replaceTopics(db, me, req.body.items, req.query.applyToOpen ?? false)),
+  );
+  app.get('/integration/topic-codes/unknown', opts('listUnknownTopics'), async (req) =>
+    inOrg(ctx, req, async (db) => ({ items: await repo.listUnknownTopics(db) })),
   );
   app.get('/integration/route-codes', opts('listRouteCodes'), async (req) =>
     inOrg(ctx, req, async (db) => ({ items: await repo.listRouteCodes(db) })),

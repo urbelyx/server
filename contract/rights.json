@@ -637,6 +637,13 @@
       "public": false
     },
     {
+      "operationId": "listUnknownTopics",
+      "method": "GET",
+      "path": "/integration/topic-codes/unknown",
+      "permission": "services.view",
+      "public": false
+    },
+    {
       "operationId": "listRouteCodes",
       "method": "GET",
       "path": "/integration/route-codes",
