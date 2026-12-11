@@ -1,5 +1,5 @@
 {
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "permissions": [
     {
       "code": "self.view",
@@ -347,6 +347,27 @@
       "public": true
     },
     {
+      "operationId": "login",
+      "method": "POST",
+      "path": "/auth/login",
+      "permission": null,
+      "public": true
+    },
+    {
+      "operationId": "logout",
+      "method": "POST",
+      "path": "/auth/logout",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "changePassword",
+      "method": "POST",
+      "path": "/auth/password",
+      "permission": "self.view",
+      "public": false
+    },
+    {
       "operationId": "getMe",
       "method": "GET",
       "path": "/me",
@@ -385,6 +406,13 @@
       "operationId": "updatePerson",
       "method": "PATCH",
       "path": "/people/{personId}",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "setCredentials",
+      "method": "PUT",
+      "path": "/people/{personId}/credentials",
       "permission": "people.manage",
       "public": false
     },

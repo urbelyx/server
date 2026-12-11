@@ -3,14 +3,20 @@ import { hasPermission } from './grants.ts';
 
 export type Position = 'worker' | 'master' | 'chief';
 
-/** Кто делает запрос: сотрудник организации. Заполняется входом (модуль auth). */
+/** Кто делает запрос: сотрудник организации. Заполняется при входе (src/http/authenticate.ts). */
 export interface Principal {
   userId: string;
   orgId: string;
   name: string;
   roles: string[];
   memberships: { serviceId: string; position: Position }[];
+  /** Номер входа — чтобы выход закрывал именно его. */
+  sessionId: string | null;
+  /** Пароль временный: до смены доступны только смена пароля, выход и «кто я». */
+  mustChangePassword: boolean;
 }
+
+const WHILE_TEMPORARY = new Set(['changePassword', 'logout', 'getMe']);
 
 export type Decision =
   | { ok: true }
@@ -23,6 +29,9 @@ export function authorize(principal: Principal | null, operation: Operation | un
   }
   if (operation.public) return { ok: true };
   if (!principal) return { ok: false, status: 401, code: 'unauthorized', message: 'Нужен вход' };
+  if (principal.mustChangePassword && !WHILE_TEMPORARY.has(operation.operationId)) {
+    return { ok: false, status: 403, code: 'password_change_required', message: 'Сначала смените временный пароль' };
+  }
   if (!operation.permission || !hasPermission(principal.roles, operation.permission)) {
     return { ok: false, status: 403, code: 'forbidden', message: 'Нет права на действие' };
   }

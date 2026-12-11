@@ -4,7 +4,13 @@ import { findOperation } from './contract/index.ts';
 import type { ModuleContext } from './http/context.ts';
 import { HttpError } from './http/errors.ts';
 import { contractSchema } from './http/schema.ts';
-import { createAuthenticator, noIdentityProvider, type IdentityProvider } from './modules/auth/index.ts';
+import { createAuthenticator } from './http/authenticate.ts';
+import {
+  authRoutes,
+  noIdentityProvider,
+  passwordIdentityProvider,
+  type IdentityProvider,
+} from './modules/auth/index.ts';
 import { healthRoutes } from './modules/health/index.ts';
 import { peopleRoutes } from './modules/people/index.ts';
 import { authorize, rightsRoutes, type Principal } from './modules/rights/index.ts';
@@ -24,7 +30,7 @@ declare module 'fastify' {
 export interface AppOptions {
   version?: string;
   pool?: pg.Pool | null;
-  /** Способ входа. Пока не выбран — по умолчанию никого не пускает. */
+  /** Способ входа. По умолчанию — логин и пароль (ключ из POST /auth/login). */
   identity?: IdentityProvider;
   /** Замена всего входа — только для проверок без базы. */
   authenticate?: (request: FastifyRequest) => Promise<Principal | null>;
@@ -61,10 +67,12 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   const app = Fastify({ logger: false, ajv: { customOptions: { strict: false } } });
   const ctx: ModuleContext = { pool: opts.pool ?? null };
   app.addSchema(contractSchema());
-  addAccessHooks(app, opts.authenticate ?? createAuthenticator(ctx.pool, opts.identity ?? noIdentityProvider));
+  const identity = opts.identity ?? (ctx.pool ? passwordIdentityProvider(ctx.pool) : noIdentityProvider);
+  addAccessHooks(app, opts.authenticate ?? createAuthenticator(ctx.pool, identity));
   addErrorHandlers(app);
   app.register(healthRoutes, { version: opts.version ?? 'dev', pingDb: opts.pingDb });
   app.register(rightsRoutes);
+  app.register(authRoutes, ctx);
   app.register(peopleRoutes, ctx);
   app.register(servicesRoutes, ctx);
   app.register(workTypesRoutes, ctx);

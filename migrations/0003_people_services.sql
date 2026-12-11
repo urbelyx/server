@@ -16,11 +16,9 @@ create table core.people (
   org_id uuid not null references core.organizations (id),
   name text not null check (length(name) between 1 and 200),
   phone text check (length(phone) <= 32),
-  login_subject text check (length(login_subject) <= 200),
   roles text[] not null default '{}',
   active boolean not null default true,
   created_at timestamptz not null default now(),
-  unique (org_id, login_subject),
   unique (org_id, id)
 );
 

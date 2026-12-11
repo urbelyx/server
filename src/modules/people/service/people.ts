@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { loadContract } from '../../../contract/index.ts';
 import { badRequest, conflict, forbidden, fromDbError, notFound } from '../../../http/errors.ts';
+import { peopleWithLogin, revokeAllFor, setCredentials } from '../../auth/index.ts';
 import { record } from '../../journal/index.ts';
 import { allowsService, serviceFilter, type Principal } from '../../rights/index.ts';
 import * as repo from '../repo/people.ts';
@@ -21,19 +22,44 @@ function checkServices(me: Principal, permission: string, serviceIds: string[]):
   if (serviceIds.some((id) => !allowsService(me, permission, id))) throw forbidden();
 }
 
+export type Person = repo.Person & { hasLogin: boolean };
+
+async function withLogin(db: PoolClient, list: repo.Person[]): Promise<Person[]> {
+  const has = await peopleWithLogin(db, list.map((p) => p.id));
+  return list.map((p) => ({ ...p, hasLogin: has.has(p.id) }));
+}
+
+async function load(db: PoolClient, id: string): Promise<Person> {
+  const [p] = await withLogin(db, [(await repo.getPerson(db, id))!]);
+  return p!;
+}
+
 function visible(me: Principal, p: repo.Person): boolean {
   const filter = serviceFilter(me, 'people.view');
   return filter === null || p.memberships.some((m) => filter.includes(m.serviceId));
 }
 
 export async function list(db: PoolClient, me: Principal, f: { serviceId?: string; active?: boolean }) {
-  return repo.listPeople(db, { ...f, serviceIds: serviceFilter(me, 'people.view') });
+  return withLogin(db, await repo.listPeople(db, { ...f, serviceIds: serviceFilter(me, 'people.view') }));
 }
 
-export async function get(db: PoolClient, me: Principal, id: string): Promise<repo.Person> {
+export async function get(db: PoolClient, me: Principal, id: string): Promise<Person> {
   const p = await repo.getPerson(db, id);
   if (!p || !visible(me, p)) throw notFound();
+  return load(db, id);
+}
+
+/** Сотрудник, которым можно управлять: виден и все его службы в охвате people.manage. */
+async function manageable(db: PoolClient, me: Principal, id: string): Promise<repo.Person> {
+  const p = await repo.getPerson(db, id);
+  if (!p || !visible(me, p)) throw notFound();
+  checkServices(me, 'people.manage', p.memberships.map((m) => m.serviceId));
   return p;
+}
+
+export async function credentials(db: PoolClient, me: Principal, id: string, login: string, temp: string) {
+  await manageable(db, me, id);
+  await setCredentials(db, me, id, login, temp);
 }
 
 async function saveMemberships(db: PoolClient, me: Principal, personId: string, list: repo.Membership[]) {
@@ -47,7 +73,7 @@ async function saveMemberships(db: PoolClient, me: Principal, personId: string, 
   }
 }
 
-export async function create(db: PoolClient, me: Principal, input: PersonInput): Promise<repo.Person> {
+export async function create(db: PoolClient, me: Principal, input: PersonInput): Promise<Person> {
   checkRoles(input.roles);
   const memberships = input.memberships ?? [];
   checkServices(me, 'people.manage', memberships.map((m) => m.serviceId));
@@ -55,13 +81,11 @@ export async function create(db: PoolClient, me: Principal, input: PersonInput):
   const id = await repo.insertPerson(db, me.orgId, input).catch((e) => Promise.reject(fromDbError(e) ?? e));
   await saveMemberships(db, me, id, memberships);
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'people.created', objectType: 'person', objectId: id, details: {} });
-  return (await repo.getPerson(db, id))!;
+  return load(db, id);
 }
 
-export async function update(db: PoolClient, me: Principal, id: string, input: PersonInput): Promise<repo.Person> {
-  const current = await repo.getPerson(db, id);
-  if (!current) throw notFound();
-  checkServices(me, 'people.manage', current.memberships.map((m) => m.serviceId));
+export async function update(db: PoolClient, me: Principal, id: string, input: PersonInput): Promise<Person> {
+  await manageable(db, me, id);
   checkRoles(input.roles);
   const { memberships, ...fields } = input;
   await repo.updatePerson(db, id, fields).catch((e) => Promise.reject(fromDbError(e) ?? e));
@@ -69,7 +93,8 @@ export async function update(db: PoolClient, me: Principal, id: string, input: P
     checkServices(me, 'people.manage', memberships.map((m) => m.serviceId));
     await saveMemberships(db, me, id, memberships);
   }
+  if (input.active === false) await revokeAllFor(db, id);
   const changed = Object.keys(input);
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'people.updated', objectType: 'person', objectId: id, details: { changed } });
-  return (await repo.getPerson(db, id))!;
+  return load(db, id);
 }

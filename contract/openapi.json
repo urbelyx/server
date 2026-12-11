@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n"
   },
   "security": [
@@ -14,6 +14,10 @@
     {
       "name": "system",
       "description": "Состояние сервера"
+    },
+    {
+      "name": "auth",
+      "description": "Вход по логину и паролю"
     },
     {
       "name": "rights",
@@ -56,6 +60,114 @@
                 }
               }
             }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "operationId": "login",
+        "summary": "Войти по логину и паролю",
+        "description": "Неверный логин и неверный пароль дают одинаковый ответ.\nПосле 5 неверных паролей подряд вход по этому логину закрыт на 15 минут.\n",
+        "tags": [
+          "auth"
+        ],
+        "security": [],
+        "x-public": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Вход выполнен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/Locked"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "summary": "Выйти: ключ входа больше не действует",
+        "tags": [
+          "auth"
+        ],
+        "x-permission": "self.view",
+        "responses": {
+          "204": {
+            "description": "Выход выполнен"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/auth/password": {
+      "post": {
+        "operationId": "changePassword",
+        "summary": "Сменить свой пароль",
+        "description": "Нужен текущий пароль. После смены все другие ключи входа этого человека перестают действовать.\n",
+        "tags": [
+          "auth"
+        ],
+        "x-permission": "self.view",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Пароль изменён, остальные входы закрыты"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -294,6 +406,55 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/people/{personId}/credentials": {
+      "put": {
+        "operationId": "setCredentials",
+        "summary": "Задать сотруднику логин и временный пароль",
+        "description": "Так же сбрасывается забытый пароль. Все входы сотрудника закрываются, блокировка снимается.\nПри первом входе сотрудник обязан сменить пароль.\n",
+        "tags": [
+          "auth"
+        ],
+        "x-permission": "people.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PersonId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credentials"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Логин и временный пароль заданы"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1175,7 +1336,7 @@
       "bearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Ключ входа. Способ входа (пароль, второй фактор) ещё решается."
+        "description": "Ключ входа из `POST /auth/login`. ПИН и отпечаток пальца в приложении только открывают\nсохранённый ключ на телефоне, сервер их не видит.\n"
       }
     },
     "parameters": {
@@ -1289,6 +1450,16 @@
           }
         }
       },
+      "Locked": {
+        "description": "Вход по этому логину временно закрыт после неверных попыток",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
       "NotFound": {
         "description": "Не найдено в своей организации",
         "content": {
@@ -1346,6 +1517,82 @@
           "contract": {
             "type": "string",
             "description": "Версия договора, по которой собрано ядро"
+          }
+        }
+      },
+      "Client": {
+        "type": "string",
+        "description": "Откуда вход — панель (web) или приложение (android). От этого зависит срок ключа",
+        "enum": [
+          "web",
+          "android"
+        ]
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "login",
+          "password",
+          "client"
+        ],
+        "properties": {
+          "login": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "client": {
+            "$ref": "#/components/schemas/Client"
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "required": [
+          "token",
+          "expiresAt",
+          "mustChangePassword"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Ключ входа для заголовка Authorization: Bearer. Показывается один раз"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mustChangePassword": {
+            "type": "boolean",
+            "description": "Пароль временный — до смены доступны только смена пароля, выход и «кто я»"
+          }
+        }
+      },
+      "NewPassword": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 200,
+        "description": "Не короче 8 знаков"
+      },
+      "PasswordChange": {
+        "type": "object",
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "newPassword": {
+            "$ref": "#/components/schemas/NewPassword"
           }
         }
       },
@@ -1510,6 +1757,7 @@
           "roles",
           "memberships",
           "active",
+          "hasLogin",
           "createdAt"
         ],
         "properties": {
@@ -1523,12 +1771,6 @@
             "type": "string"
           },
           "phone": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "loginSubject": {
             "type": [
               "string",
               "null"
@@ -1548,6 +1790,10 @@
           },
           "active": {
             "type": "boolean"
+          },
+          "hasLogin": {
+            "type": "boolean",
+            "description": "Заданы ли логин и пароль"
           },
           "createdAt": {
             "type": "string",
@@ -1586,11 +1832,6 @@
             "maxLength": 32,
             "description": "Рабочий телефон для связи, видят сотрудники своей организации"
           },
-          "loginSubject": {
-            "type": "string",
-            "maxLength": 200,
-            "description": "Чем человек входит (идентификатор от способа входа). Способ входа ещё выбирается,\nпоэтому поле общее; уникально в организации.\n"
-          },
           "roles": {
             "type": "array",
             "items": {
@@ -1622,13 +1863,6 @@
             ],
             "maxLength": 32
           },
-          "loginSubject": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 200
-          },
           "roles": {
             "type": "array",
             "items": {
@@ -1643,6 +1877,23 @@
           },
           "active": {
             "type": "boolean"
+          }
+        }
+      },
+      "Credentials": {
+        "type": "object",
+        "required": [
+          "login",
+          "temporaryPassword"
+        ],
+        "properties": {
+          "login": {
+            "type": "string",
+            "pattern": "^[a-z0-9._-]{3,100}$",
+            "description": "Логин, один на всю платформу. Строчные латинские буквы, цифры, точка, дефис, подчёркивание"
+          },
+          "temporaryPassword": {
+            "$ref": "#/components/schemas/NewPassword"
           }
         }
       },

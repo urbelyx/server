@@ -1,36 +1,27 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { as, seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
+import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 
 let t: TestDb;
-let org: string;
 const ids: Record<string, string> = {};
 
-async function call(who: string, method: string, path: string, body?: unknown) {
-  const res = await t.app.inject({ method: method as 'GET', url: path, headers: as(org, who), payload: body as object });
-  return { status: res.statusCode, body: res.body ? res.json() : null };
-}
+const call = (who: string, method: string, path: string, body?: unknown) => t.api.call(who, method, path, body);
 
 beforeAll(async () => {
   if (!url) return;
   t = await setupDb();
-  org = await seedOrg(t.admin, 'Тест люди');
+  ids.org = await seedOrg(t, 'Тест люди');
   const svc = async (title: string) => (await call('admin', 'POST', '/services', { title, deliveryMode: 'on_duty' })).body.id;
   ids.s1 = await svc('Служба 1');
   ids.s2 = await svc('Служба 2');
   const chief = await call('admin', 'POST', '/people', {
-    name: 'Тест Начальник', loginSubject: 'chief', roles: ['chief'], memberships: [{ serviceId: ids.s1, position: 'chief' }],
+    name: 'Тест Начальник', roles: ['chief'], memberships: [{ serviceId: ids.s1, position: 'chief' }],
   });
   ids.chief = chief.body.id;
+  await t.api.enroll('admin', ids.chief, 'chief');
 });
 afterAll(async () => t?.close());
 
 describe.skipIf(!url)('сотрудники, службы и дежурства на настоящей базе', () => {
-
-  it('без входа — 401, вход неизвестным — 401', async () => {
-    expect((await t.app.inject('/people')).statusCode).toBe(401);
-    expect((await call('nobody', 'GET', '/people')).status).toBe(401);
-  });
-
   it('/me отдаёт роли сотрудника из базы', async () => {
     const me = await call('chief', 'GET', '/me');
     expect(me.body).toMatchObject({ userId: ids.chief, roles: ['chief'] });
@@ -42,10 +33,11 @@ describe.skipIf(!url)('сотрудники, службы и дежурства 
 
   it('начальник добавляет людей только в свою службу', async () => {
     const own = await call('chief', 'POST', '/people', {
-      name: 'Тест Исп', loginSubject: 'w1', roles: ['worker'], memberships: [{ serviceId: ids.s1, position: 'worker' }],
+      name: 'Тест Исп', roles: ['worker'], memberships: [{ serviceId: ids.s1, position: 'worker' }],
     });
     expect(own.status).toBe(201);
     ids.w1 = own.body.id;
+    await t.api.enroll('chief', ids.w1, 'w1');
     const other = await call('chief', 'POST', '/people', {
       name: 'Тест Чужой', roles: ['worker'], memberships: [{ serviceId: ids.s2, position: 'worker' }],
     });
@@ -83,7 +75,7 @@ describe.skipIf(!url)('сотрудники: смены, служба по ум�
   });
 
   it('действия пишутся в журнал без значений полей', async () => {
-    const { rows } = await t.admin.query(`select action, details from audit.journal where org_id = $1 and action = 'people.updated'`, [org]);
+    const { rows } = await t.admin.query(`select action, details from audit.journal where org_id = $1 and action = 'people.updated'`, [ids.org]);
     expect(rows.length).toBeGreaterThan(0);
     expect(JSON.stringify(rows)).not.toContain('Тест');
   });

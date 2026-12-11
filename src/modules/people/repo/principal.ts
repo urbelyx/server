@@ -9,16 +9,19 @@ interface Row {
   memberships: { serviceId: string; position: Position }[];
 }
 
-/** Активный сотрудник по идентификатору входа. Вызывается внутри организации (правило строк базы). */
-export async function findPrincipal(db: Queryable, subject: string): Promise<Principal | null> {
+/** Активный сотрудник с ролями и местами в службах. Вызывается внутри организации (правило строк базы). */
+export async function findPrincipal(
+  db: Queryable,
+  personId: string,
+): Promise<Omit<Principal, 'sessionId' | 'mustChangePassword'> | null> {
   const { rows } = await db.query<Row>(
     `select p.id, p.org_id, p.name, p.roles,
        coalesce(json_agg(json_build_object('serviceId', m.service_id, 'position', m.position))
          filter (where m.service_id is not null), '[]') as memberships
      from core.people p left join core.service_members m on m.person_id = p.id
-     where p.login_subject = $1 and p.active
+     where p.id = $1 and p.active
      group by p.id`,
-    [subject],
+    [personId],
   );
   const r = rows[0];
   return r ? { userId: r.id, orgId: r.org_id, name: r.name, roles: r.roles, memberships: r.memberships } : null;

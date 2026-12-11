@@ -21,6 +21,16 @@ export async function peopleRoutes(app: FastifyInstance, ctx: ModuleContext): Pr
     inOrg(ctx, req, (db, me) => people.get(db, me, req.params.personId)),
   );
 
+  app.put<{ Params: Id; Body: { login: string; temporaryPassword: string } }>(
+    '/people/:personId/credentials',
+    opts('setCredentials'),
+    async (req, reply) => {
+      const { login, temporaryPassword } = req.body;
+      await inOrg(ctx, req, (db, me) => people.credentials(db, me, req.params.personId, login, temporaryPassword));
+      return reply.code(204).send();
+    },
+  );
+
   app.patch<{ Params: Id; Body: people.PersonInput }>('/people/:personId', opts('updatePerson'), async (req) =>
     inOrg(ctx, req, (db, me) => people.update(db, me, req.params.personId, req.body)),
   );

@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { as, seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
+import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 
 let t: TestDb;
-let org: string;
 const ids: Record<string, string> = {};
+const call = (who: string, method: string, path: string, body?: unknown) => t.api.call(who, method, path, body);
 
-async function call(who: string, method: string, path: string, body?: unknown, orgId = org) {
-  const res = await t.app.inject({ method: method as 'GET', url: path, headers: as(orgId, who), payload: body as object });
-  return { status: res.statusCode, body: res.body ? res.json() : null };
+async function person(by: string, name: string, roles: string[], memberships: object[]) {
+  const id = (await call(by, 'POST', '/people', { name: `Тест ${name}`, roles, memberships })).body.id as string;
+  await t.api.enroll(by, id, name);
+  return id;
 }
 
 async function seed() {
@@ -15,13 +16,11 @@ async function seed() {
     (await call('admin', 'POST', '/services', { title, deliveryMode, isDefault })).body.id as string;
   ids.emergency = await svc('Аварийная', 'on_duty', true);
   ids.zheu = await svc('ЖЭУ 1', 'via_master');
-  const person = async (subject: string, roles: string[], memberships: object[]) =>
-    (await call('admin', 'POST', '/people', { name: `Тест ${subject}`, loginSubject: subject, roles, memberships })).body.id as string;
-  ids.a = await person('worker-a', ['worker'], [{ serviceId: ids.emergency, position: 'worker' }]);
-  ids.b = await person('worker-b', ['worker'], [{ serviceId: ids.zheu, position: 'worker' }]);
-  ids.m = await person('master', ['master'], [{ serviceId: ids.zheu, position: 'master' }]);
-  await person('dispatcher', ['dispatcher'], []);
-  await person('director', ['director'], []);
+  ids.a = await person('admin', 'worker-a', ['worker'], [{ serviceId: ids.emergency, position: 'worker' }]);
+  ids.b = await person('admin', 'worker-b', ['worker'], [{ serviceId: ids.zheu, position: 'worker' }]);
+  ids.m = await person('admin', 'master', ['master'], [{ serviceId: ids.zheu, position: 'master' }]);
+  await person('admin', 'dispatcher', ['dispatcher'], []);
+  await person('admin', 'director', ['director'], []);
   const hour = 3600_000;
   const shift = { personId: ids.a, startsAt: new Date(Date.now() - hour).toISOString(), endsAt: new Date(Date.now() + hour).toISOString() };
   expect((await call('admin', 'POST', `/services/${ids.emergency}/duty`, shift)).status).toBe(201);
@@ -36,13 +35,12 @@ const newTask = (workTypeId: string | undefined) => ({ workTypeId, title: 'Те�
 beforeAll(async () => {
   if (!url) return;
   t = await setupDb();
-  org = await seedOrg(t.admin, 'Тест задачи');
+  await seedOrg(t, 'Тест задачи');
   await seed();
 });
 afterAll(async () => t?.close());
 
 describe.skipIf(!url)('задачи на настоящей базе', () => {
-
   it('аварийная: сразу дежурному, он выполняет, директор закрывает', async () => {
     const created = await call('dispatcher', 'POST', '/tasks', newTask(ids.leak));
     expect(created.status).toBe(201);
@@ -82,7 +80,6 @@ describe.skipIf(!url)('задачи на настоящей базе', () => {
     const list = await call('dispatcher', 'GET', '/tasks?needsAttention=true');
     expect(list.body.items.map((x: { id: string }) => x.id)).toContain(body.id);
   });
-
 });
 
 describe.skipIf(!url)('задачи: списки, чужая организация, проверка данных', () => {
@@ -95,15 +92,12 @@ describe.skipIf(!url)('задачи: списки, чужая организац
   });
 
   it('другая организация не видит задачи', async () => {
-    const other = await seedOrg(t.admin, 'Тест чужая');
+    await seedOrg(t, 'Тест чужая', 'admin2');
     const anyTask = (await call('dispatcher', 'GET', '/tasks')).body.items[0];
-    expect((await call('admin', 'GET', '/tasks', undefined, other)).status).toBe(403);
-    await t.admin.query(
-      `insert into core.people (org_id, name, login_subject, roles) values ($1, 'Тест Д2', 'dispatcher', '{dispatcher}')`,
-      [other],
-    );
-    expect((await call('dispatcher', 'GET', `/tasks/${anyTask.id}`, undefined, other)).status).toBe(404);
-    expect((await call('dispatcher', 'GET', '/tasks', undefined, other)).body.items).toEqual([]);
+    expect((await call('admin2', 'GET', '/tasks')).status).toBe(403);
+    await person('admin2', 'dispatcher2', ['dispatcher'], []);
+    expect((await call('dispatcher2', 'GET', `/tasks/${anyTask.id}`)).status).toBe(404);
+    expect((await call('dispatcher2', 'GET', '/tasks')).body.items).toEqual([]);
   });
 
   it('неверные данные — 400 по форме из договора', async () => {

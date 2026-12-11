@@ -11,14 +11,13 @@ export interface Person {
   orgId: string;
   name: string;
   phone: string | null;
-  loginSubject: string | null;
   roles: string[];
   memberships: Membership[];
   active: boolean;
   createdAt: string;
 }
 
-const SELECT = `select p.id, p.org_id as "orgId", p.name, p.phone, p.login_subject as "loginSubject",
+const SELECT = `select p.id, p.org_id as "orgId", p.name, p.phone,
   p.roles, p.active, p.created_at as "createdAt",
   coalesce(json_agg(json_build_object('serviceId', m.service_id, 'position', m.position))
     filter (where m.service_id is not null), '[]') as memberships
@@ -52,15 +51,14 @@ export async function getPerson(db: Queryable, id: string): Promise<Person | nul
 export interface PersonFields {
   name?: string;
   phone?: string | null;
-  loginSubject?: string | null;
   roles?: string[];
   active?: boolean;
 }
 
 export async function insertPerson(db: Queryable, orgId: string, f: PersonFields): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `insert into core.people (org_id, name, phone, login_subject, roles) values ($1, $2, $3, $4, $5) returning id`,
-    [orgId, f.name, f.phone ?? null, f.loginSubject ?? null, f.roles ?? []],
+    `insert into core.people (org_id, name, phone, roles) values ($1, $2, $3, $4) returning id`,
+    [orgId, f.name, f.phone ?? null, f.roles ?? []],
   );
   return rows[0]!.id;
 }
@@ -70,12 +68,10 @@ export async function updatePerson(db: Queryable, id: string, f: PersonFields): 
     `update core.people set
        name = coalesce($2, name),
        phone = case when $3 then $4 else phone end,
-       login_subject = case when $5 then $6 else login_subject end,
-       roles = coalesce($7, roles),
-       active = coalesce($8, active)
+       roles = coalesce($5, roles),
+       active = coalesce($6, active)
      where id = $1`,
-    [id, f.name ?? null, 'phone' in f, f.phone ?? null, 'loginSubject' in f, f.loginSubject ?? null,
-      f.roles ?? null, f.active ?? null],
+    [id, f.name ?? null, 'phone' in f, f.phone ?? null, f.roles ?? null, f.active ?? null],
   );
 }
 
