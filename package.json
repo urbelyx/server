@@ -21,7 +21,8 @@
     "test": "vitest run --exclude '**/*.db.test.ts'",
     "test:db": "vitest run db.test --no-file-parallelism",
     "contract:sync": "node scripts/sync-contract.mjs",
-    "check": "npm run rules && npm run lint && npm run typecheck && npm test"
+    "check": "npm run rules && npm run lint && npm run typecheck && npm test",
+    "org": "node dist/cli/org.js"
   },
   "dependencies": {
     "ajv": "8.20.0",

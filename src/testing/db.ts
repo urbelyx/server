@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import pg from 'pg';
 import { buildApp } from '../app.ts';
+import { grantApp } from '../db/grants.ts';
 import { migrate } from '../db/migrate.ts';
 import { hashPassword } from '../modules/auth/index.ts';
 
@@ -17,13 +18,7 @@ export const PASSWORD = 'test-password-1';
 async function ensureAppRole(admin: pg.Pool): Promise<void> {
   await admin.query(`do $$ begin create role ${APP_ROLE} login password '${APP_PASSWORD}';
     exception when duplicate_object then null; end $$`);
-  await admin.query(`grant usage on schema core, audit, auth, integration to ${APP_ROLE};
-    grant select, insert, update, delete on all tables in schema core to ${APP_ROLE};
-    grant select, insert, update on all tables in schema auth to ${APP_ROLE};
-    grant select, insert on audit.journal to ${APP_ROLE};
-    grant select, insert, update, delete on all tables in schema integration to ${APP_ROLE};
-    grant execute on function auth.credential_for_login(text), auth.session_for_token(bytea),
-      auth.agent_for_token(bytea) to ${APP_ROLE};`);
+  await grantApp(admin, APP_ROLE);
 }
 
 export interface Reply {
