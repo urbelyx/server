@@ -25,6 +25,7 @@ export interface Planned {
   source: repo.Task['source'];
   dueAt: string;
   externalDueAt: string | null;
+  externalState?: string | null;
   /** Задача рождается закрытой или отменённой (внешняя запись уже завершена). */
   finalStatus?: 'closed' | 'cancelled';
   /** Причина, по которой нужен человек, без доставки исполнителю (например, unknown_topic). */
@@ -44,7 +45,7 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
     .insertTask(db, orgId, {
       workTypeId: p.workTypeId, title: p.title, description: p.description, address: p.address,
       applicantPhone: p.applicantPhone, serviceId: p.service.id, source: p.source, ...d, dueAt: p.dueAt,
-      externalDueAt: p.externalDueAt, createdAt: new Date().toISOString(), closed: Boolean(p.finalStatus),
+      externalDueAt: p.externalDueAt, externalState: p.externalState ?? null, createdAt: new Date().toISOString(), closed: Boolean(p.finalStatus),
     })
     .catch((e) => Promise.reject(fromDbError(e) ?? e));
   const details = {

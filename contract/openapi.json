@@ -40,6 +40,10 @@
       "description": "Единая задача"
     },
     {
+      "name": "settings",
+      "description": "Настройки организации"
+    },
+    {
       "name": "integration",
       "description": "Приём данных от агента подключений (учётная система организации и другие).\nАгент говорит общим языком ядра: подразделения, дома, лицевые счета, долги, обращения.\nАгент входит не по паролю, а ключом организации из ядра (роль `agent`, ключ можно отозвать).\nПовтор пачки после обрыва безопасен: записи узнаются по `externalId`.\n"
     }
@@ -1849,6 +1853,79 @@
           }
         }
       }
+    },
+    "/settings": {
+      "get": {
+        "operationId": "getOrgSettings",
+        "summary": "Настройки организации",
+        "tags": [
+          "settings"
+        ],
+        "x-permission": "settings.manage",
+        "responses": {
+          "200": {
+            "description": "Настройки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateOrgSettings",
+        "summary": "Изменить настройки организации",
+        "tags": [
+          "settings"
+        ],
+        "x-permission": "settings.manage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgSettingsUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Настройки изменены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2613,7 +2690,8 @@
           "orgId",
           "code",
           "title",
-          "dueMinutes"
+          "dueMinutes",
+          "notification"
         ],
         "properties": {
           "id": {
@@ -2640,6 +2718,10 @@
                 "type": "null"
               }
             ]
+          },
+          "notification": {
+            "type": "boolean",
+            "description": "Уведомление — задача из обращения создаётся сразу закрытой"
           }
         }
       },
@@ -2684,6 +2766,11 @@
           "serviceId": {
             "$ref": "#/components/schemas/Id",
             "description": "Служба, куда обычно уходит этот вид работ"
+          },
+          "notification": {
+            "type": "boolean",
+            "default": false,
+            "description": "Уведомление, а не работа (например, плановые работы, «подключить электроэнергию»): задача из обращения\nсоздаётся сразу закрытой, чтобы не занимать очередь\n"
           }
         }
       },
@@ -2710,6 +2797,9 @@
                 "type": "null"
               }
             ]
+          },
+          "notification": {
+            "type": "boolean"
           }
         }
       },
@@ -2904,6 +2994,13 @@
             ],
             "format": "date-time",
             "description": "Срок внешней системы, только для показа рядом"
+          },
+          "externalState": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Состояние записи во внешней системе (open, transferred, dispatcher_closed, finished, cancelled),\nтолько для показа рядом: задачу по нему ядро не закрывает\n"
           },
           "resultNote": {
             "type": [
@@ -3457,7 +3554,7 @@
       },
       "CallState": {
         "type": "string",
-        "description": "open — принято, диспетчер ещё не решил;\ntransferred — диспетчер передал в работу службе (`routedTo`);\ndispatcher_closed — диспетчер закрыл запись сам. Это не обязательно консультация: у ИРКЦ так\nоформляют и передачу работы устно аварийной или электрослужбе (`routedTo` — кому);\nfinished — работа во внешней системе отмечена выполненной;\ncancelled — отменена во внешней системе.\nЧто делать с задачей в каждом случае, решает правило ядра.\n",
+        "description": "open — принято, диспетчер ещё не решил;\ntransferred — диспетчер передал в работу службе (`routedTo`);\ndispatcher_closed — диспетчер закрыл запись сам. Это не обязательно консультация: у ИРКЦ так\nоформляют и передачу работы устно аварийной или электрослужбе (`routedTo` — кому);\nfinished — работа во внешней системе отмечена выполненной;\ncancelled — отменена во внешней системе.\nЧто делать с задачей, решает правило ядра. Задача создаётся всегда; dispatcher_closed закрывает её сразу,\nтолько если в настройках организации стоит галочка `honorDispatcherClosed`; вид работ-уведомление —\nзадача сразу закрыта; finished и cancelled только показываются рядом с задачей.\n",
         "enum": [
           "open",
           "transferred",
@@ -3793,6 +3890,27 @@
             "items": {
               "$ref": "#/components/schemas/RouteCode"
             }
+          }
+        }
+      },
+      "OrgSettings": {
+        "type": "object",
+        "required": [
+          "honorDispatcherClosed"
+        ],
+        "properties": {
+          "honorDispatcherClosed": {
+            "type": "boolean",
+            "description": "Учитывать отметку «закрыто диспетчером» из учётной системы: задача из такого обращения создаётся\nуже закрытой. Без галочки (по умолчанию) задача создаётся открытой для службы, которой передали\n"
+          }
+        }
+      },
+      "OrgSettingsUpdate": {
+        "type": "object",
+        "minProperties": 1,
+        "properties": {
+          "honorDispatcherClosed": {
+            "type": "boolean"
           }
         }
       }

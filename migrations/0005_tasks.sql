@@ -16,6 +16,7 @@ create table core.tasks (
   attention_reason text,
   due_at timestamptz not null,
   external_due_at timestamptz,
+  external_state text check (length(external_state) <= 64),
   result_note text check (length(result_note) <= 2000),
   cancel_reason text check (length(cancel_reason) <= 500),
   created_at timestamptz not null default now(),

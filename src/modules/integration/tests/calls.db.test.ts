@@ -92,10 +92,33 @@ describe.skipIf(!url)('задачи из звонков', () => {
     expect((await disp('POST', `/tasks/${task.id}/classify`, { workTypeId: ids.leak })).status).toBe(200);
   });
 
-  it('отменили во внешней системе — у нас задача отменена; плохая запись не валит пачку', async () => {
+  it('отменили во внешней системе — только показываем рядом, задача остаётся; плохая запись не валит пачку', async () => {
     const r = await pushCalls([call('c1', { routedTo: 'АДС', state: 'cancelled' }), call('c4', { receivedAt: 'вчера' })]);
     expect(r.body).toMatchObject({ updated: 1, rejected: [expect.objectContaining({ externalId: 'c4', code: 'invalid' })] });
-    expect((await taskOf('c1')).status).toBe('cancelled');
+    expect(await taskOf('c1')).toMatchObject({ status: 'new', externalState: 'cancelled' });
+  });
+
+});
+
+describe.skipIf(!url)('когда задача из звонка сразу закрыта', () => {
+  it('галочка «учитывать закрыто диспетчером»: такая задача создаётся уже закрытой', async () => {
+    expect((await admin('GET', '/settings')).body).toEqual({ honorDispatcherClosed: false });
+    expect((await disp('PATCH', '/settings', { honorDispatcherClosed: true })).status).toBe(403);
+    expect((await admin('PATCH', '/settings', { honorDispatcherClosed: true })).body.honorDispatcherClosed).toBe(true);
+    await pushCalls([call('c5', { address: { text: 'ул. Третья, 3' }, state: 'dispatcher_closed' })]);
+    expect((await taskOf('c5')).status).toBe('closed');
+    await admin('PATCH', '/settings', { honorDispatcherClosed: false });
+  });
+
+  it('вид работ-уведомление: задача сразу закрыта при любой галочке', async () => {
+    const ppr = (await admin('POST', '/work-types', { code: 'ppr', title: 'Плановые работы', dueMinutes: 60, notification: true })).body;
+    expect(ppr.notification).toBe(true);
+    await admin('PUT', '/integration/topic-codes', { items: [
+      { connector: 'accounting', topicCode: 'течь', workTypeId: ids.leak },
+      { connector: 'accounting', topicCode: 'ППР', workTypeId: ppr.id },
+    ] });
+    await pushCalls([call('c6', { topicCode: 'ппр' })]);
+    expect(await taskOf('c6')).toMatchObject({ status: 'closed', workTypeId: ppr.id });
   });
 
   it('в копии звонков нет телефона и текста', async () => {

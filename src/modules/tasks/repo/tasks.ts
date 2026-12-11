@@ -27,6 +27,7 @@ export interface Task {
   startedAt: string | null;
   dueAt: string;
   externalDueAt: string | null;
+  externalState: string | null;
   resultNote: string | null;
   createdAt: string;
   closedAt: string | null;
@@ -37,7 +38,8 @@ export const SELECT = `select id, org_id as "orgId", work_type_id as "workTypeId
   json_build_object('kind', source_kind, 'externalId', source_external_id) as source,
   assignee_id as "assigneeId", needs_attention as "needsAttention", attention_reason as "attentionReason",
   escalation_level as "escalationLevel", escalated_at as "escalatedAt", started_at as "startedAt",
-  due_at as "dueAt", external_due_at as "externalDueAt", result_note as "resultNote",
+  due_at as "dueAt", external_due_at as "externalDueAt",
+  external_state as "externalState", result_note as "resultNote",
   created_at as "createdAt", closed_at as "closedAt"
   from core.tasks`;
 
@@ -54,11 +56,11 @@ export async function insertTask(db: Queryable, orgId: string, t: NewTask): Prom
   const { rows } = await db.query<{ id: string }>(
     `insert into core.tasks (org_id, work_type_id, title, description, address, applicant_phone, service_id, status,
        source_kind, source_external_id, assignee_id, needs_attention, attention_reason, due_at, external_due_at,
-       created_at, closed_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, case when $17 then now() end)
+       external_state, created_at, closed_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, case when $18 then now() end)
      returning id`,
     [orgId, t.workTypeId, t.title, t.description, t.address, t.applicantPhone, t.serviceId, t.status, t.source.kind,
-      t.source.externalId, t.assigneeId, t.needsAttention, t.attentionReason, t.dueAt, t.externalDueAt, t.createdAt,
+      t.source.externalId, t.assigneeId, t.needsAttention, t.attentionReason, t.dueAt, t.externalDueAt, t.externalState, t.createdAt,
       t.closed ?? false],
   );
   return rows[0]!.id;
@@ -122,11 +124,16 @@ export async function setClassification(db: Queryable, id: string, c: Classifica
   );
 }
 
-/** Сведения внешней системы по задаче: её срок (только для показа). */
-export async function setExternalDue(db: Queryable, id: string, externalDueAt: string | null): Promise<boolean> {
+/** Сведения внешней системы по задаче: срок и состояние (только для показа). */
+export async function setExternal(
+  db: Queryable,
+  id: string,
+  e: { externalDueAt: string | null; externalState: string | null },
+): Promise<boolean> {
   const { rowCount } = await db.query(
-    `update core.tasks set external_due_at = $2, updated_at = now() where id = $1 and external_due_at is distinct from $2::timestamptz`,
-    [id, externalDueAt],
+    `update core.tasks set external_due_at = $2, external_state = $3, updated_at = now()
+     where id = $1 and (external_due_at, external_state) is distinct from ($2::timestamptz, $3::text)`,
+    [id, e.externalDueAt, e.externalState],
   );
   return (rowCount ?? 0) > 0;
 }

@@ -7,6 +7,8 @@ export interface WorkType {
   title: string;
   dueMinutes: number;
   serviceId: string | null;
+  /** Уведомление, а не работа: задача из обращения создаётся сразу закрытой. */
+  notification: boolean;
 }
 
 export interface WorkTypeFields {
@@ -14,9 +16,10 @@ export interface WorkTypeFields {
   title?: string;
   dueMinutes?: number;
   serviceId?: string | null;
+  notification?: boolean;
 }
 
-const COLS = `id, org_id as "orgId", code, title, due_minutes as "dueMinutes", service_id as "serviceId"`;
+const COLS = `id, org_id as "orgId", code, title, due_minutes as "dueMinutes", service_id as "serviceId", notification`;
 
 export async function listWorkTypes(db: Queryable): Promise<WorkType[]> {
   const { rows } = await db.query<WorkType>(`select ${COLS} from core.work_types order by title, id`);
@@ -30,9 +33,9 @@ export async function getWorkType(db: Queryable, id: string): Promise<WorkType |
 
 export async function insertWorkType(db: Queryable, orgId: string, f: WorkTypeFields): Promise<WorkType> {
   const { rows } = await db.query<WorkType>(
-    `insert into core.work_types (org_id, code, title, due_minutes, service_id)
-     values ($1, $2, $3, $4, $5) returning ${COLS}`,
-    [orgId, f.code, f.title, f.dueMinutes, f.serviceId ?? null],
+    `insert into core.work_types (org_id, code, title, due_minutes, service_id, notification)
+     values ($1, $2, $3, $4, $5, $6) returning ${COLS}`,
+    [orgId, f.code, f.title, f.dueMinutes, f.serviceId ?? null, f.notification ?? false],
   );
   return rows[0]!;
 }
@@ -40,9 +43,9 @@ export async function insertWorkType(db: Queryable, orgId: string, f: WorkTypeFi
 export async function updateWorkType(db: Queryable, id: string, f: WorkTypeFields): Promise<WorkType | null> {
   const { rows } = await db.query<WorkType>(
     `update core.work_types set title = coalesce($2, title), due_minutes = coalesce($3, due_minutes),
-       service_id = case when $4 then $5 else service_id end
+       service_id = case when $4 then $5 else service_id end, notification = coalesce($6, notification)
      where id = $1 returning ${COLS}`,
-    [id, f.title ?? null, f.dueMinutes ?? null, 'serviceId' in f, f.serviceId ?? null],
+    [id, f.title ?? null, f.dueMinutes ?? null, 'serviceId' in f, f.serviceId ?? null, f.notification ?? null],
   );
   return rows[0] ?? null;
 }

@@ -6,6 +6,7 @@ create table core.work_types (
   title text not null check (length(title) between 1 and 200),
   due_minutes integer not null check (due_minutes between 1 and 525600),
   service_id uuid,
+  notification boolean not null default false,
   created_at timestamptz not null default now(),
   unique (org_id, code),
   unique (org_id, id),

@@ -649,6 +649,20 @@
       "path": "/integration/route-codes",
       "permission": "settings.manage",
       "public": false
+    },
+    {
+      "operationId": "getOrgSettings",
+      "method": "GET",
+      "path": "/settings",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "updateOrgSettings",
+      "method": "PATCH",
+      "path": "/settings",
+      "permission": "settings.manage",
+      "public": false
     }
   ]
 }
