@@ -1756,11 +1756,22 @@
       "put": {
         "operationId": "replaceTopicCodes",
         "summary": "Заменить словарь тем обращений целиком",
-        "description": "Новые обращения с этими кодами получат вид работ. Уже созданные задачи не меняются.\n",
+        "description": "Новые обращения с этими кодами получат вид работ. С `applyToOpen=true` вид работ получат и открытые\nзадачи с нераспознанной темой, которые ещё в очереди: срок и доставка по службе — заново.\n",
         "tags": [
           "integration"
         ],
         "x-permission": "settings.manage",
+        "parameters": [
+          {
+            "name": "applyToOpen",
+            "in": "query",
+            "description": "Применить словарь к открытым задачам с нераспознанной темой",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1784,6 +1795,37 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/topic-codes/unknown": {
+      "get": {
+        "operationId": "listUnknownTopics",
+        "summary": "Темы обращений, которых нет в словаре, — по числу обращений",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "services.view",
+        "responses": {
+          "200": {
+            "description": "Нераспознанные темы, самые частые сверху",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownTopicList"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -3971,6 +4013,63 @@
             "maxItems": 2000,
             "items": {
               "$ref": "#/components/schemas/TopicCode"
+            }
+          },
+          "applied": {
+            "type": "integer",
+            "description": "Сколько открытых задач с нераспознанной темой получили вид работ (при `applyToOpen=true`)"
+          }
+        }
+      },
+      "UnknownTopic": {
+        "type": "object",
+        "required": [
+          "connector",
+          "topicCode",
+          "calls",
+          "openTasks",
+          "lastAt"
+        ],
+        "properties": {
+          "connector": {
+            "$ref": "#/components/schemas/Connector"
+          },
+          "topicCode": {
+            "type": "string",
+            "description": "Тема как её пишет диспетчер внешней системы"
+          },
+          "topicText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Пример названия темы во внешней системе"
+          },
+          "calls": {
+            "type": "integer",
+            "description": "Сколько обращений пришло с этой темой"
+          },
+          "openTasks": {
+            "type": "integer",
+            "description": "Сколько из них сейчас открытые задачи без вида работ"
+          },
+          "lastAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Когда пришло последнее такое обращение"
+          }
+        }
+      },
+      "UnknownTopicList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnknownTopic"
             }
           }
         }
