@@ -25,7 +25,7 @@ export async function create(db: PoolClient, me: Principal, input: TaskInput): P
   const id = await insertPlanned(db, me.orgId, me.userId, {
     workTypeId: wt.id, service, title: input.title, description: input.description ?? null, address: input.address,
     applicantPhone: input.applicantPhone ?? null, source: { kind: 'manual', externalId: null },
-    dueAt: dueAt(new Date(), wt.dueMinutes), externalDueAt: null,
+    dueAt: dueAt(new Date(), wt.dueMinutes), receivedAt: new Date().toISOString(), externalDueAt: null,
   });
   return (await repo.getTask(db, id))!;
 }

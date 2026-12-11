@@ -57,4 +57,10 @@ describe('подъём задачи к начальству', () => {
     expect(escalationLevel(task('new'), off, at('2026-01-05T00:00:00Z'))).toBe(2);
     expect(escalationLevel(task('done'), cfg, at('2026-01-05T00:00:00Z'))).toBe(0);
   });
+  it('«возможная авария» — сразу начальник службы, просрочка выше — директор', () => {
+    const emergency = { ...task('new'), emergency: true };
+    expect(escalationLevel(emergency, cfg, at('2026-01-01T00:01:00Z'))).toBe(2);
+    expect(escalationLevel(emergency, cfg, at('2026-01-02T02:01:00Z'))).toBe(3);
+    expect(escalationLevel({ ...task('done'), emergency: true }, cfg, at('2026-01-01T00:01:00Z'))).toBe(0);
+  });
 });

@@ -44,6 +44,10 @@
       "description": "Настройки организации"
     },
     {
+      "name": "notices",
+      "description": "Оповещения жителям по дому (плановые работы, отключения)"
+    },
+    {
       "name": "integration",
       "description": "Приём данных от агента подключений (учётная система организации и другие).\nАгент говорит общим языком ядра: подразделения, дома, лицевые счета, долги, обращения.\nАгент входит не по паролю, а ключом организации из ядра (роль `agent`, ключ можно отозвать).\nПовтор пачки после обрыва безопасен: записи узнаются по `externalId`.\n"
     }
@@ -987,6 +991,14 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "emergency",
+            "in": "query",
+            "description": "Только открытые задачи с пометкой «возможная авария»",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -1926,6 +1938,37 @@
           }
         }
       }
+    },
+    "/notices": {
+      "get": {
+        "operationId": "listNotices",
+        "summary": "Черновики оповещений по домам, новые сверху (до 200)",
+        "tags": [
+          "notices"
+        ],
+        "x-permission": "tasks.view",
+        "responses": {
+          "200": {
+            "description": "Список",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseNoticeList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2721,7 +2764,7 @@
           },
           "notification": {
             "type": "boolean",
-            "description": "Уведомление — задача из обращения создаётся сразу закрытой"
+            "description": "Оповещение жителям — обращение становится черновиком оповещения по дому, не задачей"
           }
         }
       },
@@ -2770,7 +2813,7 @@
           "notification": {
             "type": "boolean",
             "default": false,
-            "description": "Уведомление, а не работа (например, плановые работы, «подключить электроэнергию»): задача из обращения\nсоздаётся сразу закрытой, чтобы не занимать очередь\n"
+            "description": "Оповещение жителям, а не работа (плановые работы и отключения): обращение с этим видом работ\nстановится черновиком оповещения по дому (`GET /notices`), задача не создаётся\n"
           }
         }
       },
@@ -2893,6 +2936,7 @@
           "needsAttention",
           "escalationLevel",
           "dueAt",
+          "receivedAt",
           "createdAt"
         ],
         "properties": {
@@ -2994,6 +3038,22 @@
             ],
             "format": "date-time",
             "description": "Срок внешней системы, только для показа рядом"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Когда поступило обращение (для ручной задачи — время создания)"
+          },
+          "emergencyGroup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "«Возможная авария»: по одному дому за короткое время пришло много обращений из любых источников\n(порог и окно — настройки организации). Задачи группы помечены одним номером и поднимаются срочно\n(не ниже начальника службы). Каждое обращение остаётся своей задачей\n"
           },
           "externalState": {
             "type": [
@@ -3554,7 +3614,7 @@
       },
       "CallState": {
         "type": "string",
-        "description": "open — принято, диспетчер ещё не решил;\ntransferred — диспетчер передал в работу службе (`routedTo`);\ndispatcher_closed — диспетчер закрыл запись сам. Это не обязательно консультация: у ИРКЦ так\nоформляют и передачу работы устно аварийной или электрослужбе (`routedTo` — кому);\nfinished — работа во внешней системе отмечена выполненной;\ncancelled — отменена во внешней системе.\nЧто делать с задачей, решает правило ядра. Задача создаётся всегда; dispatcher_closed закрывает её сразу,\nтолько если в настройках организации стоит галочка `honorDispatcherClosed`; вид работ-уведомление —\nзадача сразу закрыта; finished и cancelled только показываются рядом с задачей.\n",
+        "description": "open — принято, диспетчер ещё не решил;\ntransferred — диспетчер передал в работу службе (`routedTo`);\ndispatcher_closed — диспетчер закрыл запись сам. Это не обязательно консультация: у ИРКЦ так\nоформляют и передачу работы устно аварийной или электрослужбе (`routedTo` — кому);\nfinished — работа во внешней системе отмечена выполненной;\ncancelled — отменена во внешней системе.\nЧто делать, решает правило ядра. Из обращения всегда получается задача, а с видом работ-оповещением\n(плановые работы) — черновик оповещения по дому. dispatcher_closed закрывает задачу сразу, только если\nв настройках организации стоит галочка `honorDispatcherClosed`; finished и cancelled только показываются рядом.\n",
         "enum": [
           "open",
           "transferred",
@@ -3896,12 +3956,28 @@
       "OrgSettings": {
         "type": "object",
         "required": [
-          "honorDispatcherClosed"
+          "honorDispatcherClosed",
+          "emergencyThreshold",
+          "emergencyWindowMinutes"
         ],
         "properties": {
           "honorDispatcherClosed": {
             "type": "boolean",
             "description": "Учитывать отметку «закрыто диспетчером» из учётной системы: задача из такого обращения создаётся\nуже закрытой. Без галочки (по умолчанию) задача создаётся открытой для службы, которой передали\n"
+          },
+          "emergencyThreshold": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 100,
+            "default": 3,
+            "description": "Сколько обращений по одному дому за окно времени дают пометку «возможная авария»"
+          },
+          "emergencyWindowMinutes": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 1440,
+            "default": 60,
+            "description": "Окно времени для «возможной аварии», в минутах"
           }
         }
       },
@@ -3911,6 +3987,104 @@
         "properties": {
           "honorDispatcherClosed": {
             "type": "boolean"
+          },
+          "emergencyThreshold": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 100
+          },
+          "emergencyWindowMinutes": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 1440
+          }
+        }
+      },
+      "HouseNotice": {
+        "type": "object",
+        "required": [
+          "id",
+          "houseId",
+          "addressText",
+          "title",
+          "status",
+          "source",
+          "receivedAt",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "houseId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Дом из копии справочника, если известен"
+          },
+          "addressText": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "Тема (вид работ)"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft"
+            ],
+            "description": "draft — черновик для диспетчера; жителям пока ничего не публикуется"
+          },
+          "source": {
+            "$ref": "#/components/schemas/TaskSource"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "untilAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "До какого времени действует (срок внешней системы, если есть)"
+          },
+          "externalState": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "HouseNoticeList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HouseNotice"
+            }
           }
         }
       }

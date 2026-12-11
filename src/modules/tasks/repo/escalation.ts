@@ -7,12 +7,14 @@ export interface OpenTask extends EscalationSettings {
   createdAt: string;
   dueAt: string;
   level: number;
+  emergency: boolean;
 }
 
 /** Открытые задачи организации с настройками их службы. Занятые другой проверкой пропускаются. */
 export async function lockOpenTasks(db: Queryable, limit: number): Promise<OpenTask[]> {
   const { rows } = await db.query<OpenTask>(
     `select t.id, t.status, t.created_at as "createdAt", t.due_at as "dueAt", t.escalation_level as level,
+       t.emergency_group is not null as emergency,
        s.not_taken_minutes as "notTakenMinutes", s.director_after_minutes as "directorAfterMinutes"
      from core.tasks t join core.services s on s.id = t.service_id
      where t.status in ('new', 'assigned', 'in_progress')

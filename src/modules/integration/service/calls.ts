@@ -1,6 +1,8 @@
 // Приём обращений из журнала звонков внешней системы: каждое обращение — задача ядра (или повтор к открытой).
 import type { PoolClient } from 'pg';
+import { noticeFromSource } from '../../notices/index.ts';
 import { taskFromCall, type CallState } from '../../tasks/index.ts';
+import { getWorkType } from '../../worktypes/index.ts';
 import { findCall, saveCall } from '../repo/calls.ts';
 import { serviceForRoute, workTypeForTopic } from '../repo/mappings.ts';
 import { houseIdOf } from '../repo/refs.ts';
@@ -28,29 +30,46 @@ interface Who {
   readAt: string;
 }
 
+type Target = { taskId: string | null; noticeId: string | null; result: Outcome };
+
+/** Плановые работы и отключения (вид работ-оповещение) — черновик оповещения по дому, не задача. */
+async function toNotice(db: PoolClient, w: Who, c: Call, title: string, houseId: string | null): Promise<Target> {
+  const n = await noticeFromSource(db, w.actorId, {
+    orgId: w.orgId, houseId, addressText: c.address.text, title, text: c.text ?? null, sourceKind: 'call',
+    sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, untilAt: c.externalDueAt ?? null, externalState: c.state,
+  });
+  return { taskId: null, noticeId: n.noticeId, result: n.result };
+}
+
+async function toTask(db: PoolClient, w: Who, c: Call, wtId: string | null, houseId: string | null, taskId: string | null): Promise<Target> {
+  const t = await taskFromCall(db, w.orgId, w.actorId, {
+    sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, workTypeId: wtId,
+    serviceId: c.routedTo ? await serviceForRoute(db, w.connector, c.routedTo) : null,
+    topicLabel: c.topicText ?? c.topicCode, text: c.text ?? null,
+    address: { houseId, text: c.address.text, premise: c.address.premise ?? null, entrance: c.address.entrance ?? null },
+    applicantPhone: c.applicantPhone ?? null, externalDueAt: c.externalDueAt ?? null, state: c.state,
+  }, taskId);
+  return { taskId: t.taskId, noticeId: null, result: t.result };
+}
+
 async function acceptCall(db: PoolClient, w: Who, c: Call): Promise<Outcome> {
   const existing = await findCall(db, w.connector, c.externalId);
   if (existing && Date.parse(existing.readAt) > Date.parse(w.readAt)) return 'unchanged';
-  const house = c.address.houseExternalId ? await houseIdOf(db, w.connector, c.address.houseExternalId) : null;
-  const outcome = await taskFromCall(db, w.orgId, w.actorId, {
-    sourceId: `${w.connector}:${c.externalId}`,
-    receivedAt: c.receivedAt,
-    workTypeId: await workTypeForTopic(db, w.connector, c.topicCode),
-    serviceId: c.routedTo ? await serviceForRoute(db, w.connector, c.routedTo) : null,
-    topicLabel: c.topicText ?? c.topicCode,
-    text: c.text ?? null,
-    address: { houseId: house, text: c.address.text, premise: c.address.premise ?? null, entrance: c.address.entrance ?? null },
-    applicantPhone: c.applicantPhone ?? null,
-    externalDueAt: c.externalDueAt ?? null,
-    state: c.state,
-  }, existing?.taskId ?? null);
+  const houseId = c.address.houseExternalId ? await houseIdOf(db, w.connector, c.address.houseExternalId) : null;
+  const wtId = await workTypeForTopic(db, w.connector, c.topicCode);
+  const wt = wtId ? await getWorkType(db, wtId) : null;
+  // Обращение, уже ставшее задачей или оповещением, своим видом не меняется.
+  const asNotice = existing ? existing.noticeId !== null : Boolean(wt?.notification);
+  const target = asNotice
+    ? await toNotice(db, w, c, wt?.title ?? c.topicText ?? c.topicCode, houseId)
+    : await toTask(db, w, c, wtId, houseId, existing?.taskId ?? null);
   const changed = await saveCall(db, {
     orgId: w.orgId, connector: w.connector, externalId: c.externalId, receivedAt: c.receivedAt, topicCode: c.topicCode,
     state: c.state, externalStateCode: c.externalStateCode ?? null, routedTo: c.routedTo ?? null,
-    externalDueAt: c.externalDueAt ?? null, taskId: outcome.taskId, readAt: w.readAt,
+    externalDueAt: c.externalDueAt ?? null, taskId: target.taskId, noticeId: target.noticeId, readAt: w.readAt,
   });
   if (!existing) return 'created';
-  return changed || outcome.result === 'updated' ? 'updated' : 'unchanged';
+  return changed || target.result === 'updated' ? 'updated' : 'unchanged';
 }
 
 /**

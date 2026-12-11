@@ -63,13 +63,19 @@ const MINUTE = 60_000;
 /**
  * Уровень подъёма открытой задачи: 0 — нет, 1 — мастер (не взяли в работу вовремя),
  * 2 — начальник службы (срок прошёл), 3 — директор (просрочка больше настройки службы).
+ * «Возможная авария» — не ниже 2.
  */
 export function escalationLevel(
-  t: { status: TaskStatus; createdAt: string; dueAt: string },
+  t: { status: TaskStatus; createdAt: string; dueAt: string; emergency?: boolean },
   cfg: EscalationSettings,
   now: Date,
 ): number {
   if (!['new', 'assigned', 'in_progress'].includes(t.status)) return 0;
+  return Math.max(byTime(t, cfg, now), t.emergency ? 2 : 0);
+}
+
+/** Уровень только по времени: не взяли вовремя, срок прошёл, просрочка большая. */
+function byTime(t: { status: TaskStatus; createdAt: string; dueAt: string }, cfg: EscalationSettings, now: Date): number {
   const overdueMs = now.getTime() - Date.parse(t.dueAt);
   if (overdueMs > 0) {
     return cfg.directorAfterMinutes !== null && overdueMs > cfg.directorAfterMinutes * MINUTE ? 3 : 2;

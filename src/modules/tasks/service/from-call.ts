@@ -1,6 +1,5 @@
 // Задача из обращения внешней системы (звонок, записанный её диспетчером). Правила — в README модуля.
 import type { PoolClient } from 'pg';
-import { record } from '../../journal/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
@@ -24,17 +23,16 @@ export interface CallTaskInput {
   state: CallState;
 }
 
-export type CallOutcome = { taskId: string; result: 'created' | 'updated' | 'unchanged' | 'attached' };
+export type CallOutcome = { taskId: string; result: 'created' | 'updated' | 'unchanged' };
 
 const DAY_MIN = 24 * 60;
-const REPEAT_WINDOW_MS = 24 * 3600_000;
 
 /**
- * Задача создаётся всегда. Сразу закрытой — если вид работ-уведомление или если диспетчер закрыл запись сам
- * и в настройках стоит галочка «учитывать отметку». finished и cancelled задачу не закрывают — только показ.
+ * Задача создаётся всегда. Сразу закрытой — только если диспетчер закрыл запись сам и в настройках стоит
+ * галочка «учитывать отметку». finished и cancelled задачу не закрывают — только показ рядом.
+ * Обращения с видом работ-оповещением сюда не приходят: из них делаются оповещения по дому (модуль notices).
  */
-async function closesAtOnce(db: PoolClient, wt: WorkType | null, state: CallState): Promise<boolean> {
-  if (wt?.notification) return true;
+async function closesAtOnce(db: PoolClient, state: CallState): Promise<boolean> {
   return state === 'dispatcher_closed' && (await getOrgSettings(db)).honorDispatcherClosed;
 }
 
@@ -52,7 +50,7 @@ async function createFromCall(
   return insertPlanned(db, orgId, actorId, {
     workTypeId: wt?.id ?? null, service, title: wt?.title ?? c.topicLabel, description: c.text, address: c.address,
     applicantPhone: c.applicantPhone, source: { kind: 'call', externalId: c.sourceId },
-    dueAt: wt ? dueAt(received, wt.dueMinutes) : (c.externalDueAt ?? dueAt(received, DAY_MIN)),
+    dueAt: wt ? dueAt(received, wt.dueMinutes) : (c.externalDueAt ?? dueAt(received, DAY_MIN)), receivedAt: c.receivedAt,
     externalDueAt: c.externalDueAt, externalState: c.state, finalStatus: closed ? 'closed' : undefined,
     attention: wt ? undefined : 'unknown_topic',
   });
@@ -61,7 +59,7 @@ async function createFromCall(
 /**
  * Принять обращение. taskId — задача, уже связанная с этим обращением (повторная присылка):
  * у неё обновляются только срок и состояние внешней системы — для показа рядом.
- * Повтор по тому же дому и виду работ в течение суток прикрепляется к открытой задаче, новой не будет.
+ * Склейки повторов нет: каждое обращение — своя задача; много обращений по дому дают «возможную аварию».
  */
 export async function taskFromCall(
   db: PoolClient,
@@ -77,16 +75,6 @@ export async function taskFromCall(
     return { taskId, result: changed ? 'updated' : 'unchanged' };
   }
   const wt = c.workTypeId ? await getWorkType(db, c.workTypeId) : null;
-  const closed = await closesAtOnce(db, wt, c.state);
-  const houseId = c.address.houseId ?? null;
-  if (houseId && wt && !closed) {
-    const since = new Date(Date.parse(c.receivedAt) - REPEAT_WINDOW_MS).toISOString();
-    const repeat = await repo.findOpenRepeat(db, houseId, wt.id, since);
-    if (repeat) {
-      const details = { source: c.sourceId };
-      await record(db, { orgId, actorId, action: 'tasks.repeat_attached', objectType: 'task', objectId: repeat, details });
-      return { taskId: repeat, result: 'attached' };
-    }
-  }
+  const closed = await closesAtOnce(db, c.state);
   return { taskId: await createFromCall(db, orgId, actorId, c, wt, closed), result: 'created' };
 }

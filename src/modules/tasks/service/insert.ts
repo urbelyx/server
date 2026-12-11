@@ -5,6 +5,7 @@ import { record } from '../../journal/index.ts';
 import { getDefaultService, getService, onDutyNow, type Service } from '../../services/index.ts';
 import type { WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
+import { checkEmergency } from './emergency.ts';
 import { decideDelivery, type Delivery } from './rules.ts';
 
 /** Служба задачи: указанная, иначе служба вида работ, иначе служба по умолчанию. */
@@ -24,6 +25,8 @@ export interface Planned {
   applicantPhone: string | null;
   source: repo.Task['source'];
   dueAt: string;
+  /** Когда поступило обращение. */
+  receivedAt: string;
   externalDueAt: string | null;
   externalState?: string | null;
   /** Задача рождается закрытой или отменённой (внешняя запись уже завершена). */
@@ -45,7 +48,7 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
     .insertTask(db, orgId, {
       workTypeId: p.workTypeId, title: p.title, description: p.description, address: p.address,
       applicantPhone: p.applicantPhone, serviceId: p.service.id, source: p.source, ...d, dueAt: p.dueAt,
-      externalDueAt: p.externalDueAt, externalState: p.externalState ?? null, createdAt: new Date().toISOString(), closed: Boolean(p.finalStatus),
+      externalDueAt: p.externalDueAt, externalState: p.externalState ?? null, receivedAt: p.receivedAt, createdAt: new Date().toISOString(), closed: Boolean(p.finalStatus),
     })
     .catch((e) => Promise.reject(fromDbError(e) ?? e));
   const details = {
@@ -53,5 +56,7 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
     status: d.status, attentionReason: d.attentionReason,
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
+  const houseId = p.address.houseId ?? null;
+  if (houseId) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
   return id;
 }

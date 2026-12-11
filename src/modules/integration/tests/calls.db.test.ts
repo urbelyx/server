@@ -72,9 +72,11 @@ describe.skipIf(!url)('задачи из звонков', () => {
     expect(r.body).toMatchObject({ created: 0, unchanged: 1 });
   });
 
-  it('новый звонок по тому же дому и виду работ за сутки прикрепляется к открытой задаче', async () => {
+  it('второй звонок по тому же дому — своя задача, ничего не склеивается', async () => {
     await pushCalls([call('c2')]);
-    expect((await taskOf('c2')).id).toBe((await taskOf('c1')).id);
+    const [one, two] = [await taskOf('c1'), await taskOf('c2')];
+    expect(two.id).not.toBe(one.id);
+    expect(two.emergencyGroup).toBeNull();
   });
 
   it('закрыто диспетчером (устная передача) — задача создаётся открытой, не закрывается', async () => {
@@ -102,7 +104,7 @@ describe.skipIf(!url)('задачи из звонков', () => {
 
 describe.skipIf(!url)('когда задача из звонка сразу закрыта', () => {
   it('галочка «учитывать закрыто диспетчером»: такая задача создаётся уже закрытой', async () => {
-    expect((await admin('GET', '/settings')).body).toEqual({ honorDispatcherClosed: false });
+    expect((await admin('GET', '/settings')).body).toEqual({ honorDispatcherClosed: false, emergencyThreshold: 3, emergencyWindowMinutes: 60 });
     expect((await disp('PATCH', '/settings', { honorDispatcherClosed: true })).status).toBe(403);
     expect((await admin('PATCH', '/settings', { honorDispatcherClosed: true })).body.honorDispatcherClosed).toBe(true);
     await pushCalls([call('c5', { address: { text: 'ул. Третья, 3' }, state: 'dispatcher_closed' })]);
@@ -110,15 +112,31 @@ describe.skipIf(!url)('когда задача из звонка сразу за
     await admin('PATCH', '/settings', { honorDispatcherClosed: false });
   });
 
-  it('вид работ-уведомление: задача сразу закрыта при любой галочке', async () => {
+  it('плановые работы: черновик оповещения по дому, а не задача', async () => {
     const ppr = (await admin('POST', '/work-types', { code: 'ppr', title: 'Плановые работы', dueMinutes: 60, notification: true })).body;
     expect(ppr.notification).toBe(true);
     await admin('PUT', '/integration/topic-codes', { items: [
       { connector: 'accounting', topicCode: 'течь', workTypeId: ids.leak },
       { connector: 'accounting', topicCode: 'ППР', workTypeId: ppr.id },
     ] });
-    await pushCalls([call('c6', { topicCode: 'ппр' })]);
-    expect(await taskOf('c6')).toMatchObject({ status: 'closed', workTypeId: ppr.id });
+    await pushCalls([call('c6', { topicCode: 'ппр', text: 'Отключение ГВС' })]);
+    const { rows } = await t.admin.query(
+      `select task_id, notice_id from integration.calls where org_id = $1 and external_id = 'c6'`, [orgId]);
+    expect(rows[0].task_id).toBeNull();
+    const notices = (await disp('GET', '/notices')).body.items;
+    expect(notices).toEqual([expect.objectContaining({
+      id: rows[0].notice_id, title: 'Плановые работы', text: 'Отключение ГВС', status: 'draft',
+    })]);
+  });
+
+  it('три обращения по одному дому за час — «возможная авария»: одна группа, подъём срочно', async () => {
+    await pushCalls([call('c7', { receivedAt: at(20) })]);
+    const tasks = [await taskOf('c1'), await taskOf('c2'), await taskOf('c7')];
+    const group = tasks[0].emergencyGroup;
+    expect(group).toBeTruthy();
+    for (const x of tasks) expect(x).toMatchObject({ emergencyGroup: group, escalationLevel: 2 });
+    const list = (await disp('GET', '/tasks?emergency=true')).body.items.map((x: { id: string }) => x.id);
+    expect(list.sort()).toEqual(tasks.map((x) => x.id).sort());
   });
 
   it('в копии звонков нет телефона и текста', async () => {

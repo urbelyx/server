@@ -107,7 +107,7 @@ create table integration.calls (
   external_state_code text,
   routed_to text,
   external_due_at timestamptz,
-  task_id uuid not null references core.tasks (id),
+  task_id uuid references core.tasks (id),
   read_at timestamptz not null,
   updated_at timestamptz not null default now(),
   primary key (org_id, connector, external_id)
