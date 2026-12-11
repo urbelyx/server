@@ -43,7 +43,8 @@ export function assign(db: PoolClient, me: Principal, id: string, assigneeId: st
   });
 }
 
-export const start = (db: PoolClient, me: Principal, id: string) => act(db, me, id, 'start', async () => ({}));
+export const start = (db: PoolClient, me: Principal, id: string) =>
+  act(db, me, id, 'start', async () => ({ started: true }));
 
 export const complete = (db: PoolClient, me: Principal, id: string, note?: string) =>
   act(db, me, id, 'complete', async () => ({ resultNote: note ?? null }));

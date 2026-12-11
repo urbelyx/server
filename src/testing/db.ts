@@ -70,6 +70,8 @@ export class Api {
 
 export interface TestDb {
   admin: pg.Pool;
+  /** Подключение учёткой программы — для фоновых проверок. */
+  appPool: pg.Pool;
   api: Api;
   close(): Promise<void>;
 }
@@ -89,7 +91,7 @@ export async function setupDb(): Promise<TestDb> {
     await appPool.end();
     await admin.end();
   };
-  return { admin, api: new Api(app), close };
+  return { admin, appPool, api: new Api(app), close };
 }
 
 /** Новая организация с администратором: вход «admin» с проверочным паролем. */

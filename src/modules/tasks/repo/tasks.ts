@@ -21,6 +21,9 @@ export interface Task {
   assigneeId: string | null;
   needsAttention: boolean;
   attentionReason: string | null;
+  escalationLevel: number;
+  escalatedAt: string | null;
+  startedAt: string | null;
   dueAt: string;
   externalDueAt: string | null;
   resultNote: string | null;
@@ -32,11 +35,15 @@ export const SELECT = `select id, org_id as "orgId", work_type_id as "workTypeId
   applicant_phone as "applicantPhone", service_id as "serviceId", status,
   json_build_object('kind', source_kind, 'externalId', source_external_id) as source,
   assignee_id as "assigneeId", needs_attention as "needsAttention", attention_reason as "attentionReason",
+  escalation_level as "escalationLevel", escalated_at as "escalatedAt", started_at as "startedAt",
   due_at as "dueAt", external_due_at as "externalDueAt", result_note as "resultNote",
   created_at as "createdAt", closed_at as "closedAt"
   from core.tasks`;
 
-export type NewTask = Omit<Task, 'id' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'externalDueAt'> & {
+export type NewTask = Omit<
+  Task,
+  'id' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'externalDueAt' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
+> & {
   createdAt: string;
 };
 
@@ -69,6 +76,7 @@ export interface TaskChange {
   resultNote?: string | null;
   cancelReason?: string;
   closed?: boolean;
+  started?: boolean;
 }
 
 export async function updateTask(db: Queryable, id: string, c: TaskChange): Promise<void> {
@@ -80,9 +88,10 @@ export async function updateTask(db: Queryable, id: string, c: TaskChange): Prom
        result_note = coalesce($6, result_note),
        cancel_reason = coalesce($7, cancel_reason),
        closed_at = case when $8 then now() else closed_at end,
+       started_at = case when $9 then now() else started_at end,
        updated_at = now()
      where id = $1`,
     [id, c.status, 'assigneeId' in c, c.assigneeId ?? null, c.needsAttention ?? null, c.resultNote ?? null,
-      c.cancelReason ?? null, c.closed ?? false],
+      c.cancelReason ?? null, c.closed ?? false, c.started ?? false],
   );
 }

@@ -52,3 +52,29 @@ export function nextStatus(action: Action, current: TaskStatus): TaskStatus {
 export function dueAt(createdAt: Date, dueMinutes: number): string {
   return new Date(createdAt.getTime() + dueMinutes * 60_000).toISOString();
 }
+
+export interface EscalationSettings {
+  notTakenMinutes: number | null;
+  directorAfterMinutes: number | null;
+}
+
+const MINUTE = 60_000;
+
+/**
+ * Уровень подъёма открытой задачи: 0 — нет, 1 — мастер (не взяли в работу вовремя),
+ * 2 — начальник службы (срок прошёл), 3 — директор (просрочка больше настройки службы).
+ */
+export function escalationLevel(
+  t: { status: TaskStatus; createdAt: string; dueAt: string },
+  cfg: EscalationSettings,
+  now: Date,
+): number {
+  if (!['new', 'assigned', 'in_progress'].includes(t.status)) return 0;
+  const overdueMs = now.getTime() - Date.parse(t.dueAt);
+  if (overdueMs > 0) {
+    return cfg.directorAfterMinutes !== null && overdueMs > cfg.directorAfterMinutes * MINUTE ? 3 : 2;
+  }
+  const waitingMs = now.getTime() - Date.parse(t.createdAt);
+  const notTaken = t.status !== 'in_progress' && cfg.notTakenMinutes !== null;
+  return notTaken && waitingMs > cfg.notTakenMinutes! * MINUTE ? 1 : 0;
+}

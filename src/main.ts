@@ -1,6 +1,7 @@
 import { buildApp } from './app.ts';
 import { readConfig } from './config.ts';
 import { createPool } from './db/pool.ts';
+import { startJobs } from './jobs/scheduler.ts';
 
 const config = readConfig();
 const pool = config.databaseUrl ? createPool(config.databaseUrl) : null;
@@ -10,7 +11,12 @@ const app = buildApp({
   pingDb: pool ? async () => void (await pool.query('select 1')) : undefined,
 });
 
+const stopJobs = pool
+  ? startJobs(pool, (name) => process.stderr.write(`Фоновая проверка ${name} не удалась\n`))
+  : () => {};
+
 const shutdown = async () => {
+  stopJobs();
   await app.close();
   await pool?.end();
   process.exit(0);

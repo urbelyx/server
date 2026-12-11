@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideDelivery, dueAt, nextStatus } from '../service/rules.ts';
+import { decideDelivery, dueAt, escalationLevel, nextStatus } from '../service/rules.ts';
 
 describe('доставка задачи по настройке службы', () => {
   it('on_duty: сразу первому дежурному', () => {
@@ -28,5 +28,33 @@ describe('переходы задачи', () => {
   });
   it('срок по виду работ', () => {
     expect(dueAt(new Date('2026-01-01T00:00:00Z'), 90)).toBe('2026-01-01T01:30:00.000Z');
+  });
+});
+
+describe('подъём задачи к начальству', () => {
+  const cfg = { notTakenMinutes: 30, directorAfterMinutes: 1440 };
+  const task = (status: 'new' | 'in_progress' | 'done') => ({
+    status, createdAt: '2026-01-01T00:00:00Z', dueAt: '2026-01-01T02:00:00Z',
+  });
+  const at = (iso: string) => new Date(iso);
+
+  it('вовремя — не поднимается', () => {
+    expect(escalationLevel(task('new'), cfg, at('2026-01-01T00:20:00Z'))).toBe(0);
+  });
+  it('не взяли за 30 минут — мастер; в работе — нет', () => {
+    expect(escalationLevel(task('new'), cfg, at('2026-01-01T00:31:00Z'))).toBe(1);
+    expect(escalationLevel(task('in_progress'), cfg, at('2026-01-01T00:31:00Z'))).toBe(0);
+  });
+  it('срок прошёл — начальник службы, даже если в работе', () => {
+    expect(escalationLevel(task('in_progress'), cfg, at('2026-01-01T02:01:00Z'))).toBe(2);
+  });
+  it('просрочка больше суток — директор', () => {
+    expect(escalationLevel(task('new'), cfg, at('2026-01-02T02:01:00Z'))).toBe(3);
+  });
+  it('выключенные шаги и закрытые задачи', () => {
+    const off = { notTakenMinutes: null, directorAfterMinutes: null };
+    expect(escalationLevel(task('new'), off, at('2026-01-01T00:31:00Z'))).toBe(0);
+    expect(escalationLevel(task('new'), off, at('2026-01-05T00:00:00Z'))).toBe(2);
+    expect(escalationLevel(task('done'), cfg, at('2026-01-05T00:00:00Z'))).toBe(0);
   });
 });

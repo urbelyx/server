@@ -6,7 +6,7 @@ import type { TaskStatus } from '../service/rules.ts';
 import * as tasks from '../service/tasks.ts';
 
 type Tid = { taskId: string };
-type ListQuery = { cursor?: string; limit?: number; status?: TaskStatus; needsAttention?: boolean };
+type ListQuery = { cursor?: string; limit?: number; status?: TaskStatus; needsAttention?: boolean; escalated?: boolean };
 const opts = (operationId: string) => ({ config: { operationId }, schema: schemaFor(operationId) });
 
 export async function tasksRoutes(app: FastifyInstance, ctx: ModuleContext): Promise<void> {

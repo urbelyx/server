@@ -2,16 +2,24 @@ import type { Queryable } from '../../../db/pool.ts';
 
 export type DeliveryMode = 'on_duty' | 'via_master' | 'manual';
 
+export interface Escalation {
+  notTakenMinutes: number | null;
+  directorAfterMinutes: number | null;
+}
+
 export interface Service {
   id: string;
   orgId: string;
   title: string;
   deliveryMode: DeliveryMode;
   isDefault: boolean;
+  escalation: Escalation;
   createdAt: string;
 }
 
-const COLS = `id, org_id as "orgId", title, delivery_mode as "deliveryMode", is_default as "isDefault", created_at as "createdAt"`;
+const COLS = `id, org_id as "orgId", title, delivery_mode as "deliveryMode", is_default as "isDefault",
+  json_build_object('notTakenMinutes', not_taken_minutes, 'directorAfterMinutes', director_after_minutes) as escalation,
+  created_at as "createdAt"`;
 
 export async function listServices(db: Queryable, ids: string[] | null): Promise<Service[]> {
   const { rows } = await db.query<Service>(
@@ -35,6 +43,7 @@ export interface ServiceFields {
   title?: string;
   deliveryMode?: DeliveryMode;
   isDefault?: boolean;
+  escalation?: Escalation;
 }
 
 /** Служба по умолчанию в организации одна: перед назначением новой снимаем отметку со старой. */
@@ -42,11 +51,17 @@ async function clearDefault(db: Queryable, f: ServiceFields): Promise<void> {
   if (f.isDefault) await db.query(`update core.services set is_default = false where is_default`);
 }
 
+/** null в настройке — шаг выключен; при создании незаданные значения берутся по умолчанию (30 минут, сутки). */
+function escalationValues(f: ServiceFields): [number | null, number | null] {
+  return [f.escalation?.notTakenMinutes ?? null, f.escalation?.directorAfterMinutes ?? null];
+}
+
 export async function insertService(db: Queryable, orgId: string, f: ServiceFields): Promise<string> {
   await clearDefault(db, f);
   const { rows } = await db.query<{ id: string }>(
-    `insert into core.services (org_id, title, delivery_mode, is_default) values ($1, $2, $3, $4) returning id`,
-    [orgId, f.title, f.deliveryMode, f.isDefault ?? false],
+    `insert into core.services (org_id, title, delivery_mode, is_default, not_taken_minutes, director_after_minutes)
+     values ($1, $2, $3, $4, coalesce($5, 30), coalesce($6, 1440)) returning id`,
+    [orgId, f.title, f.deliveryMode, f.isDefault ?? false, ...escalationValues(f)],
   );
   return rows[0]!.id;
 }
@@ -55,7 +70,10 @@ export async function updateService(db: Queryable, id: string, f: ServiceFields)
   await clearDefault(db, f);
   await db.query(
     `update core.services set title = coalesce($2, title), delivery_mode = coalesce($3, delivery_mode),
-       is_default = coalesce($4, is_default) where id = $1`,
-    [id, f.title ?? null, f.deliveryMode ?? null, f.isDefault ?? null],
+       is_default = coalesce($4, is_default),
+       not_taken_minutes = case when $5 then $6 else not_taken_minutes end,
+       director_after_minutes = case when $5 then $7 else director_after_minutes end
+     where id = $1`,
+    [id, f.title ?? null, f.deliveryMode ?? null, f.isDefault ?? null, f.escalation !== undefined, ...escalationValues(f)],
   );
 }

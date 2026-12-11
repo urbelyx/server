@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n"
   },
   "security": [
@@ -971,6 +971,14 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "escalated",
+            "in": "query",
+            "description": "Только задачи, поднятые выше (просрочены или не взяты вовремя)",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -1897,6 +1905,34 @@
           }
         }
       },
+      "Escalation": {
+        "type": "object",
+        "description": "Когда задача сама поднимается выше. Уровни: 1 — мастер, 2 — начальник службы, 3 — директор.\nНе взяли в работу за notTakenMinutes — уровень 1. Срок прошёл — уровень 2.\nПросрочка больше directorAfterMinutes — уровень 3. null — этот шаг выключен.\n",
+        "required": [
+          "notTakenMinutes",
+          "directorAfterMinutes"
+        ],
+        "properties": {
+          "notTakenMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 10080,
+            "default": 30
+          },
+          "directorAfterMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 43200,
+            "default": 1440
+          }
+        }
+      },
       "DeliveryMode": {
         "type": "string",
         "description": "Как новая задача доходит до исполнителя (решается настройкой каждой службы):\non_duty — сразу дежурному по графику; via_master — в очередь службы, исполнителя назначает мастер;\nmanual — в очередь службы, назначает любой с правом назначения.\nЕсли дежурного нет, задача остаётся в очереди службы с пометкой «нужен человек».\n",
@@ -1914,9 +1950,13 @@
           "title",
           "deliveryMode",
           "isDefault",
+          "escalation",
           "createdAt"
         ],
         "properties": {
+          "escalation": {
+            "$ref": "#/components/schemas/Escalation"
+          },
           "id": {
             "$ref": "#/components/schemas/Id"
           },
@@ -1970,6 +2010,9 @@
           "isDefault": {
             "type": "boolean",
             "description": "Служба по умолчанию для задач без службы. В организации одна"
+          },
+          "escalation": {
+            "$ref": "#/components/schemas/Escalation"
           }
         }
       },
@@ -1987,6 +2030,9 @@
           },
           "isDefault": {
             "type": "boolean"
+          },
+          "escalation": {
+            "$ref": "#/components/schemas/Escalation"
           }
         }
       },
@@ -2243,6 +2289,7 @@
           "status",
           "source",
           "needsAttention",
+          "escalationLevel",
           "dueAt",
           "createdAt"
         ],
@@ -2297,6 +2344,27 @@
               "null"
             ],
             "description": "Код причины, например no_one_on_duty"
+          },
+          "escalationLevel": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3,
+            "description": "Насколько задача поднялась выше — 0 нет, 1 мастер, 2 начальник службы, 3 директор"
+          },
+          "escalatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда взяли в работу"
           },
           "dueAt": {
             "type": "string",

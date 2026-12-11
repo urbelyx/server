@@ -8,6 +8,7 @@ export interface TaskListQuery {
   assigneeId: string | null;
   status?: TaskStatus;
   needsAttention?: boolean;
+  escalated?: boolean;
   limit: number;
   cursor?: string;
 }
@@ -35,8 +36,10 @@ export async function listTasks(db: Queryable, q: TaskListQuery): Promise<{ item
        and ($3::text is null or status = $3)
        and ($4::boolean is null or needs_attention = $4)
        and ($5::timestamptz is null or (created_at, id) < ($5, $6::uuid))
+       and ($8::boolean is null or ($8 = (escalation_level > 0 and status in ('new', 'assigned', 'in_progress'))))
      order by created_at desc, id desc limit $7`,
-    [q.serviceIds, q.assigneeId, q.status ?? null, q.needsAttention ?? null, afterAt, afterId, q.limit + 1],
+    [q.serviceIds, q.assigneeId, q.status ?? null, q.needsAttention ?? null, afterAt, afterId, q.limit + 1,
+      q.escalated ?? null],
   );
   const items = rows.slice(0, q.limit);
   return { items, nextCursor: rows.length > q.limit ? encodeCursor(items[items.length - 1]!) : null };
