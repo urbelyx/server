@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { badRequest, forbidden, notFound } from '../../../http/errors.ts';
 import type { Principal } from '../../rights/index.ts';
+import { houseExists } from '../../houses/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
 import { listTasks, type TaskListQuery } from '../repo/list.ts';
 import * as repo from '../repo/tasks.ts';
@@ -20,6 +21,7 @@ export interface TaskInput {
 export async function create(db: PoolClient, me: Principal, input: TaskInput): Promise<repo.Task> {
   const wt = await getWorkType(db, input.workTypeId);
   if (!wt) throw badRequest('Вид работ не найден');
+  if (input.address.houseId && !(await houseExists(db, input.address.houseId))) throw badRequest('Дом не найден');
   const service = await resolveService(db, wt, input.serviceId);
   if (!allows(me, 'tasks.create', { serviceId: service.id, assigneeId: null })) throw forbidden();
   const id = await insertPlanned(db, me.orgId, me.userId, {

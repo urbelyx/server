@@ -44,6 +44,10 @@
       "description": "Настройки организации"
     },
     {
+      "name": "houses",
+      "description": "Справочник домов (копия из учётной системы)"
+    },
+    {
       "name": "notices",
       "description": "Оповещения жителям по дому (плановые работы, отключения)"
     },
@@ -1969,6 +1973,61 @@
           }
         }
       }
+    },
+    "/houses": {
+      "get": {
+        "operationId": "listHouses",
+        "summary": "Найти дом по адресу (для задачи)",
+        "description": "Поиск по словам адреса без учёта сокращений («ул.», «д.», «г.») и регистра. Без `q` — первые дома по адресу.\n",
+        "tags": [
+          "houses"
+        ],
+        "x-permission": "tasks.view",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Дома",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseRefList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2873,7 +2932,7 @@
                 "type": "null"
               }
             ],
-            "description": "Дом из справочника домов (появится с подключением учётной системы)"
+            "description": "Дом из справочника (`GET /houses`). Если не указан, ядро пробует определить дом по тексту адреса:\nпри единственном совпадении подставляет его\n"
           },
           "text": {
             "type": "string",
@@ -4084,6 +4143,53 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/HouseNotice"
+            }
+          }
+        }
+      },
+      "HouseRef": {
+        "type": "object",
+        "required": [
+          "id",
+          "addressText",
+          "active"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "addressText": {
+            "type": "string",
+            "description": "Адрес дома одной строкой, как его пишет организация"
+          },
+          "entrances": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "floors": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Дом пропал из полного списка учётной системы — неактивен"
+          }
+        }
+      },
+      "HouseRefList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HouseRef"
             }
           }
         }

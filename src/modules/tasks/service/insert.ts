@@ -1,6 +1,7 @@
 // Общее создание задачи для всех источников: ручная, из звонка внешней системы, позже из MAX.
 import type { PoolClient } from 'pg';
 import { badRequest, fromDbError } from '../../../http/errors.ts';
+import { resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { getDefaultService, getService, onDutyNow, type Service } from '../../services/index.ts';
 import type { WorkType } from '../../worktypes/index.ts';
@@ -42,7 +43,10 @@ async function delivery(db: PoolClient, p: Planned): Promise<Delivery> {
   return decideDelivery(p.service.deliveryMode, await onDutyNow(db, p.service.id));
 }
 
-export async function insertPlanned(db: PoolClient, orgId: string, actorId: string | null, p: Planned): Promise<string> {
+export async function insertPlanned(db: PoolClient, orgId: string, actorId: string | null, planned: Planned): Promise<string> {
+  // Дом не указан — пробуем определить по тексту адреса (для «возможной аварии» и карточки дома).
+  const houseId = planned.address.houseId ?? (await resolveHouse(db, planned.address.text));
+  const p = { ...planned, address: { ...planned.address, houseId } };
   const d = await delivery(db, p);
   const id = await repo
     .insertTask(db, orgId, {
@@ -56,7 +60,6 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
     status: d.status, attentionReason: d.attentionReason,
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
-  const houseId = p.address.houseId ?? null;
   if (houseId) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
   return id;
 }

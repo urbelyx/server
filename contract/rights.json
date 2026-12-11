@@ -670,6 +670,13 @@
       "path": "/notices",
       "permission": "tasks.view",
       "public": false
+    },
+    {
+      "operationId": "listHouses",
+      "method": "GET",
+      "path": "/houses",
+      "permission": "tasks.view",
+      "public": false
     }
   ]
 }

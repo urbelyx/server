@@ -6,7 +6,7 @@ export type RefTable = 'units' | 'houses' | 'accounts';
 /** Поля справочника в порядке значений, которые передаёт служба. */
 export const REF_COLUMNS: Record<RefTable, string[]> = {
   units: ['name', 'active'],
-  houses: ['unit_external_id', 'address', 'fias_id', 'floors', 'entrances', 'built_year', 'active'],
+  houses: ['unit_external_id', 'address', 'fias_id', 'floors', 'entrances', 'built_year', 'active', 'address_norm', 'address_tokens'],
   accounts: ['number', 'house_external_id', 'premise', 'entrance', 'floor', 'opened_on', 'closed_on', 'active'],
 };
 
