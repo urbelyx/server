@@ -1,5 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import type pg from 'pg';
+import { agentForToken } from '../repo/agents.ts';
 import { sessionForToken } from '../repo/sessions.ts';
 import { hashToken } from './token.ts';
 
@@ -9,6 +10,8 @@ import { hashToken } from './token.ts';
  * добавляется новой реализацией IdentityProvider, остальной код не меняется.
  */
 export interface Identity {
+  /** person — сотрудник по паролю; agent — программа-агент подключений по ключу организации. */
+  kind: 'person' | 'agent';
   orgId: string;
   personId: string;
   sessionId: string | null;
@@ -27,9 +30,30 @@ export function passwordIdentityProvider(pool: pg.Pool): IdentityProvider {
     verify: async (token) => {
       const s = await sessionForToken(pool, hashToken(token));
       return s
-        ? { orgId: s.org_id, personId: s.person_id, sessionId: s.session_id, mustChangePassword: s.must_change }
+        ? { kind: 'person', orgId: s.org_id, personId: s.person_id, sessionId: s.session_id, mustChangePassword: s.must_change }
         : null;
     },
+  };
+}
+
+/** Ключ агента: начинается с `agt_`, выдаётся командой agent-key, хранится только отпечаток. */
+export const AGENT_PREFIX = 'agt_';
+
+export function agentIdentityProvider(pool: pg.Pool): IdentityProvider {
+  return {
+    verify: async (token) => {
+      const a = await agentForToken(pool, hashToken(token));
+      return a ? { kind: 'agent', orgId: a.org_id, personId: a.agent_id, sessionId: null, mustChangePassword: false } : null;
+    },
+  };
+}
+
+/** Вход по умолчанию: ключ агента по приставке, остальные — ключи сотрудников. */
+export function defaultIdentityProvider(pool: pg.Pool): IdentityProvider {
+  const agent = agentIdentityProvider(pool);
+  const person = passwordIdentityProvider(pool);
+  return {
+    verify: async (token) => (token.startsWith(AGENT_PREFIX) ? await agent.verify(token) : null) ?? person.verify(token),
   };
 }
 

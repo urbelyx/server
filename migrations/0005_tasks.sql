@@ -2,8 +2,9 @@
 create table core.tasks (
   id uuid primary key default gen_random_uuid(),
   org_id uuid not null references core.organizations (id),
-  work_type_id uuid not null,
+  work_type_id uuid,
   title text not null check (length(title) between 1 and 500),
+  description text check (length(description) <= 2000),
   address jsonb not null,
   applicant_phone text check (length(applicant_phone) <= 32),
   service_id uuid not null,

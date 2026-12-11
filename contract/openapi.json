@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.4.0",
+    "version": "0.6.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n"
   },
   "security": [
@@ -38,6 +38,10 @@
     {
       "name": "tasks",
       "description": "Единая задача"
+    },
+    {
+      "name": "integration",
+      "description": "Приём данных от агента подключений (учётная система организации и другие).\nАгент говорит общим языком ядра: подразделения, дома, лицевые счета, долги, обращения.\nАгент входит не по паролю, а ключом организации из ядра (роль `agent`, ключ можно отозвать).\nПовтор пачки после обрыва безопасен: записи узнаются по `externalId`.\n"
     }
   ],
   "paths": {
@@ -1283,6 +1287,62 @@
         }
       }
     },
+    "/tasks/{taskId}/classify": {
+      "post": {
+        "operationId": "classifyTask",
+        "summary": "Указать вид работ и службу задачи",
+        "description": "Для задач с нераспознанной темой. Срок считается заново от создания задачи; задача в очереди доставляется по настройке службы.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskClassify"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Вид работ указан, срок пересчитан",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/tasks/{taskId}/cancel": {
       "post": {
         "operationId": "cancelTask",
@@ -1331,6 +1391,458 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/units": {
+      "post": {
+        "operationId": "pushUnits",
+        "summary": "Подразделения обслуживания (ЖЭУ)",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "x-status": "draft",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnitBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Пачка разобрана; отклонённые записи перечислены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/houses": {
+      "post": {
+        "operationId": "pushHouses",
+        "summary": "Дома",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "x-status": "draft",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HouseBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Пачка разобрана; отклонённые записи перечислены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/accounts": {
+      "post": {
+        "operationId": "pushAccounts",
+        "summary": "Лицевые счета",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "x-status": "draft",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Пачка разобрана; отклонённые записи перечислены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/debt-snapshots": {
+      "post": {
+        "operationId": "pushDebtSnapshot",
+        "summary": "Снимок долгов по лицевым счетам",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "x-status": "draft",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DebtSnapshotBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Пачка разобрана; отклонённые записи перечислены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/calls": {
+      "post": {
+        "operationId": "pushCalls",
+        "summary": "Новые и изменённые обращения из журнала звонков",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "x-status": "draft",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Пачка разобрана; отклонённые записи перечислены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/heartbeat": {
+      "post": {
+        "operationId": "pushHeartbeat",
+        "summary": "Агент жив: версия, очередь, доступна ли внешняя система",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "x-status": "draft",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Heartbeat"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Принято"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/state": {
+      "get": {
+        "operationId": "getIntegrationState",
+        "summary": "Что ядро уже приняло от подключения: метки продолжения по потокам",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "x-status": "draft",
+        "parameters": [
+          {
+            "name": "connector",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Connector"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Состояние подключения",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationState"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/topic-codes": {
+      "get": {
+        "operationId": "listTopicCodes",
+        "summary": "Словарь тем обращений: код темы → вид работ",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "services.view",
+        "responses": {
+          "200": {
+            "description": "Словарь",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopicCodeList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceTopicCodes",
+        "summary": "Заменить словарь тем обращений целиком",
+        "description": "Новые обращения с этими кодами получат вид работ. Уже созданные задачи не меняются.\n",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "settings.manage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicCodeList"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Словарь заменён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopicCodeList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/route-codes": {
+      "get": {
+        "operationId": "listRouteCodes",
+        "summary": "Словарь служб внешней системы: её код → наша служба",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "services.view",
+        "responses": {
+          "200": {
+            "description": "Словарь",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteCodeList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceRouteCodes",
+        "summary": "Заменить словарь служб целиком",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "settings.manage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteCodeList"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Словарь заменён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteCodeList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -2301,10 +2813,24 @@
             "$ref": "#/components/schemas/Id"
           },
           "workTypeId": {
-            "$ref": "#/components/schemas/Id"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Пусто, если тема обращения не распознана (needsAttention, причина unknown_topic)"
           },
           "title": {
             "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "address": {
             "$ref": "#/components/schemas/TaskAddress"
@@ -2434,6 +2960,11 @@
             "minLength": 1,
             "maxLength": 500
           },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Подробности обращения"
+          },
           "address": {
             "$ref": "#/components/schemas/TaskAddress"
           },
@@ -2468,6 +2999,21 @@
           }
         }
       },
+      "TaskClassify": {
+        "type": "object",
+        "required": [
+          "workTypeId"
+        ],
+        "properties": {
+          "workTypeId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Если не указана — служба вида работ, иначе служба по умолчанию"
+          }
+        }
+      },
       "TaskCancel": {
         "type": "object",
         "required": [
@@ -2478,6 +3024,775 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          }
+        }
+      },
+      "Connector": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]{1,31}$",
+        "description": "Код подключения, например `accounting` — учётная система организации",
+        "examples": [
+          "accounting"
+        ]
+      },
+      "BatchMeta": {
+        "type": "object",
+        "required": [
+          "connector",
+          "readAt"
+        ],
+        "properties": {
+          "connector": {
+            "$ref": "#/components/schemas/Connector"
+          },
+          "readAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Когда агент прочитал данные во внешней системе"
+          },
+          "queryVersion": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Версия списка разрешённых запросов агента"
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200,
+            "description": "Метка продолжения для этого потока (непрозрачная строка агента). Ядро хранит последнюю\nпринятую и отдаёт в `GET /integration/state`, чтобы агент продолжил после обрыва.\n"
+          },
+          "full": {
+            "type": "boolean",
+            "default": false,
+            "description": "Пачка — полный список потока на `readAt`. Записи, которых в полном списке нет,\nядро помечает неактивными (не удаляет). Полный список можно слать частями:\nодна метка `cursor` на все части, у последней части `fullEnd: true`.\n"
+          },
+          "fullEnd": {
+            "type": "boolean",
+            "default": false,
+            "description": "Последняя часть полного списка"
+          }
+        }
+      },
+      "ExternalId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "Ключ записи во внешней системе. Повтор того же ключа — обновление, а не новая запись"
+      },
+      "Unit": {
+        "type": "object",
+        "description": "Подразделение обслуживания домов (у ИРКЦ — ЖЭУ)",
+        "required": [
+          "externalId",
+          "name",
+          "active"
+        ],
+        "properties": {
+          "externalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "examples": [
+              "ЖЭУ-1"
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "UnitBatch": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BatchMeta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "$ref": "#/components/schemas/Unit"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "BatchResult": {
+        "type": "object",
+        "required": [
+          "received",
+          "created",
+          "updated",
+          "unchanged",
+          "rejected"
+        ],
+        "properties": {
+          "received": {
+            "type": "integer"
+          },
+          "created": {
+            "type": "integer"
+          },
+          "updated": {
+            "type": "integer"
+          },
+          "unchanged": {
+            "type": "integer"
+          },
+          "deactivated": {
+            "type": "integer",
+            "description": "Сколько записей помечено неактивными после полного списка"
+          },
+          "rejected": {
+            "type": "array",
+            "description": "Отклонённые записи. Остальные записи пачки приняты",
+            "items": {
+              "type": "object",
+              "required": [
+                "externalId",
+                "code"
+              ],
+              "properties": {
+                "externalId": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string",
+                  "description": "Код причины, например `invalid` или `too_long`"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ExternalRef": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Ссылка на запись другого потока того же подключения"
+      },
+      "House": {
+        "type": "object",
+        "required": [
+          "externalId",
+          "address",
+          "active"
+        ],
+        "properties": {
+          "externalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "unitExternalId": {
+            "$ref": "#/components/schemas/ExternalRef"
+          },
+          "address": {
+            "type": "object",
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "description": "Адрес дома одной строкой, как его пишет организация",
+                "examples": [
+                  "г. Примерный",
+                  "ул. Лесная",
+                  "д. 7"
+                ]
+              },
+              "settlement": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 100
+              },
+              "street": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 150
+              },
+              "number": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 20,
+                "description": "Номер дома с корпусом и литерой"
+              }
+            }
+          },
+          "fiasId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Код дома в ФИАС, если есть во внешней системе"
+          },
+          "floors": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 200
+          },
+          "entrances": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 100
+          },
+          "builtYear": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1800,
+            "maximum": 2100
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "HouseBatch": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BatchMeta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "$ref": "#/components/schemas/House"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Account": {
+        "type": "object",
+        "description": "Лицевой счёт. Без ФИО, телефонов, числа прописанных и e-mail: эти сведения в общий язык\nне входят, пока владелец не решит иначе.\n",
+        "required": [
+          "externalId",
+          "number",
+          "houseExternalId",
+          "active"
+        ],
+        "properties": {
+          "externalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "description": "Номер лицевого счёта, как на квитанции"
+          },
+          "houseExternalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "premise": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 50,
+            "description": "Квартира или помещение"
+          },
+          "entrance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 20
+          },
+          "floor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10
+          },
+          "openedOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "closedOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AccountBatch": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BatchMeta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Debt": {
+        "type": "object",
+        "description": "Долг лицевого счёта на месяц расчёта. Долг дома ядро считает по счетам дома",
+        "required": [
+          "accountExternalId",
+          "amount"
+        ],
+        "properties": {
+          "accountExternalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^-?\\d{1,12}(\\.\\d{1,2})?$",
+            "description": "Сумма в рублях строкой, без округлений; минус — переплата",
+            "examples": [
+              "1234.50"
+            ]
+          },
+          "overdueMonths": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 600,
+            "description": "Сколько месяцев долг не гасится, если внешняя система это знает"
+          }
+        }
+      },
+      "DebtSnapshotBatch": {
+        "description": "Снимок долгов на месяц расчёта. Части одного снимка несут одинаковые `period` и `cursor`;\nновый снимок месяца заменяет прежний, только когда пришла его последняя часть (`fullEnd: true`).\nЕсли агент упёрся в предел строк, `complete: false` — ядро хранит снимок с пометкой «неполный»\nи не выдаёт его за полный.\n",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BatchMeta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "period",
+              "complete",
+              "items"
+            ],
+            "properties": {
+              "period": {
+                "type": "string",
+                "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                "description": "Месяц расчёта",
+                "examples": [
+                  "2026-11"
+                ]
+              },
+              "complete": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "$ref": "#/components/schemas/Debt"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "CallState": {
+        "type": "string",
+        "description": "open — принято, диспетчер ещё не решил;\ntransferred — диспетчер передал в работу службе (`routedTo`);\ndispatcher_closed — диспетчер закрыл запись сам. Это не обязательно консультация: у ИРКЦ так\nоформляют и передачу работы устно аварийной или электрослужбе (`routedTo` — кому);\nfinished — работа во внешней системе отмечена выполненной;\ncancelled — отменена во внешней системе.\nЧто делать с задачей в каждом случае, решает правило ядра.\n",
+        "enum": [
+          "open",
+          "transferred",
+          "dispatcher_closed",
+          "finished",
+          "cancelled"
+        ]
+      },
+      "Call": {
+        "type": "object",
+        "description": "Обращение, записанное диспетчером внешней системы (звонок). Ядро делает из него задачу:\n`source.kind = call`, `source.externalId = externalId`; повтор того же ключа задачу не дублирует,\nа обновляет сведения внешней системы (срок, состояние). Вид работ ядро выбирает по `topicCode`\nсвоим словарём; неизвестный код — задача с `needsAttention` и причиной `unknown_topic`.\nСрок задачи — по нашему виду работ, `externalDueAt` только показывается рядом.\nЧто делать с задачей, когда внешняя запись `finished` или `cancelled`, решает правило ядра.\n",
+        "required": [
+          "externalId",
+          "receivedAt",
+          "topicCode",
+          "address",
+          "state"
+        ],
+        "properties": {
+          "externalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "topicCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Тема как её записал диспетчер (код или сокращение)"
+          },
+          "topicText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200,
+            "description": "Название темы во внешней системе, если есть"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "Описание обращения"
+          },
+          "address": {
+            "type": "object",
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "houseExternalId": {
+                "$ref": "#/components/schemas/ExternalRef"
+              },
+              "accountExternalId": {
+                "$ref": "#/components/schemas/ExternalRef"
+              },
+              "premise": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 50
+              },
+              "entrance": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 20
+              }
+            }
+          },
+          "applicantPhone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32,
+            "description": "Телефон для связи. Ядро показывает только тем, кому он нужен"
+          },
+          "routedTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64,
+            "description": "Куда передал диспетчер внешней системы (её код службы или организации).\nСлужбу ядро выбирает своим словарём, иначе служба по умолчанию\n"
+          },
+          "externalDueAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CallState"
+          },
+          "externalStateCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64,
+            "description": "Состояние как его хранит внешняя система, для разбора"
+          },
+          "stateChangedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "CallBatch": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BatchMeta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "$ref": "#/components/schemas/Call"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Heartbeat": {
+        "type": "object",
+        "required": [
+          "connector",
+          "agentVersion",
+          "sourceReachable",
+          "queueLength"
+        ],
+        "properties": {
+          "connector": {
+            "$ref": "#/components/schemas/Connector"
+          },
+          "agentVersion": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "queryVersion": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "sourceReachable": {
+            "type": "boolean",
+            "description": "Удалось ли агенту в последний раз прочитать внешнюю систему"
+          },
+          "queueLength": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Сколько пачек ждут отправки в ядро"
+          },
+          "lastError": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "code",
+              "at"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "Код ошибки без персональных данных и паролей"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "Stream": {
+        "type": "string",
+        "description": "Поток данных подключения",
+        "enum": [
+          "units",
+          "houses",
+          "accounts",
+          "debts",
+          "calls"
+        ]
+      },
+      "IntegrationState": {
+        "type": "object",
+        "required": [
+          "connector",
+          "streams"
+        ],
+        "properties": {
+          "connector": {
+            "$ref": "#/components/schemas/Connector"
+          },
+          "lastHeartbeatAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "streams": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "stream"
+              ],
+              "properties": {
+                "stream": {
+                  "$ref": "#/components/schemas/Stream"
+                },
+                "cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Последняя принятая метка продолжения"
+                },
+                "lastReadAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "lastFullAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Когда последний раз пришёл полный список"
+                }
+              }
+            }
+          }
+        }
+      },
+      "TopicCode": {
+        "type": "object",
+        "required": [
+          "connector",
+          "topicCode",
+          "workTypeId"
+        ],
+        "properties": {
+          "connector": {
+            "$ref": "#/components/schemas/Connector"
+          },
+          "topicCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Тема как её пишет диспетчер внешней системы"
+          },
+          "workTypeId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
+      "TopicCodeList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "$ref": "#/components/schemas/TopicCode"
+            }
+          }
+        }
+      },
+      "RouteCode": {
+        "type": "object",
+        "required": [
+          "connector",
+          "routedTo",
+          "serviceId"
+        ],
+        "properties": {
+          "connector": {
+            "$ref": "#/components/schemas/Connector"
+          },
+          "routedTo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Куда передал диспетчер внешней системы (её код)"
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
+      "RouteCodeList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "$ref": "#/components/schemas/RouteCode"
+            }
           }
         }
       }

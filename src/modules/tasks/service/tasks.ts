@@ -1,28 +1,20 @@
 import type { PoolClient } from 'pg';
-import { badRequest, forbidden, fromDbError, notFound } from '../../../http/errors.ts';
-import { record } from '../../journal/index.ts';
+import { badRequest, forbidden, notFound } from '../../../http/errors.ts';
 import type { Principal } from '../../rights/index.ts';
-import { getDefaultService, getService, onDutyNow, type Service } from '../../services/index.ts';
-import { getWorkType, type WorkType } from '../../worktypes/index.ts';
+import { getWorkType } from '../../worktypes/index.ts';
 import { listTasks, type TaskListQuery } from '../repo/list.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, listScope } from './access.ts';
-import { decideDelivery, dueAt } from './rules.ts';
+import { insertPlanned, resolveService } from './insert.ts';
+import { dueAt } from './rules.ts';
 
 export interface TaskInput {
   workTypeId: string;
   title: string;
+  description?: string;
   address: repo.TaskAddress;
   applicantPhone?: string;
   serviceId?: string;
-}
-
-/** Служба задачи: указанная, иначе служба вида работ, иначе служба по умолчанию. */
-async function resolveService(db: PoolClient, wt: WorkType, serviceId?: string): Promise<Service> {
-  const id = serviceId ?? wt.serviceId;
-  const service = id ? await getService(db, id) : await getDefaultService(db);
-  if (!service) throw badRequest(id ? 'Служба не найдена' : 'Не указана служба и нет службы по умолчанию');
-  return service;
 }
 
 export async function create(db: PoolClient, me: Principal, input: TaskInput): Promise<repo.Task> {
@@ -30,17 +22,11 @@ export async function create(db: PoolClient, me: Principal, input: TaskInput): P
   if (!wt) throw badRequest('Вид работ не найден');
   const service = await resolveService(db, wt, input.serviceId);
   if (!allows(me, 'tasks.create', { serviceId: service.id, assigneeId: null })) throw forbidden();
-  const delivery = decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
-  const now = new Date();
-  const id = await repo
-    .insertTask(db, me.orgId, {
-      workTypeId: wt.id, title: input.title, address: input.address, applicantPhone: input.applicantPhone ?? null,
-      serviceId: service.id, source: { kind: 'manual', externalId: null }, ...delivery,
-      dueAt: dueAt(now, wt.dueMinutes), createdAt: now.toISOString(),
-    })
-    .catch((e) => Promise.reject(fromDbError(e) ?? e));
-  const details = { serviceId: service.id, delivery: service.deliveryMode, assigneeId: delivery.assigneeId };
-  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.created', objectType: 'task', objectId: id, details });
+  const id = await insertPlanned(db, me.orgId, me.userId, {
+    workTypeId: wt.id, service, title: input.title, description: input.description ?? null, address: input.address,
+    applicantPhone: input.applicantPhone ?? null, source: { kind: 'manual', externalId: null },
+    dueAt: dueAt(new Date(), wt.dueMinutes), externalDueAt: null,
+  });
   return (await repo.getTask(db, id))!;
 }
 

@@ -1,0 +1,108 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { issueAgentKey } from '../../auth/index.ts';
+import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
+
+let t: TestDb;
+let token: string;
+let orgId: string;
+const ids: Record<string, string> = {};
+const admin = (method: string, path: string, body?: unknown) => t.api.call('admin', method, path, body);
+const disp = (method: string, path: string, body?: unknown) => t.api.call('dispatcher', method, path, body);
+const now = Date.now();
+const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString();
+const call = (externalId: string, extra: object = {}) => ({
+  externalId, receivedAt: at(10), topicCode: 'ТЕЧЬ', text: 'Течёт в подвале', applicantPhone: '+70000000000',
+  address: { text: 'ул. Выдуманная, 1', houseExternalId: 'h1' }, state: 'transferred', ...extra,
+});
+let readMin = 5;
+const pushCalls = (items: object[]) =>
+  t.api.raw('POST', '/integration/calls', { connector: 'accounting', readAt: at(readMin--), items }, token);
+const taskOf = async (externalId: string) => {
+  const { rows } = await t.admin.query(`select task_id from integration.calls where org_id = $1 and external_id = $2`, [orgId, externalId]);
+  return (await disp('GET', `/tasks/${rows[0].task_id}`)).body;
+};
+
+beforeAll(async () => {
+  if (!url) return;
+  t = await setupDb();
+  orgId = await seedOrg(t, 'Тест звонков');
+  token = (await issueAgentKey(t.appPool, orgId, 'агент')).token;
+  const svc = async (title: string, isDefault = false) =>
+    (await admin('POST', '/services', { title, deliveryMode: 'via_master', isDefault })).body.id as string;
+  ids.zheu = await svc('ЖЭУ 1', true);
+  ids.emergency = await svc('Аварийная');
+  const d = (await admin('POST', '/people', { name: 'Тест Диспетчер', roles: ['dispatcher'], memberships: [] })).body.id;
+  await t.api.enroll('admin', d, 'dispatcher');
+  ids.leak = (await admin('POST', '/work-types', { code: 'leak', title: 'Течь', dueMinutes: 120, serviceId: ids.zheu })).body.id;
+  const house = { externalId: 'h1', address: { text: 'ул. Выдуманная, 1' }, active: true };
+  await t.api.raw('POST', '/integration/houses', { connector: 'accounting', readAt: at(60), items: [house] }, token);
+});
+afterAll(async () => t?.close());
+
+describe.skipIf(!url)('словари тем и служб', () => {
+  it('администратор задаёт словари; повтор кода и чужой вид работ отклоняются', async () => {
+    const topics = { items: [{ connector: 'accounting', topicCode: 'течь', workTypeId: ids.leak }] };
+    expect((await admin('PUT', '/integration/topic-codes', topics)).body.items).toHaveLength(1);
+    const dup = { items: [...topics.items, { ...topics.items[0], topicCode: 'ТЕЧЬ ' }] };
+    expect((await admin('PUT', '/integration/topic-codes', dup)).status).toBe(400);
+    const bad = { items: [{ connector: 'accounting', routedTo: 'АДС', serviceId: '00000000-0000-4000-8000-000000000000' }] };
+    expect((await admin('PUT', '/integration/route-codes', bad)).status).toBe(400);
+    const routes = { items: [{ connector: 'accounting', routedTo: 'АДС', serviceId: ids.emergency }] };
+    expect((await admin('GET', '/integration/route-codes')).body.items).toEqual([]);
+    expect((await admin('PUT', '/integration/route-codes', routes)).status).toBe(200);
+  });
+});
+
+describe.skipIf(!url)('задачи из звонков', () => {
+  it('известная тема: вид работ, служба по коду, срок наш, телефон и текст в задаче', async () => {
+    const r = await pushCalls([call('c1', { routedTo: 'АДС', externalDueAt: at(-4320) })]);
+    expect(r.body).toMatchObject({ received: 1, created: 1, rejected: [] });
+    const task = await taskOf('c1');
+    expect(task).toMatchObject({
+      workTypeId: ids.leak, serviceId: ids.emergency, status: 'new', description: 'Течёт в подвале',
+      applicantPhone: '+70000000000', source: { kind: 'call', externalId: 'accounting:c1' },
+    });
+    expect(task.address.houseId).toBeTruthy();
+    expect(Date.parse(task.dueAt)).toBe(Date.parse(at(10)) + 120 * 60_000);
+    expect(task.externalDueAt).toBeTruthy();
+  });
+
+  it('повтор того же звонка не дублирует задачу', async () => {
+    const r = await pushCalls([call('c1', { routedTo: 'АДС', externalDueAt: at(-4320) })]);
+    expect(r.body).toMatchObject({ created: 0, unchanged: 1 });
+  });
+
+  it('новый звонок по тому же дому и виду работ за сутки прикрепляется к открытой задаче', async () => {
+    await pushCalls([call('c2')]);
+    expect((await taskOf('c2')).id).toBe((await taskOf('c1')).id);
+  });
+
+  it('закрыто диспетчером (устная передача) — задача создаётся открытой, не закрывается', async () => {
+    await pushCalls([call('c3', { topicCode: 'ЭЛ', topicText: 'Нет света', address: { text: 'ул. Другая, 2' }, state: 'dispatcher_closed' })]);
+    const task = await taskOf('c3');
+    expect(task).toMatchObject({ status: 'new', workTypeId: null, needsAttention: true, attentionReason: 'unknown_topic', title: 'Нет света' });
+  });
+
+  it('неизвестную тему диспетчер указывает вручную — срок и доставка заново', async () => {
+    const task = await taskOf('c3');
+    expect((await admin('POST', `/tasks/${task.id}/classify`, { workTypeId: ids.leak })).status).toBe(403);
+    const done = await disp('POST', `/tasks/${task.id}/classify`, { workTypeId: ids.leak });
+    expect(done.status).toBe(200);
+    expect(done.body).toMatchObject({ workTypeId: ids.leak, serviceId: ids.zheu, needsAttention: false, attentionReason: null });
+    expect((await disp('POST', `/tasks/${task.id}/classify`, { workTypeId: ids.leak })).status).toBe(200);
+  });
+
+  it('отменили во внешней системе — у нас задача отменена; плохая запись не валит пачку', async () => {
+    const r = await pushCalls([call('c1', { routedTo: 'АДС', state: 'cancelled' }), call('c4', { receivedAt: 'вчера' })]);
+    expect(r.body).toMatchObject({ updated: 1, rejected: [expect.objectContaining({ externalId: 'c4', code: 'invalid' })] });
+    expect((await taskOf('c1')).status).toBe('cancelled');
+  });
+
+  it('в копии звонков нет телефона и текста', async () => {
+    const cols = await t.admin.query(
+      `select column_name from information_schema.columns where table_schema = 'integration' and table_name = 'calls'`);
+    const names = cols.rows.map((r) => r.column_name);
+    expect(names).not.toContain('applicant_phone');
+    expect(names).not.toContain('text');
+  });
+});

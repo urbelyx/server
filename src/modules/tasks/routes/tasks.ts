@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import * as actions from '../service/actions.ts';
+import { classify } from '../service/classify.ts';
 import type { TaskStatus } from '../service/rules.ts';
 import * as tasks from '../service/tasks.ts';
 
@@ -37,5 +38,9 @@ function actionRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   );
   app.post<{ Params: Tid; Body: { reason: string } }>('/tasks/:taskId/cancel', opts('cancelTask'), async (req) =>
     inOrg(ctx, req, (db, me) => actions.cancel(db, me, req.params.taskId, req.body.reason)),
+  );
+  type Classify = { workTypeId: string; serviceId?: string };
+  app.post<{ Params: Tid; Body: Classify }>('/tasks/:taskId/classify', opts('classifyTask'), async (req) =>
+    inOrg(ctx, req, (db, me) => classify(db, me, req.params.taskId, req.body)),
   );
 }

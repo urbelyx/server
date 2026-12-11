@@ -1,5 +1,5 @@
 {
-  "contract": "0.4.0",
+  "contract": "0.6.0",
   "permissions": [
     {
       "code": "self.view",
@@ -107,6 +107,13 @@
     {
       "code": "settings.manage",
       "title": "Менять настройки организации (виды работ, сроки, службы)",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "integration.push",
+      "title": "Передавать данные из внешних систем (только учётка агента подключений)",
       "scopes": [
         "org"
       ]
@@ -336,6 +343,16 @@
           "scope": "org"
         }
       ]
+    },
+    {
+      "code": "agent",
+      "title": "Агент подключений (не человек)",
+      "grants": [
+        {
+          "permission": "integration.push",
+          "scope": "org"
+        }
+      ]
     }
   ],
   "operations": [
@@ -543,10 +560,94 @@
       "public": false
     },
     {
+      "operationId": "classifyTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/classify",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
       "operationId": "cancelTask",
       "method": "POST",
       "path": "/tasks/{taskId}/cancel",
       "permission": "tasks.cancel",
+      "public": false
+    },
+    {
+      "operationId": "pushUnits",
+      "method": "POST",
+      "path": "/integration/units",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "pushHouses",
+      "method": "POST",
+      "path": "/integration/houses",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "pushAccounts",
+      "method": "POST",
+      "path": "/integration/accounts",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "pushDebtSnapshot",
+      "method": "POST",
+      "path": "/integration/debt-snapshots",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "pushCalls",
+      "method": "POST",
+      "path": "/integration/calls",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "pushHeartbeat",
+      "method": "POST",
+      "path": "/integration/heartbeat",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "getIntegrationState",
+      "method": "GET",
+      "path": "/integration/state",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "listTopicCodes",
+      "method": "GET",
+      "path": "/integration/topic-codes",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "replaceTopicCodes",
+      "method": "PUT",
+      "path": "/integration/topic-codes",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "listRouteCodes",
+      "method": "GET",
+      "path": "/integration/route-codes",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "replaceRouteCodes",
+      "method": "PUT",
+      "path": "/integration/route-codes",
+      "permission": "settings.manage",
       "public": false
     }
   ]

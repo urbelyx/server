@@ -7,10 +7,11 @@ import { contractSchema } from './http/schema.ts';
 import { createAuthenticator } from './http/authenticate.ts';
 import {
   authRoutes,
+  defaultIdentityProvider,
   noIdentityProvider,
-  passwordIdentityProvider,
   type IdentityProvider,
 } from './modules/auth/index.ts';
+import { integrationRoutes } from './modules/integration/index.ts';
 import { healthRoutes } from './modules/health/index.ts';
 import { peopleRoutes } from './modules/people/index.ts';
 import { authorize, rightsRoutes, type Principal } from './modules/rights/index.ts';
@@ -30,7 +31,7 @@ declare module 'fastify' {
 export interface AppOptions {
   version?: string;
   pool?: pg.Pool | null;
-  /** Способ входа. По умолчанию — логин и пароль (ключ из POST /auth/login). */
+  /** Способ входа. По умолчанию — логин и пароль (ключ из POST /auth/login) и ключи агентов. */
   identity?: IdentityProvider;
   /** Замена всего входа — только для проверок без базы. */
   authenticate?: (request: FastifyRequest) => Promise<Principal | null>;
@@ -67,7 +68,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   const app = Fastify({ logger: false, ajv: { customOptions: { strict: false } } });
   const ctx: ModuleContext = { pool: opts.pool ?? null };
   app.addSchema(contractSchema());
-  const identity = opts.identity ?? (ctx.pool ? passwordIdentityProvider(ctx.pool) : noIdentityProvider);
+  const identity = opts.identity ?? (ctx.pool ? defaultIdentityProvider(ctx.pool) : noIdentityProvider);
   addAccessHooks(app, opts.authenticate ?? createAuthenticator(ctx.pool, identity));
   addErrorHandlers(app);
   app.register(healthRoutes, { version: opts.version ?? 'dev', pingDb: opts.pingDb });
@@ -77,5 +78,6 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(servicesRoutes, ctx);
   app.register(workTypesRoutes, ctx);
   app.register(tasksRoutes, ctx);
+  app.register(integrationRoutes, ctx);
   return app;
 }

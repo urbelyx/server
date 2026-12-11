@@ -1,6 +1,8 @@
 export { authRoutes } from './routes/auth.ts';
 export {
+  AGENT_PREFIX,
   bearerToken,
+  defaultIdentityProvider,
   noIdentityProvider,
   passwordIdentityProvider,
   type Identity,
@@ -8,3 +10,4 @@ export {
 } from './service/identity.ts';
 export { setCredentials, revokeAllFor, peopleWithLogin } from './service/account.ts';
 export { hashPassword } from './service/password.ts';
+export { issueAgentKey, revokeAgent } from './service/agents.ts';
