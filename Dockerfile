@@ -1,5 +1,7 @@
 # Образ ядра. Секретов внутри нет: всё через окружение при запуске.
 FROM node:22-alpine AS build
+# Повторы загрузки пакетов: на серверах с нестабильной сетью npm ci иначе обрывается.
+ENV npm_config_fetch_retries=6 npm_config_fetch_retry_mintimeout=20000 npm_config_fetch_retry_maxtimeout=120000
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -9,6 +11,7 @@ RUN npm run build
 
 FROM node:22-alpine
 ENV NODE_ENV=production
+ENV npm_config_fetch_retries=6 npm_config_fetch_retry_mintimeout=20000 npm_config_fetch_retry_maxtimeout=120000
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
