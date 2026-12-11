@@ -1,0 +1,41 @@
+import type { Queryable } from '../../../db/pool.ts';
+import type { EscalationSettings, TaskStatus } from '../service/rules.ts';
+
+export interface OpenTask extends EscalationSettings {
+  id: string;
+  status: TaskStatus;
+  createdAt: string;
+  dueAt: string;
+  level: number;
+  emergency: boolean;
+}
+
+/** Открытые задачи организации с настройками их службы. Занятые другой проверкой пропускаются. */
+export async function lockOpenTasks(db: Queryable, limit: number): Promise<OpenTask[]> {
+  const { rows } = await db.query<OpenTask>(
+    `select t.id, t.status, t.created_at as "createdAt", t.due_at as "dueAt", t.escalation_level as level,
+       t.emergency_group is not null as emergency,
+       s.not_taken_minutes as "notTakenMinutes", s.director_after_minutes as "directorAfterMinutes"
+     from core.tasks t join core.services s on s.id = t.service_id
+     where t.status in ('new', 'assigned', 'in_progress')
+     order by t.due_at limit $1
+     for update of t skip locked`,
+    [limit],
+  );
+  return rows;
+}
+
+export async function setLevel(db: Queryable, id: string, level: number, raised: boolean): Promise<void> {
+  await db.query(
+    `update core.tasks set escalation_level = $2::smallint,
+       escalated_at = case when $3 then now() when $2::smallint = 0 then null else escalated_at end,
+       updated_at = now()
+     where id = $1`,
+    [id, level, raised],
+  );
+}
+
+export async function organizationIds(db: Queryable): Promise<string[]> {
+  const { rows } = await db.query<{ id: string }>(`select id from core.organizations order by id`);
+  return rows.map((r) => r.id);
+}

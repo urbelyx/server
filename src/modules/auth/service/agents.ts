@@ -1,0 +1,27 @@
+import type pg from 'pg';
+import { withOrg } from '../../../db/pool.ts';
+import { record } from '../../journal/index.ts';
+import { insertAgentKey, revokeAgentKey } from '../repo/agents.ts';
+import { AGENT_PREFIX } from './identity.ts';
+import { newToken, hashToken } from './token.ts';
+
+/**
+ * Выдать ключ агенту подключений организации. Ключ показывается один раз; в базе — только отпечаток.
+ * Агент получает одну роль agent (право integration.push) и не видит данных людей.
+ */
+export async function issueAgentKey(pool: pg.Pool, orgId: string, name: string): Promise<{ id: string; token: string }> {
+  const token = AGENT_PREFIX + newToken().token;
+  return withOrg(pool, orgId, async (db) => {
+    const id = await insertAgentKey(db, { orgId, name, hash: hashToken(token) });
+    await record(db, { orgId, actorId: null, action: 'auth.agent_key_issued', objectType: 'agent', objectId: id, details: {} });
+    return { id, token };
+  });
+}
+
+export async function revokeAgent(pool: pg.Pool, orgId: string, id: string): Promise<boolean> {
+  return withOrg(pool, orgId, async (db) => {
+    const done = await revokeAgentKey(db, id);
+    if (done) await record(db, { orgId, actorId: null, action: 'auth.agent_key_revoked', objectType: 'agent', objectId: id, details: {} });
+    return done;
+  });
+}

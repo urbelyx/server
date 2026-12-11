@@ -1,0 +1,682 @@
+{
+  "contract": "0.6.0",
+  "permissions": [
+    {
+      "code": "self.view",
+      "title": "Видеть себя и свои права",
+      "scopes": [
+        "own"
+      ]
+    },
+    {
+      "code": "tasks.view",
+      "title": "Видеть задачи",
+      "scopes": [
+        "own",
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "tasks.create",
+      "title": "Создавать задачи вручную",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "tasks.assign",
+      "title": "Назначать и переназначать исполнителя",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "tasks.complete",
+      "title": "Отмечать выполнение с фото",
+      "scopes": [
+        "own",
+        "service"
+      ]
+    },
+    {
+      "code": "tasks.confirm",
+      "title": "Подтверждать выполнение и закрывать",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "tasks.cancel",
+      "title": "Отменять задачи",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "debts.view",
+      "title": "Видеть долги по домам и счетам",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "journal.view",
+      "title": "Видеть журнал действий",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "people.view",
+      "title": "Видеть сотрудников",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "people.manage",
+      "title": "Управлять сотрудниками и их ролями",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "services.view",
+      "title": "Видеть службы, виды работ и график дежурств",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "duty.manage",
+      "title": "Составлять график дежурств",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "settings.manage",
+      "title": "Менять настройки организации (виды работ, сроки, службы)",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "integration.push",
+      "title": "Передавать данные из внешних систем (только учётка агента подключений)",
+      "scopes": [
+        "org"
+      ]
+    }
+  ],
+  "roles": [
+    {
+      "code": "worker",
+      "title": "Работник",
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "tasks.view",
+          "scope": "own"
+        },
+        {
+          "permission": "tasks.complete",
+          "scope": "own"
+        },
+        {
+          "permission": "services.view",
+          "scope": "service"
+        }
+      ]
+    },
+    {
+      "code": "dispatcher",
+      "title": "Диспетчер",
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "tasks.view",
+          "scope": "org"
+        },
+        {
+          "permission": "tasks.create",
+          "scope": "org"
+        },
+        {
+          "permission": "tasks.assign",
+          "scope": "org"
+        },
+        {
+          "permission": "tasks.cancel",
+          "scope": "org"
+        },
+        {
+          "permission": "people.view",
+          "scope": "org"
+        },
+        {
+          "permission": "services.view",
+          "scope": "org"
+        }
+      ]
+    },
+    {
+      "code": "master",
+      "title": "Мастер",
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "tasks.view",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.create",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.assign",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.complete",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.confirm",
+          "scope": "service"
+        },
+        {
+          "permission": "people.view",
+          "scope": "service"
+        },
+        {
+          "permission": "services.view",
+          "scope": "service"
+        },
+        {
+          "permission": "duty.manage",
+          "scope": "service"
+        }
+      ]
+    },
+    {
+      "code": "chief",
+      "title": "Начальник службы",
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "tasks.view",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.create",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.assign",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.confirm",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.cancel",
+          "scope": "service"
+        },
+        {
+          "permission": "journal.view",
+          "scope": "service"
+        },
+        {
+          "permission": "people.manage",
+          "scope": "service"
+        },
+        {
+          "permission": "people.view",
+          "scope": "service"
+        },
+        {
+          "permission": "services.view",
+          "scope": "service"
+        },
+        {
+          "permission": "duty.manage",
+          "scope": "service"
+        }
+      ]
+    },
+    {
+      "code": "director",
+      "title": "Директор",
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "tasks.view",
+          "scope": "org"
+        },
+        {
+          "permission": "tasks.confirm",
+          "scope": "org"
+        },
+        {
+          "permission": "tasks.cancel",
+          "scope": "org"
+        },
+        {
+          "permission": "debts.view",
+          "scope": "org"
+        },
+        {
+          "permission": "journal.view",
+          "scope": "org"
+        },
+        {
+          "permission": "people.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "people.view",
+          "scope": "org"
+        },
+        {
+          "permission": "services.view",
+          "scope": "org"
+        }
+      ]
+    },
+    {
+      "code": "admin",
+      "title": "Администратор организации",
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "people.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "settings.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "journal.view",
+          "scope": "org"
+        },
+        {
+          "permission": "people.view",
+          "scope": "org"
+        },
+        {
+          "permission": "services.view",
+          "scope": "org"
+        },
+        {
+          "permission": "duty.manage",
+          "scope": "org"
+        }
+      ]
+    },
+    {
+      "code": "agent",
+      "title": "Агент подключений (не человек)",
+      "grants": [
+        {
+          "permission": "integration.push",
+          "scope": "org"
+        }
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "operationId": "getHealth",
+      "method": "GET",
+      "path": "/health",
+      "permission": null,
+      "public": true
+    },
+    {
+      "operationId": "login",
+      "method": "POST",
+      "path": "/auth/login",
+      "permission": null,
+      "public": true
+    },
+    {
+      "operationId": "logout",
+      "method": "POST",
+      "path": "/auth/logout",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "changePassword",
+      "method": "POST",
+      "path": "/auth/password",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "getMe",
+      "method": "GET",
+      "path": "/me",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "getRightsCatalog",
+      "method": "GET",
+      "path": "/rights/catalog",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "listPeople",
+      "method": "GET",
+      "path": "/people",
+      "permission": "people.view",
+      "public": false
+    },
+    {
+      "operationId": "createPerson",
+      "method": "POST",
+      "path": "/people",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "getPerson",
+      "method": "GET",
+      "path": "/people/{personId}",
+      "permission": "people.view",
+      "public": false
+    },
+    {
+      "operationId": "updatePerson",
+      "method": "PATCH",
+      "path": "/people/{personId}",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "setCredentials",
+      "method": "PUT",
+      "path": "/people/{personId}/credentials",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "listServices",
+      "method": "GET",
+      "path": "/services",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "createService",
+      "method": "POST",
+      "path": "/services",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "getService",
+      "method": "GET",
+      "path": "/services/{serviceId}",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "updateService",
+      "method": "PATCH",
+      "path": "/services/{serviceId}",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "listDutyShifts",
+      "method": "GET",
+      "path": "/services/{serviceId}/duty",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "createDutyShift",
+      "method": "POST",
+      "path": "/services/{serviceId}/duty",
+      "permission": "duty.manage",
+      "public": false
+    },
+    {
+      "operationId": "getDutyNow",
+      "method": "GET",
+      "path": "/services/{serviceId}/duty/now",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "deleteDutyShift",
+      "method": "DELETE",
+      "path": "/services/{serviceId}/duty/{shiftId}",
+      "permission": "duty.manage",
+      "public": false
+    },
+    {
+      "operationId": "listWorkTypes",
+      "method": "GET",
+      "path": "/work-types",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "createWorkType",
+      "method": "POST",
+      "path": "/work-types",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "updateWorkType",
+      "method": "PATCH",
+      "path": "/work-types/{workTypeId}",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "listTasks",
+      "method": "GET",
+      "path": "/tasks",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "createTask",
+      "method": "POST",
+      "path": "/tasks",
+      "permission": "tasks.create",
+      "public": false
+    },
+    {
+      "operationId": "getTask",
+      "method": "GET",
+      "path": "/tasks/{taskId}",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "assignTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/assign",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "startTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/start",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "completeTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/complete",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "confirmTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/confirm",
+      "permission": "tasks.confirm",
+      "public": false
+    },
+    {
+      "operationId": "classifyTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/classify",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "cancelTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/cancel",
+      "permission": "tasks.cancel",
+      "public": false
+    },
+    {
+      "operationId": "pushUnits",
+      "method": "POST",
+      "path": "/integration/units",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "pushHouses",
+      "method": "POST",
+      "path": "/integration/houses",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "pushAccounts",
+      "method": "POST",
+      "path": "/integration/accounts",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "pushDebtSnapshot",
+      "method": "POST",
+      "path": "/integration/debt-snapshots",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "pushCalls",
+      "method": "POST",
+      "path": "/integration/calls",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "pushHeartbeat",
+      "method": "POST",
+      "path": "/integration/heartbeat",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "getIntegrationState",
+      "method": "GET",
+      "path": "/integration/state",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "listTopicCodes",
+      "method": "GET",
+      "path": "/integration/topic-codes",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "replaceTopicCodes",
+      "method": "PUT",
+      "path": "/integration/topic-codes",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "listRouteCodes",
+      "method": "GET",
+      "path": "/integration/route-codes",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "replaceRouteCodes",
+      "method": "PUT",
+      "path": "/integration/route-codes",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "getOrgSettings",
+      "method": "GET",
+      "path": "/settings",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "updateOrgSettings",
+      "method": "PATCH",
+      "path": "/settings",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "listNotices",
+      "method": "GET",
+      "path": "/notices",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "listHouses",
+      "method": "GET",
+      "path": "/houses",
+      "permission": "tasks.view",
+      "public": false
+    }
+  ]
+}

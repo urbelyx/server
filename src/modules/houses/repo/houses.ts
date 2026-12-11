@@ -1,0 +1,38 @@
+// Чтение справочника домов (копия учётной системы). Пишет в неё только модуль integration.
+import type { Queryable } from '../../../db/pool.ts';
+
+export interface HouseRef {
+  id: string;
+  addressText: string;
+  entrances: number | null;
+  floors: number | null;
+  active: boolean;
+}
+
+const SELECT = `select id, address->>'text' as "addressText", entrances, floors, active from integration.houses`;
+
+/** Поиск по началу слов адреса: каждое слово запроса должно встретиться в адресе. */
+export async function searchHouses(db: Queryable, words: string[], limit: number): Promise<HouseRef[]> {
+  const patterns = words.map((w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+  const { rows } = await db.query<HouseRef>(
+    `${SELECT} where address_norm like all ($1::text[]) order by active desc, address_norm limit $2`,
+    [patterns, limit],
+  );
+  return rows;
+}
+
+/** Дома, все слова которых есть в адресе обращения, — самые подробные первыми. */
+export async function housesWithin(db: Queryable, tokens: string[]): Promise<{ id: string; size: number }[]> {
+  const { rows } = await db.query<{ id: string; size: number }>(
+    `select id, cardinality(address_tokens) as size from integration.houses
+     where active and cardinality(address_tokens) > 0 and address_tokens <@ $1::text[]
+     order by size desc limit 20`,
+    [tokens],
+  );
+  return rows;
+}
+
+export async function houseExists(db: Queryable, id: string): Promise<boolean> {
+  const { rowCount } = await db.query(`select 1 from integration.houses where id = $1`, [id]);
+  return (rowCount ?? 0) > 0;
+}
