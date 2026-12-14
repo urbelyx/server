@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n"
   },
   "security": [
@@ -54,6 +54,14 @@
     {
       "name": "integration",
       "description": "Приём данных от агента подключений (учётная система организации и другие).\nАгент говорит общим языком ядра: подразделения, дома, лицевые счета, долги, обращения.\nАгент входит не по паролю, а ключом организации из ядра (роль `agent`, ключ можно отозвать).\nПовтор пачки после обрыва безопасен: записи узнаются по `externalId`.\n"
+    },
+    {
+      "name": "channel",
+      "description": "Канал жителей (мессенджер MAX). Бот входит ключом организации (роль `messenger`), передаёт\nсобытия жителей и забирает из очереди ответы. Диалог, справку и создание заявки ведёт ядро.\n"
+    },
+    {
+      "name": "reference",
+      "description": "Справка бота — готовые ответы организации на общие вопросы жителей"
     }
   ],
   "paths": {
@@ -2010,6 +2018,245 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HouseRefList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/channel/events": {
+      "post": {
+        "operationId": "channelEvent",
+        "summary": "Событие от жителя: сообщение, нажатие кнопки, начало диалога, контакт",
+        "description": "Ядро сохраняет событие и отвечает сразу. Ответ жителю появится в очереди исходящих:\nядро ждёт несколько секунд тишины, чтобы разобрать сообщения, написанные по частям, вместе.\nПовтор того же `eventId` безопасен: второе событие не обрабатывается (`duplicate: true`).\n",
+        "tags": [
+          "channel"
+        ],
+        "x-permission": "channel.exchange",
+        "x-status": "draft",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Событие принято",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelEventAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/channel/outbox": {
+      "get": {
+        "operationId": "channelOutbox",
+        "summary": "Сообщения жителям, которые боту нужно отправить",
+        "description": "Сообщения в порядке создания, по одному диалогу — строго по очереди. Выданное сообщение\nснова попадёт в выдачу, если бот не сообщил результат за 2 минуты.\n`wait` — сколько секунд ждать, если очередь пуста (длинный опрос).\n",
+        "tags": [
+          "channel"
+        ],
+        "x-permission": "channel.exchange",
+        "x-status": "draft",
+        "parameters": [
+          {
+            "name": "wait",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 25,
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Сообщения к отправке",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboxPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/channel/outbox/{messageId}/result": {
+      "post": {
+        "operationId": "channelOutboxResult",
+        "summary": "Результат отправки сообщения жителю",
+        "tags": [
+          "channel"
+        ],
+        "x-permission": "channel.exchange",
+        "x-status": "draft",
+        "parameters": [
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutboxResult"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Результат записан"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/reference/topics": {
+      "get": {
+        "operationId": "listReferenceTopics",
+        "summary": "Темы справки",
+        "tags": [
+          "reference"
+        ],
+        "x-permission": "settings.manage",
+        "x-status": "draft",
+        "responses": {
+          "200": {
+            "description": "Все темы организации",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceTopicList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/reference/topics/{code}": {
+      "put": {
+        "operationId": "putReferenceTopic",
+        "summary": "Создать или изменить тему справки",
+        "tags": [
+          "reference"
+        ],
+        "x-permission": "settings.manage",
+        "x-status": "draft",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TopicCode-2"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceTopicUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Тема сохранена",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceTopic"
                 }
               }
             }
@@ -4190,6 +4437,384 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/HouseRef"
+            }
+          }
+        }
+      },
+      "Channel": {
+        "type": "string",
+        "enum": [
+          "max"
+        ],
+        "description": "Мессенджер"
+      },
+      "ChannelEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "eventId",
+          "channel",
+          "kind",
+          "chat",
+          "sender",
+          "sentAt"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Номер события в мессенджере. Повтор — то же событие"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "message",
+              "button",
+              "started"
+            ],
+            "description": "`message` — житель написал (текст, контакт, вложения); `button` — нажал кнопку;\n`started` — открыл диалог с ботом впервые или нажал «Начать».\n"
+          },
+          "chat": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "kind"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "dialog",
+                  "group"
+                ],
+                "description": "Личный диалог с ботом или групповой чат (домовой)"
+              }
+            }
+          },
+          "sender": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000
+          },
+          "button": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64,
+            "description": "Действие нажатой кнопки — то, что ядро указало в `ButtonAction.action`"
+          },
+          "contact": {
+            "description": "Житель поделился своим номером кнопкой мессенджера",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "phone",
+                  "verified"
+                ],
+                "properties": {
+                  "phone": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 32
+                  },
+                  "verified": {
+                    "type": "boolean",
+                    "description": "Мессенджер подтвердил, что это номер самого отправителя"
+                  }
+                }
+              }
+            ]
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "image",
+                    "video",
+                    "audio",
+                    "file",
+                    "sticker",
+                    "location",
+                    "other"
+                  ]
+                }
+              }
+            }
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ChannelEventAccepted": {
+        "type": "object",
+        "required": [
+          "accepted",
+          "duplicate"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "duplicate": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Button": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text",
+          "kind"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "action",
+              "contact"
+            ],
+            "description": "`action` — вернёт событие `button` с `action`; `contact` — попросит у жителя номер телефона"
+          },
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          }
+        }
+      },
+      "OutgoingMessage": {
+        "type": "object",
+        "required": [
+          "id",
+          "channel",
+          "chatId",
+          "text",
+          "buttons",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "chatId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "buttons": {
+            "type": "array",
+            "description": "Ряды кнопок под сообщением",
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Button"
+              }
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OutboxPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutgoingMessage"
+            }
+          }
+        }
+      },
+      "OutboxResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200,
+            "description": "Причина отказа мессенджера, без текста сообщения"
+          },
+          "retry": {
+            "type": "boolean",
+            "default": false,
+            "description": "Отказ временный — ядро выдаст сообщение ещё раз"
+          }
+        }
+      },
+      "ReferenceButton": {
+        "type": "string",
+        "enum": [
+          "new_request",
+          "my_requests",
+          "main_menu"
+        ],
+        "description": "Кнопка под ответом — «Оставить заявку», «Мои заявки», «Главное меню»"
+      },
+      "ReferenceTopicUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "status"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 300,
+            "description": "О чём тема — подсказка для разбора вопроса, без ответа и без данных жителей"
+          },
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "Текст ответа. Без ответа тема не может быть согласована"
+          },
+          "buttons": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/components/schemas/ReferenceButton"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "agreed",
+              "off"
+            ],
+            "description": "`agreed` — бот отвечает этим текстом; `draft` — ждёт согласования; `off` — бот на эту тему не отвечает"
+          }
+        }
+      },
+      "TopicCode-2": {
+        "type": "string",
+        "pattern": "^[a-z0-9_]{1,40}$",
+        "examples": [
+          "meter_readings"
+        ]
+      },
+      "ReferenceTopic": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReferenceTopicUpdate"
+          },
+          {
+            "type": "object",
+            "required": [
+              "code",
+              "updatedAt"
+            ],
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/TopicCode-2"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ]
+      },
+      "ReferenceTopicList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReferenceTopic"
             }
           }
         }

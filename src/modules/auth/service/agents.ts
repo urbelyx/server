@@ -1,19 +1,24 @@
 import type pg from 'pg';
 import { withOrg } from '../../../db/pool.ts';
 import { record } from '../../journal/index.ts';
-import { insertAgentKey, revokeAgentKey } from '../repo/agents.ts';
+import { insertAgentKey, revokeAgentKey, type ConnectorRole } from '../repo/agents.ts';
 import { AGENT_PREFIX } from './identity.ts';
 import { newToken, hashToken } from './token.ts';
 
 /**
- * Выдать ключ агенту подключений организации. Ключ показывается один раз; в базе — только отпечаток.
- * Агент получает одну роль agent (право integration.push) и не видит данных людей.
+ * Выдать ключ подключению организации. Ключ показывается один раз; в базе — только отпечаток.
+ * Ключ даёт одну роль: agent (право integration.push) или messenger (право channel.exchange) — не данные людей.
  */
-export async function issueAgentKey(pool: pg.Pool, orgId: string, name: string): Promise<{ id: string; token: string }> {
+export async function issueAgentKey(
+  pool: pg.Pool,
+  orgId: string,
+  name: string,
+  role: ConnectorRole = 'agent',
+): Promise<{ id: string; token: string }> {
   const token = AGENT_PREFIX + newToken().token;
   return withOrg(pool, orgId, async (db) => {
-    const id = await insertAgentKey(db, { orgId, name, hash: hashToken(token) });
-    await record(db, { orgId, actorId: null, action: 'auth.agent_key_issued', objectType: 'agent', objectId: id, details: {} });
+    const id = await insertAgentKey(db, { orgId, name, hash: hashToken(token), role });
+    await record(db, { orgId, actorId: null, action: 'auth.agent_key_issued', objectType: 'agent', objectId: id, details: { role } });
     return { id, token };
   });
 }

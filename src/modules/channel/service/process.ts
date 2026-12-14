@@ -1,0 +1,95 @@
+// Приём событий бота и разбор диалогов. Текст разбирается после паузы (житель часто пишет по частям),
+// кнопки и контакт — сразу; предупреждение об опасности — сразу, не дожидаясь паузы.
+import type { PoolClient } from 'pg';
+import { addPending, dueDialogs, lockDialog, saveDialog, seenEvent, type DialogRow } from '../repo/dialogs.ts';
+import { enqueue } from '../repo/outbox.ts';
+import { getResident, updateResident, upsertResident } from '../repo/residents.ts';
+import { handle } from './engine.ts';
+import { detectHazard, HAZARD_REPLIES } from './hazard.ts';
+import { dbPorts, type DialogRef } from './ports.ts';
+import { normalize } from './text.ts';
+import { emptyState, type DialogState, type Input } from './types.ts';
+
+export const PAUSE_MS = 6000;
+const WARN_EVERY_MS = 10 * 60_000;
+
+export interface ChannelEvent {
+  eventId: string;
+  channel: 'max';
+  kind: 'message' | 'button' | 'started';
+  chat: { id: string; kind: 'dialog' | 'group' };
+  sender: { id: string; name?: string | null };
+  text?: string | null;
+  button?: string | null;
+  contact?: { phone: string; verified: boolean } | null;
+  attachments?: { kind: string }[];
+  sentAt: string;
+}
+
+const stateOf = (row: DialogRow): DialogState => ({ ...emptyState(), ...(row.state as Partial<DialogState>) });
+
+async function run(db: PoolClient, orgId: string, actorId: string, row: DialogRow, input: Input, clearPending: boolean) {
+  const ref: DialogRef = { orgId, actorId, channel: row.channel, chatId: row.chatId, dialogId: row.id, residentId: row.residentId };
+  const resident = await getResident(db, row.residentId);
+  const out = await handle(dbPorts(db, ref), stateOf(row), resident, input);
+  if (out.resident) await updateResident(db, row.residentId, out.resident);
+  await saveDialog(db, row.id, out.state, clearPending);
+  await enqueue(db, orgId, row.channel, row.chatId, out.replies);
+  row.state = out.state;
+}
+
+/** Разобрать накопленный текст, если он есть (перед кнопкой — чтобы порядок не нарушился). */
+async function flush(db: PoolClient, orgId: string, actorId: string, row: DialogRow) {
+  if (row.pending.length === 0) return;
+  await run(db, orgId, actorId, row, { kind: 'text', text: row.pending.join('\n') }, true);
+  row.pending = [];
+}
+
+/** Предупреждение об опасности — сразу и не чаще раза в 10 минут на вид опасности. */
+async function warn(db: PoolClient, orgId: string, row: DialogRow, text: string) {
+  const kind = detectHazard(normalize(text));
+  if (!kind) return;
+  const state = stateOf(row);
+  const last = state.warned?.[kind];
+  if (last && Date.now() - Date.parse(last) < WARN_EVERY_MS) return;
+  state.warned = { ...state.warned, [kind]: new Date().toISOString() };
+  await saveDialog(db, row.id, state, false);
+  row.state = state;
+  await enqueue(db, orgId, row.channel, row.chatId, [{ text: HAZARD_REPLIES[kind], buttons: [] }]);
+}
+
+function immediateInput(e: ChannelEvent): Input | null {
+  if (e.kind === 'started') return { kind: 'started' };
+  if (e.kind === 'button') return e.button ? { kind: 'button', action: e.button } : null;
+  if (e.contact) return { kind: 'contact', phone: e.contact.phone };
+  if (!e.text?.trim() && (e.attachments?.length ?? 0) > 0) return { kind: 'attachment' };
+  return null;
+}
+
+export async function acceptEvent(db: PoolClient, orgId: string, actorId: string, e: ChannelEvent) {
+  if (await seenEvent(db, orgId, e.channel, e.eventId)) return { accepted: true, duplicate: true };
+  // Домовые чаты пока не разбираем: бот в них молчит.
+  if (e.chat.kind === 'group') return { accepted: true, duplicate: false };
+  const resident = await upsertResident(db, orgId, e.channel, e.sender.id, e.sender.name ?? null);
+  if (e.contact) await updateResident(db, resident.id, { phone: e.contact.phone, verified: e.contact.verified });
+  const row = await lockDialog(db, orgId, e.channel, e.chat.id, resident.id);
+  const now = immediateInput(e);
+  if (now) {
+    await flush(db, orgId, actorId, row);
+    await run(db, orgId, actorId, row, now, false);
+  } else if (e.text?.trim()) {
+    await warn(db, orgId, row, e.text);
+    await addPending(db, row.id, e.text.slice(0, 4000), PAUSE_MS);
+  }
+  return { accepted: true, duplicate: false };
+}
+
+/** Разобрать диалоги, где пауза прошла. Возвращает, сколько разобрано. */
+export async function processDue(db: PoolClient, orgId: string, actorId: string, limit = 20): Promise<number> {
+  const rows = await dueDialogs(db, limit);
+  for (const row of rows) {
+    if (row.pending.length > 0) await flush(db, orgId, actorId, row);
+    else await saveDialog(db, row.id, stateOf(row), true);
+  }
+  return rows.length;
+}
