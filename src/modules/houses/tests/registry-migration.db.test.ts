@@ -24,11 +24,12 @@ function stage(withRegistry: boolean): void {
 async function seed(): Promise<{ org: string; houses: string[] }> {
   const org = (await db.query(`insert into core.organizations (name) values ('Перенос') returning id`)).rows[0].id;
   const houses: string[] = [];
-  for (const [ext, text, active] of [['1', 'ул. Лесная, д. 7', true], ['2', 'ул. Лесная, д. 9', true], ['3', 'ул. Лесная, д. 9', false]]) {
+  const rows: [string, string, boolean][] = [['1', 'ул. Лесная, д. 7', true], ['2', 'ул. Лесная, д. 9', true], ['3', 'ул. Лесная, д. 9', false]];
+  for (const [ext, text, active] of rows) {
     const r = await db.query(
       `insert into integration.houses (org_id, connector, external_id, address, active, read_at, address_norm, address_tokens)
        values ($1, 'accounting', $2, $3, $4, now(), $5, $6) returning id`,
-      [org, ext, { text }, active, text.toLowerCase(), ['лесная', String(text.slice(-1))]],
+      [org, ext, { text }, active, text.toLowerCase(), ['лесная', text.slice(-1)]],
     );
     houses.push(r.rows[0].id);
   }
