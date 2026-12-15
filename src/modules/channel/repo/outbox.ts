@@ -7,8 +7,10 @@ export interface OutgoingRow {
   chatId: string;
   text: string;
   buttons: Reply['buttons'];
+  /** Строка ISO 8601: драйвер pg отдаёт timestamptz как Date, здесь он переводится в строку договора. */
   createdAt: string;
 }
+type DbRow = Omit<OutgoingRow, 'createdAt'> & { createdAt: Date };
 
 const LEASE = '2 minutes';
 const MAX_ATTEMPTS = 5;
@@ -26,21 +28,26 @@ export async function enqueue(db: Queryable, orgId: string, channel: string, cha
  * раньше него нет выданного и не подтверждённого (порядок в диалоге строго сохраняется).
  */
 export async function lease(db: Queryable, limit: number): Promise<OutgoingRow[]> {
-  const { rows } = await db.query<OutgoingRow>(
+  const { rows } = await db.query<DbRow>(
     `with heads as (
-       select distinct on (chat_id) id, leased_until from channel.outbox
+       select distinct on (chat_id) id from channel.outbox
        where sent_at is null and failed_at is null order by chat_id, created_at, id
      ), picked as (
+       -- Условия — по самой строке o, а не по снимку heads: при одновременной выдаче база перепроверяет их
+       -- на свежей версии строки, и уже выданное другим запросом сообщение второй раз не выдаётся.
        select o.id from channel.outbox o join heads h on h.id = o.id
-       where h.leased_until is null or h.leased_until < clock_timestamp()
+       where o.sent_at is null and o.failed_at is null and (o.leased_until is null or o.leased_until < clock_timestamp())
        order by o.created_at limit $1 for update of o skip locked
+     ), leased as (
+       update channel.outbox o set leased_until = clock_timestamp() + interval '${LEASE}', attempts = attempts + 1
+       from picked where o.id = picked.id
+       returning o.id, o.channel, o.chat_id, o.text, o.buttons, o.created_at
      )
-     update channel.outbox o set leased_until = clock_timestamp() + interval '${LEASE}', attempts = attempts + 1
-     from picked where o.id = picked.id
-     returning o.id, o.channel, o.chat_id as "chatId", o.text, o.buttons, o.created_at as "createdAt"`,
+     select id, channel, chat_id as "chatId", text, buttons, created_at as "createdAt" from leased order by created_at, id`,
     [limit],
   );
-  return rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // Порядок задаёт база (order by выше); здесь только перевод даты в строку.
+  return rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
 }
 
 /** Результат отправки. Временный отказ — выдать снова позже; после 5 попыток или постоянного отказа — сообщение снято. */

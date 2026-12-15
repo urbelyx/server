@@ -37,7 +37,9 @@ beforeAll(async () => {
   await t.api.raw('POST', '/integration/houses', { connector: 'accounting', readAt: new Date().toISOString(), items: [house] }, agent);
   await admin('PUT', '/integration/topic-codes', { items: [{ connector: 'messenger', topicCode: 'pipe_leak', workTypeId: ids.leak }] });
   const topic = { title: 'Аварийные телефоны', answer: 'Тест: 112, диспетчерская 0-00-00', buttons: ['new_request'], status: 'agreed' };
-  expect((await admin('PUT', '/reference/topics/emergency_phones', topic)).status).toBe(200);
+  const saved = await admin('PUT', '/reference/topics/emergency_phones', topic);
+  expect(saved.status).toBe(200);
+  expect(saved.body.updatedAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
 });
 afterAll(async () => t?.close());
 
