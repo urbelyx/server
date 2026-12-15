@@ -1,11 +1,11 @@
-// Приём обращений из журнала звонков внешней системы: каждое обращение — задача ядра (или повтор к открытой).
+// Приём обращений из журнала звонков внешней системы: каждое обращение — своя задача ядра или оповещение по дому; склейки нет.
 import type { PoolClient } from 'pg';
+import { houseByExternal } from '../../houses/index.ts';
 import { noticeFromSource } from '../../notices/index.ts';
 import { taskFromCall, type CallState } from '../../tasks/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
 import { findCall, saveCall } from '../repo/calls.ts';
 import { serviceForRoute, workTypeForTopic } from '../repo/mappings.ts';
-import { houseIdOf } from '../repo/refs.ts';
 import { saveStream } from '../repo/state.ts';
 import { eachItem, type BatchMeta, type BatchResult, type Outcome } from './batch.ts';
 
@@ -55,7 +55,7 @@ async function toTask(db: PoolClient, w: Who, c: Call, wtId: string | null, hous
 async function acceptCall(db: PoolClient, w: Who, c: Call): Promise<Outcome> {
   const existing = await findCall(db, w.connector, c.externalId);
   if (existing && Date.parse(existing.readAt) > Date.parse(w.readAt)) return 'unchanged';
-  const houseId = c.address.houseExternalId ? await houseIdOf(db, w.connector, c.address.houseExternalId) : null;
+  const houseId = c.address.houseExternalId ? await houseByExternal(db, w.connector, c.address.houseExternalId) : null;
   const wtId = await workTypeForTopic(db, w.connector, c.topicCode);
   const wt = wtId ? await getWorkType(db, wtId) : null;
   // Обращение, уже ставшее задачей или оповещением, своим видом не меняется.

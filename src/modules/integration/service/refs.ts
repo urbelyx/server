@@ -1,6 +1,6 @@
 // Приём справочников: ЖЭУ, дома, лицевые счета.
 import type { PoolClient } from 'pg';
-import { houseTokens, normalizeAddress } from '../../houses/index.ts';
+import { houseTokens, normalizeAddress, syncHousesFrom } from '../../houses/index.ts';
 import { deactivateMissing, upsertRef, type RefTable } from '../repo/refs.ts';
 import { saveStream } from '../repo/state.ts';
 import { eachItem, fullMark, type BatchMeta, type BatchResult } from './batch.ts';
@@ -45,6 +45,8 @@ export async function pushRefs(
   if (fullDone) {
     result.deactivated = await deactivateMissing(db, table, { orgId, connector: batch.connector, mark: mark!, readAt: batch.readAt });
   }
+  // Дома копии → реестр домов Urbelyx (новые получают свой дом, у связанных обновляются данные).
+  if (table === 'houses') await syncHousesFrom(db, orgId, batch.connector);
   await saveStream(db, { orgId, connector: batch.connector, stream: table, cursor: batch.cursor ?? null, readAt: batch.readAt, full: fullDone });
   return result;
 }
