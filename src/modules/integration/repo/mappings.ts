@@ -63,3 +63,43 @@ export async function serviceForRoute(db: Queryable, connector: string, routedTo
   );
   return rows[0]?.id ?? null;
 }
+
+export interface UnknownTopic {
+  connector: string;
+  topicCode: string;
+  topicText: string | null;
+  calls: number;
+  openTasks: number;
+  lastAt: string;
+}
+
+/** Темы обращений, которых нет в словаре (без учёта регистра и крайних пробелов), самые частые сверху. */
+export async function listUnknownTopics(db: Queryable): Promise<UnknownTopic[]> {
+  const { rows } = await db.query<UnknownTopic>(
+    `select c.connector, min(c.topic_code) as "topicCode",
+       max(t.title) filter (where t.work_type_id is null) as "topicText",
+       count(*)::int as calls,
+       count(*) filter (where t.work_type_id is null and t.status in ('new', 'assigned', 'in_progress'))::int as "openTasks",
+       max(c.received_at) as "lastAt"
+     from integration.calls c
+     left join core.tasks t on t.id = c.task_id
+     where not exists (select 1 from integration.topic_codes tc
+                       where tc.connector = c.connector and lower(btrim(tc.topic_code)) = lower(btrim(c.topic_code)))
+     group by c.connector, lower(btrim(c.topic_code))
+     order by calls desc, "topicCode" limit 500`,
+  );
+  return rows;
+}
+
+/** Задачи в очереди без вида работ, тема которых теперь есть в словаре, — с видом работ и службой по словарям. */
+export async function tasksToClassify(db: Queryable): Promise<{ taskId: string; workTypeId: string; serviceId: string | null }[]> {
+  const { rows } = await db.query<{ taskId: string; workTypeId: string; serviceId: string | null }>(
+    `select t.id as "taskId", tc.work_type_id as "workTypeId", rc.service_id as "serviceId"
+     from integration.calls c
+     join core.tasks t on t.id = c.task_id and t.status = 'new' and t.work_type_id is null
+     join integration.topic_codes tc on tc.connector = c.connector and lower(btrim(tc.topic_code)) = lower(btrim(c.topic_code))
+     left join integration.route_codes rc on rc.connector = c.connector and rc.routed_to = c.routed_to
+     order by c.received_at`,
+  );
+  return rows;
+}

@@ -227,7 +227,7 @@
     },
     {
       "code": "chief",
-      "title": "Начальник службы",
+      "title": "Начальник участка (службы)",
       "grants": [
         {
           "permission": "self.view",
@@ -651,6 +651,13 @@
       "method": "PUT",
       "path": "/integration/topic-codes",
       "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "listUnknownTopics",
+      "method": "GET",
+      "path": "/integration/topic-codes/unknown",
+      "permission": "services.view",
       "public": false
     },
     {

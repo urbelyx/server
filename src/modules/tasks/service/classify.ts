@@ -1,17 +1,26 @@
 import type { PoolClient } from 'pg';
 import { badRequest, conflict, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
-import { onDutyNow } from '../../services/index.ts';
+import { onDutyNow, type Service } from '../../services/index.ts';
 import type { Principal } from '../../rights/index.ts';
-import { getWorkType } from '../../worktypes/index.ts';
+import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, ensure } from './access.ts';
 import { resolveService } from './insert.ts';
 import { decideDelivery, dueAt } from './rules.ts';
 
+/** Вид работ, служба, срок от времени обращения и доставка по настройке службы. */
+async function apply(db: PoolClient, orgId: string, actorId: string | null, task: repo.Task, wt: WorkType, service: Service) {
+  const d = decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
+  await repo.setClassification(db, task.id, {
+    workTypeId: wt.id, serviceId: service.id, dueAt: dueAt(new Date(task.receivedAt), wt.dueMinutes), ...d,
+  });
+  const details = { from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId };
+  await record(db, { orgId, actorId, action: 'tasks.classify', objectType: 'task', objectId: task.id, details });
+}
+
 /**
  * Указать вид работ и службу задачи, которая ещё в очереди (обычно — тема не распознана).
- * Срок — от создания задачи по виду работ; доставка — по настройке новой службы.
  * Право tasks.assign нужно и над прежней, и над новой службой.
  */
 export async function classify(
@@ -28,11 +37,26 @@ export async function classify(
   if (!wt) throw badRequest('Вид работ не найден');
   const service = await resolveService(db, wt, input.serviceId);
   ensure(me, 'tasks.assign', { serviceId: service.id, assigneeId: null });
-  const d = decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
-  await repo.setClassification(db, id, {
-    workTypeId: wt.id, serviceId: service.id, dueAt: dueAt(new Date(task.createdAt), wt.dueMinutes), ...d,
-  });
-  const details = { from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId };
-  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.classify', objectType: 'task', objectId: id, details });
+  await apply(db, me.orgId, me.userId, task, wt, service);
   return (await repo.getTask(db, id))!;
+}
+
+/**
+ * То же по словарю тем (без человека): только задача в очереди с нераспознанной темой.
+ * Возвращает true, если вид работ указан.
+ */
+export async function classifyByDictionary(
+  db: PoolClient,
+  orgId: string,
+  actorId: string,
+  taskId: string,
+  workTypeId: string,
+  serviceId: string | null,
+): Promise<boolean> {
+  const task = await repo.getTaskForUpdate(db, taskId);
+  if (!task || task.status !== 'new' || task.workTypeId !== null) return false;
+  const wt = await getWorkType(db, workTypeId);
+  if (!wt) return false;
+  await apply(db, orgId, actorId, task, wt, await resolveService(db, wt, serviceId));
+  return true;
 }
