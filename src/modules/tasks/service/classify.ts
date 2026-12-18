@@ -23,7 +23,8 @@ async function apply(
   db: PoolClient, orgId: string, actorId: string | null, task: repo.Task, wt: WorkType, service: Service, extra?: DictionaryExtra,
 ) {
   const d = extra?.quiet ? QUIET : decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
-  const title = extra ? titleWithHint(wt.title, extra.hint) : undefined;
+  // Заголовок — по новому виду работ (уточнение от прежнего вида работ к новому не относится).
+  const title = titleWithHint(wt.title, extra?.hint);
   await repo.setClassification(db, task.id, {
     workTypeId: wt.id, serviceId: service.id, dueAt: dueAt(new Date(task.receivedAt), wt.dueMinutes), ...d,
     title, quiet: extra?.quiet ?? false,
@@ -59,6 +60,15 @@ export async function classify(
  * То же по словарю тем (без человека): только задача в очереди с нераспознанной темой.
  * Возвращает true, если вид работ указан.
  */
+export interface DictionaryResult {
+  applied: boolean;
+  /** Группа «возможной аварии», из которой задача вышла, став тихой. */
+  leftGroup: string | null;
+}
+
+/**
+ * То же по словарю тем (без человека): только задача в очереди с нераспознанной темой.
+ */
 export async function classifyByDictionary(
   db: PoolClient,
   orgId: string,
@@ -67,11 +77,12 @@ export async function classifyByDictionary(
   workTypeId: string,
   serviceId: string | null,
   extra: DictionaryExtra = {},
-): Promise<boolean> {
+): Promise<DictionaryResult> {
+  const none = { applied: false, leftGroup: null };
   const task = await repo.getTaskForUpdate(db, taskId);
-  if (!task || task.status !== 'new' || task.workTypeId !== null) return false;
+  if (!task || task.status !== 'new' || task.workTypeId !== null) return none;
   const wt = await getWorkType(db, workTypeId);
-  if (!wt) return false;
+  if (!wt) return none;
   await apply(db, orgId, actorId, task, wt, await resolveService(db, wt, serviceId), extra);
-  return true;
+  return { applied: true, leftGroup: extra.quiet ? task.emergencyGroup : null };
 }

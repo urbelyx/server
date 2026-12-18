@@ -17,7 +17,7 @@ export async function houseRequests(
 }
 
 /** Пометить задачи одной группой; открытые поднять не ниже начальника службы (уровень 2). */
-export async function markEmergency(db: Queryable, ids: string[], group: string | null): Promise<string> {
+export async function markEmergency(db: Queryable, ids: string[], group: string | null): Promise<string | null> {
   const { rows } = await db.query<{ group: string }>(
     `with g as (select coalesce($2::uuid, gen_random_uuid()) as id)
      update core.tasks t set emergency_group = g.id,
@@ -26,9 +26,22 @@ export async function markEmergency(db: Queryable, ids: string[], group: string 
        escalation_level = case when t.status in ('new', 'assigned', 'in_progress')
                                then greatest(t.escalation_level, 2) else t.escalation_level end,
        updated_at = now()
-     from g where t.id = any($1::uuid[])
+     from g where t.id = any($1::uuid[]) and not t.quiet
      returning g.id as "group"`,
     [ids, group],
   );
-  return rows[0]!.group;
+  // Задачи могли стать тихими после того, как их отобрали (переразбор в другой транзакции).
+  return rows[0]?.group ?? null;
+}
+
+/** Сколько в группе задач, которые считаются для «возможной аварии» (не тихие, не отменённые). */
+export async function groupSize(db: Queryable, group: string): Promise<number> {
+  const { rows } = await db.query<{ n: number }>(
+    `select count(*)::int as n from core.tasks where emergency_group = $1 and not quiet and status <> 'cancelled'`, [group]);
+  return rows[0]!.n;
+}
+
+/** Снять группу со всех её задач. Уровень подъёма пересчитает фоновая проверка. */
+export async function dissolveGroup(db: Queryable, group: string): Promise<void> {
+  await db.query(`update core.tasks set emergency_group = null, updated_at = now() where emergency_group = $1`, [group]);
 }

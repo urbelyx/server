@@ -3,9 +3,9 @@ import type { PoolClient } from 'pg';
 import { badRequest, fromDbError } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
-import { classifyByDictionary } from '../../tasks/index.ts';
+import { classifyByDictionary, recheckEmergencyGroups } from '../../tasks/index.ts';
 import * as repo from '../repo/mappings.ts';
-import { hintFor, loadRules } from './hints.ts';
+import { hintsFor, loadRules } from './hints.ts';
 import { serviceFor } from './route.ts';
 
 function noDuplicates(keys: string[]): void {
@@ -30,13 +30,18 @@ export interface ApplyOptions {
  * уточнение темы оператора в заголовке. Возвращает, сколько задач получили вид работ.
  */
 async function applyToOpen(db: PoolClient, me: Principal, quietBefore?: string): Promise<number> {
-  const rules = await loadRules(db);
+  const list = await repo.tasksToClassify(db, quietBefore ?? null);
+  const hints = await hintsFor(db, me.orgId, await loadRules(db), list.map((t) => ({ text: t.text, workTypeId: t.workTypeId })));
+  const groups: string[] = [];
   let applied = 0;
-  for (const t of await repo.tasksToClassify(db, quietBefore ?? null)) {
+  for (const [i, t] of list.entries()) {
     const serviceId = await serviceFor(db, t.connector, t.routedTo, t.houseId);
-    const extra = { hint: hintFor(rules, t.text, t.workTypeId), quiet: t.quiet };
-    if (await classifyByDictionary(db, me.orgId, me.userId, t.taskId, t.workTypeId, serviceId, extra)) applied++;
+    const r = await classifyByDictionary(db, me.orgId, me.userId, t.taskId, t.workTypeId, serviceId, { hint: hints[i], quiet: t.quiet });
+    if (r.applied) applied++;
+    if (r.leftGroup) groups.push(r.leftGroup);
   }
+  // Тихие вышли из групп «возможной аварии» — оставшимся меньше порога группа больше не нужна.
+  await recheckEmergencyGroups(db, groups);
   return applied;
 }
 

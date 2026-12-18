@@ -47,6 +47,7 @@ beforeAll(async () => {
   const houses = [
     { externalId: 'h1', address: { text: 'ул. Выдуманная, 1' }, active: true },
     { externalId: 'h2', address: { text: 'ул. Выдуманная, 2' }, active: true },
+    { externalId: 'h3', address: { text: 'ул. Выдуманная, 3' }, active: true },
   ];
   await t.api.raw('POST', '/integration/houses', { connector: 'accounting', readAt: at(60), items: houses }, token);
   const { rows } = await t.admin.query(
@@ -173,5 +174,20 @@ describe.skipIf(!url)('переразбор старых задач', () => {
   it('повторная присылка старого звонка задачу тихой оставляет', async () => {
     await push([call('o2', { address: { text: 'ул. Выдуманная, 2', houseExternalId: 'h2' }, routedTo: 'Дежурные', topicCode: 'Кровля', receivedAt: old(5), state: 'dispatcher_closed' })]);
     expect(await taskOf('o2')).toMatchObject({ quiet: true, external_state: 'dispatcher_closed', escalation_level: 0 });
+  });
+});
+
+describe.skipIf(!url)('группа аварии после переразбора', () => {
+  it('если после тихих в группе меньше порога — группа снимается и со свежих', async () => {
+    // Отдельный дом: на первых двух уже есть обращения из прошлых проверок.
+    const h = { address: { text: 'ул. Выдуманная, 3', houseExternalId: 'h3' }, topicCode: 'Аварийные' };
+    await push([call('g1', { ...h, receivedAt: at(9) }), call('g2', { ...h, receivedAt: at(7) }), call('g3', { ...h, receivedAt: at(4) })]);
+    expect((await taskOf('g3')).emergency_group).not.toBeNull();
+    const wt = (await admin('POST', '/work-types', { code: 'avar', title: 'Аварийные работы', dueMinutes: 4320 })).body.id;
+    const items = [{ connector: 'accounting', topicCode: 'Аварийные', workTypeId: wt }];
+    await admin('PUT', `/integration/topic-codes?applyToOpen=true&quietBefore=${encodeURIComponent(at(5))}`, { items });
+    await runEscalation(t.appPool);
+    expect(await taskOf('g2')).toMatchObject({ quiet: true, emergency_group: null });
+    expect(await taskOf('g3')).toMatchObject({ quiet: false, emergency_group: null, escalation_level: 0 });
   });
 });

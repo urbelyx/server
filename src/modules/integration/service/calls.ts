@@ -8,7 +8,7 @@ import { findCall, saveCall } from '../repo/calls.ts';
 import { workTypeForTopic } from '../repo/mappings.ts';
 import { saveStream } from '../repo/state.ts';
 import { eachItem, type BatchMeta, type BatchResult, type Outcome } from './batch.ts';
-import { hintFor, loadRules, type Rule } from './hints.ts';
+import { hintsFor, loadRules } from './hints.ts';
 import { serviceFor } from './route.ts';
 
 interface Call {
@@ -30,8 +30,8 @@ interface Who {
   actorId: string;
   connector: string;
   readAt: string;
-  /** Правила расшифровки темы оператора — загружаются один раз на пачку. */
-  rules: Rule[];
+  /** Уточнения темы оператора на всю пачку (считаются заранее в отдельном потоке), по ключу обращения. */
+  hints: Map<string, string | null>;
 }
 
 type Target = { taskId: string | null; noticeId: string | null; result: Outcome };
@@ -51,7 +51,7 @@ async function toTask(db: PoolClient, w: Who, c: Call, wtId: string | null, hous
   const t = await taskFromCall(db, w.orgId, w.actorId, {
     sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, workTypeId: wtId,
     serviceId: taskId ? null : await serviceFor(db, w.connector, c.routedTo, house),
-    topicLabel: c.topicText ?? c.topicCode, hint: hintFor(w.rules, c.text, wtId), text: c.text ?? null,
+    topicLabel: c.topicText ?? c.topicCode, hint: w.hints.get(c.externalId) ?? null, text: c.text ?? null,
     address: { houseId: house, text: c.address.text, premise: c.address.premise ?? null, entrance: c.address.entrance ?? null },
     applicantPhone: c.applicantPhone ?? null, externalDueAt: c.externalDueAt ?? null, state: c.state,
   }, taskId);
@@ -78,6 +78,16 @@ async function acceptCall(db: PoolClient, w: Who, c: Call): Promise<Outcome> {
   return changed || target.result === 'updated' ? 'updated' : 'unchanged';
 }
 
+/** Уточнения для всех обращений пачки одним прогоном в отдельном потоке. Негодные записи пропускаются — их отвергнет проверка. */
+async function batchHints(db: PoolClient, orgId: string, connector: string, items: unknown[]): Promise<Map<string, string | null>> {
+  const calls = items.filter((i): i is Partial<Call> => typeof i === 'object' && i !== null)
+    .filter((c) => typeof c.externalId === 'string' && typeof c.topicCode === 'string' && typeof c.text === 'string');
+  const list = [];
+  for (const c of calls) list.push({ text: c.text, workTypeId: await workTypeForTopic(db, connector, c.topicCode!) });
+  const labels = await hintsFor(db, orgId, await loadRules(db), list);
+  return new Map(calls.map((c, i) => [c.externalId!, labels[i] ?? null]));
+}
+
 /**
  * Правила (README модуля): вид работ — по словарю тем; служба — передача с приоритетом, иначе участок дома,
  * иначе передача внешней системы, иначе служба вида работ или по умолчанию; тема неизвестна — задача в очереди
@@ -89,7 +99,8 @@ export async function pushCalls(
   actorId: string,
   batch: BatchMeta & { items: unknown[] },
 ): Promise<BatchResult> {
-  const who = { orgId, actorId, connector: batch.connector, readAt: batch.readAt, rules: await loadRules(db) };
+  const hints = await batchHints(db, orgId, batch.connector, batch.items);
+  const who = { orgId, actorId, connector: batch.connector, readAt: batch.readAt, hints };
   const result = await eachItem<Call>(db, batch.items, 'Call', (c) => c.externalId, (c) => acceptCall(db, who, c));
   await saveStream(db, { orgId, connector: batch.connector, stream: 'calls', cursor: batch.cursor ?? null, readAt: batch.readAt, full: false });
   return result;
