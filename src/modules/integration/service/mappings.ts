@@ -4,6 +4,7 @@ import { badRequest, fromDbError } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { classifyByDictionary, lockHousesForRecheck, recheckEmergencyGroups } from '../../tasks/index.ts';
+import { lockDispatch } from '../repo/calls.ts';
 import * as repo from '../repo/mappings.ts';
 import { hintsFor, loadRules } from './hints.ts';
 import { serviceFor } from './route.ts';
@@ -30,6 +31,7 @@ export interface ApplyOptions {
  * уточнение темы оператора в заголовке. Возвращает, сколько задач получили вид работ.
  */
 async function applyToOpen(db: PoolClient, me: Principal, quietBefore?: string): Promise<number> {
+  await lockDispatch(db, me.orgId);
   const list = await repo.tasksToClassify(db, quietBefore ?? null);
   await lockHousesForRecheck(db, list.map((t) => t.houseId));
   const hints = await hintsFor(db, me.orgId, await loadRules(db), list.map((t) => ({ text: t.text, workTypeId: t.workTypeId })));

@@ -4,7 +4,7 @@ import { houseByExternal, resolveHouse } from '../../houses/index.ts';
 import { noticeFromSource } from '../../notices/index.ts';
 import { taskFromCall, type CallState } from '../../tasks/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
-import { findCall, saveCall } from '../repo/calls.ts';
+import { findCall, lockDispatch, saveCall } from '../repo/calls.ts';
 import { workTypeForTopic } from '../repo/mappings.ts';
 import { saveStream } from '../repo/state.ts';
 import { eachItem, type BatchMeta, type BatchResult, type Outcome } from './batch.ts';
@@ -102,6 +102,7 @@ export async function pushCalls(
   actorId: string,
   batch: BatchMeta & { items: unknown[] },
 ): Promise<BatchResult> {
+  await lockDispatch(db, orgId);
   const hints = await batchHints(db, orgId, batch.connector, batch.items);
   const who = { orgId, actorId, connector: batch.connector, readAt: batch.readAt, hints };
   const result = await eachItem<Call>(db, batch.items, 'Call', (c) => c.externalId, (c) => acceptCall(db, who, c));

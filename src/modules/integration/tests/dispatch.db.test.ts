@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { issueAgentKey } from '../../auth/index.ts';
 import { runEscalation } from '../../tasks/index.ts';
+import { pushCalls } from '../service/calls.ts';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 
 // Распределение задач из звонков, расшифровка темы оператора и «тихие» старые задачи (решения владельца 18.12).
@@ -50,6 +51,8 @@ beforeAll(async () => {
     { externalId: 'h3', address: { text: 'ул. Выдуманная, 3' }, active: true },
     { externalId: 'h4', address: { text: 'ул. Выдуманная, 4' }, active: true },
     { externalId: 'h5', address: { text: 'ул. Выдуманная, 5' }, active: true },
+    { externalId: 'h6', address: { text: 'ул. Выдуманная, 6' }, active: true },
+    { externalId: 'h7', address: { text: 'ул. Выдуманная, 7' }, active: true },
   ];
   await t.api.raw('POST', '/integration/houses', { connector: 'accounting', readAt: at(60), items: houses }, token);
   const { rows } = await t.admin.query(
@@ -224,6 +227,35 @@ describe.skipIf(!url)('одновременные изменения', () => {
     const groups = await Promise.all(['s1', 's2', 's3'].map(async (id) => (await taskOf(id)).emergency_group));
     expect(groups[0]).not.toBeNull();
     expect(new Set(groups).size).toBe(1);
+  });
+
+});
+
+describe.skipIf(!url)('приём звонков и переразбор вместе', () => {
+  it('переразбор ждёт открытую пачку звонков, а не встаёт с ней во взаимную блокировку', async () => {
+    const topic = 'Блок';
+    const first = { address: { text: 'ул. Выдуманная, 6', houseExternalId: 'h6' }, topicCode: topic };
+    const old = [call('b1', { ...first, receivedAt: at(50) }), call('b2', { ...first, address: { text: 'ул. Выдуманная, 7', houseExternalId: 'h7' }, receivedAt: at(49) })];
+    await push(old);
+    const meta = { connector: 'accounting', readAt: at(-60) }; // новее всех прошлых пачек теста
+    const { rows: [actor] } = await t.admin.query(`select id from core.people where org_id = $1 limit 1`, [orgId]);
+    const batch = await t.appPool.connect();
+    try {
+      await batch.query('begin');
+      await batch.query(`select set_config('app.org_id', $1, true)`, [orgId]);
+      // Пачка уже обновила задачу второго дома и держит её строку…
+      await pushCalls(batch, orgId, actor.id, { ...meta, items: [{ ...old[1], state: 'dispatcher_closed' }] });
+      const items = [...(await admin('GET', '/integration/topic-codes')).body.items, { connector: 'accounting', topicCode: topic, workTypeId: ids.heat }];
+      const apply = admin('PUT', '/integration/topic-codes?applyToOpen=true', { items });
+      await new Promise((r) => setTimeout(r, 300));
+      // …и теперь проверяет аварию по первому дому, который переразбор занял бы раньше.
+      await pushCalls(batch, orgId, actor.id, { ...meta, items: [call('b3', { ...first, receivedAt: at(1) })] });
+      await batch.query('commit');
+      expect((await apply).status).toBe(200);
+    } finally {
+      batch.release();
+    }
+    expect((await taskOf('b1')).work_type_id).toBe(ids.heat);
   });
 
   it('повтор обращения в одной пачке: уточнение берётся из своей записи', async () => {
