@@ -1,5 +1,5 @@
 {
-  "contract": "0.7.0",
+  "contract": "0.8.0",
   "permissions": [
     {
       "code": "self.view",
@@ -675,6 +675,27 @@
       "public": false
     },
     {
+      "operationId": "listTopicHints",
+      "method": "GET",
+      "path": "/integration/topic-hints",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "replaceTopicHints",
+      "method": "PUT",
+      "path": "/integration/topic-hints",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "checkTopicHints",
+      "method": "POST",
+      "path": "/integration/topic-hints/check",
+      "permission": "services.view",
+      "public": false
+    },
+    {
       "operationId": "getOrgSettings",
       "method": "GET",
       "path": "/settings",
@@ -700,6 +721,20 @@
       "method": "GET",
       "path": "/houses",
       "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "listHouseServices",
+      "method": "GET",
+      "path": "/houses/services",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "replaceHouseServices",
+      "method": "PUT",
+      "path": "/houses/services",
+      "permission": "settings.manage",
       "public": false
     },
     {

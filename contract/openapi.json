@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n"
   },
   "security": [
@@ -1764,7 +1764,7 @@
       "put": {
         "operationId": "replaceTopicCodes",
         "summary": "Заменить словарь тем обращений целиком",
-        "description": "Новые обращения с этими кодами получат вид работ. С `applyToOpen=true` вид работ получат и открытые\nзадачи с нераспознанной темой, которые ещё в очереди: срок и доставка по службе — заново.\n",
+        "description": "Новые обращения с этими кодами получат вид работ. С `applyToOpen=true` вид работ получат и открытые\nзадачи с нераспознанной темой, которые ещё в очереди: служба по правилам распределения, уточнение темы,\nсрок и доставка по службе — заново.\n",
         "tags": [
           "integration"
         ],
@@ -1777,6 +1777,15 @@
             "schema": {
               "type": "boolean",
               "default": false
+            }
+          },
+          {
+            "name": "quietBefore",
+            "in": "query",
+            "description": "Задачи, поступившие раньше этого времени, при применении становятся «тихими» (из прошлого): без доставки,\nбез подъёма к начальству и без «возможной аварии» — только учёт. Только вместе с `applyToOpen=true`, иначе 400.\n",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
             }
           }
         ],
@@ -1901,6 +1910,123 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RouteCodeList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/topic-hints": {
+      "get": {
+        "operationId": "listTopicHints",
+        "summary": "Правила расшифровки ручной темы оператора",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "services.view",
+        "responses": {
+          "200": {
+            "description": "Словарь",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopicHintList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceTopicHints",
+        "summary": "Заменить правила расшифровки целиком (порядок важен)",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "settings.manage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicHintList"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Словарь заменён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopicHintList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/topic-hints/check": {
+      "post": {
+        "operationId": "checkTopicHints",
+        "summary": "Проверить правила расшифровки на текстах (ничего не меняет)",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "services.view",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicHintCheck"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Уточнение для каждого текста в том же порядке",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopicHintCheckResult"
                 }
               }
             }
@@ -2060,6 +2186,80 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HouseRefList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/houses/services": {
+      "get": {
+        "operationId": "listHouseServices",
+        "summary": "Распределение домов по участкам",
+        "tags": [
+          "houses"
+        ],
+        "x-permission": "services.view",
+        "responses": {
+          "200": {
+            "description": "Дома с участком",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseServiceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceHouseServices",
+        "summary": "Заменить распределение домов по участкам целиком",
+        "description": "Дома, которых нет в списке, остаются без участка. Уже созданные задачи не меняются.",
+        "tags": [
+          "houses"
+        ],
+        "x-permission": "settings.manage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HouseServiceList"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Распределение заменено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseServiceList"
                 }
               }
             }
@@ -3353,6 +3553,11 @@
             ],
             "description": "Код причины, например no_one_on_duty"
           },
+          "quiet": {
+            "type": "boolean",
+            "default": false,
+            "description": "«Тихая» задача из прошлого (обращение пришло до запуска разбора): только учёт —\nне доставляется, не поднимается к начальству и не входит в «возможную аварию».\n"
+          },
           "escalationLevel": {
             "type": "integer",
             "minimum": 0,
@@ -4340,6 +4545,11 @@
           },
           "serviceId": {
             "$ref": "#/components/schemas/Id"
+          },
+          "priority": {
+            "type": "boolean",
+            "default": false,
+            "description": "Передача важнее участка дома: например, явная передача Аварийной или Электрослужбе.\nСлужба задачи из обращения — такая передача, иначе участок дома, иначе обычная передача, иначе служба по умолчанию.\n"
           }
         }
       },
@@ -4354,6 +4564,114 @@
             "maxItems": 2000,
             "items": {
               "$ref": "#/components/schemas/RouteCode"
+            }
+          }
+        }
+      },
+      "TopicHint": {
+        "type": "object",
+        "description": "Правило расшифровки ручной темы оператора внешней системы («нет от», «кан.-я») в короткое уточнение к заголовку задачи.\nПравила проверяются по порядку, берётся первое совпавшее. Если у него указан другой вид работ, чем у обращения,\nуточнение не ставится (неоднозначно); правило без вида работ подходит к любому. Текст оператора не меняется.\n",
+        "required": [
+          "pattern",
+          "label"
+        ],
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Образец (регулярное выражение, без учёта регистра, «ё» = «е»). Чтобы образец не мог надолго занять сервер,\nу группы в скобках нельзя ставить *, + или {n,} (только ? или {n,m}), ссылки назад (\\1, \\k) запрещены.\n"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "Уточнение, например «Течь трубы отопления»"
+          },
+          "workTypeId": {
+            "description": "К какому виду работ относится; пусто — к любому",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "TopicHintList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/TopicHint"
+            }
+          }
+        }
+      },
+      "TopicHintCheck": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "type": "object",
+              "required": [
+                "text"
+              ],
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "workTypeId": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "TopicHintCheckResult": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "label"
+              ],
+              "properties": {
+                "label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Уточнение или null — не распознано или неоднозначно"
+                }
+              }
             }
           }
         }
@@ -4523,6 +4841,17 @@
           "active": {
             "type": "boolean",
             "description": "Дом пропал из полного списка учётной системы — неактивен"
+          },
+          "serviceId": {
+            "description": "Участок (служба), которому распределяются задачи по дому; пусто — не задан",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -4536,6 +4865,37 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/HouseRef"
+            }
+          }
+        }
+      },
+      "HouseService": {
+        "type": "object",
+        "required": [
+          "houseId",
+          "serviceId"
+        ],
+        "properties": {
+          "houseId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
+      "HouseServiceList": {
+        "type": "object",
+        "description": "Распределение домов по участкам (службам). Задача из обращения по дому идёт его участку,\nесли внешняя система явно не передала её службе с приоритетом (Аварийной, Электрослужбе).\n",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 20000,
+            "items": {
+              "$ref": "#/components/schemas/HouseService"
             }
           }
         }

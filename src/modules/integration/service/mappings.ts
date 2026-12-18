@@ -3,8 +3,11 @@ import type { PoolClient } from 'pg';
 import { badRequest, fromDbError } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
-import { classifyByDictionary } from '../../tasks/index.ts';
+import { classifyByDictionary, lockHousesForRecheck, recheckEmergencyGroups } from '../../tasks/index.ts';
+import { lockDispatch } from '../repo/calls.ts';
 import * as repo from '../repo/mappings.ts';
+import { hintsFor, loadRules } from './hints.ts';
+import { serviceFor } from './route.ts';
 
 function noDuplicates(keys: string[]): void {
   const seen = new Set<string>();
@@ -16,20 +19,41 @@ function noDuplicates(keys: string[]): void {
 
 const dbError = (e: unknown) => Promise.reject(fromDbError(e) ?? e);
 
-/** Применить словарь к задачам в очереди с нераспознанной темой. Возвращает, сколько задач получили вид работ. */
-async function applyToOpen(db: PoolClient, me: Principal): Promise<number> {
+export interface ApplyOptions {
+  /** Применить словарь к задачам в очереди с нераспознанной темой. */
+  apply: boolean;
+  /** Обращения раньше этого времени — «тихие» задачи из прошлого: без доставки, подъёма и «возможной аварии». */
+  quietBefore?: string;
+}
+
+/**
+ * Применить словарь к задачам в очереди с нераспознанной темой: служба по правилам распределения,
+ * уточнение темы оператора в заголовке. Возвращает, сколько задач получили вид работ.
+ */
+async function applyToOpen(db: PoolClient, me: Principal, quietBefore?: string): Promise<number> {
+  await lockDispatch(db, me.orgId);
+  const list = await repo.tasksToClassify(db, quietBefore ?? null);
+  await lockHousesForRecheck(db, list.map((t) => t.houseId));
+  const hints = await hintsFor(db, me.orgId, await loadRules(db), list.map((t) => ({ text: t.text, workTypeId: t.workTypeId })));
+  const groups: string[] = [];
   let applied = 0;
-  for (const t of await repo.tasksToClassify(db)) {
-    if (await classifyByDictionary(db, me.orgId, me.userId, t.taskId, t.workTypeId, t.serviceId)) applied++;
+  for (const [i, t] of list.entries()) {
+    const serviceId = await serviceFor(db, t.connector, t.routedTo, t.houseId);
+    const r = await classifyByDictionary(db, me.orgId, me.userId, t.taskId, t.workTypeId, serviceId, { hint: hints[i], quiet: t.quiet });
+    if (r.applied) applied++;
+    if (r.leftGroup) groups.push(r.leftGroup);
   }
+  // Тихие вышли из групп «возможной аварии» — оставшимся меньше порога группа больше не нужна.
+  await recheckEmergencyGroups(db, groups);
   return applied;
 }
 
-export async function replaceTopics(db: PoolClient, me: Principal, items: repo.TopicCode[], apply = false) {
+export async function replaceTopics(db: PoolClient, me: Principal, items: repo.TopicCode[], opt: ApplyOptions = { apply: false }) {
+  if (opt.quietBefore && !opt.apply) throw badRequest('quietBefore действует только вместе с applyToOpen=true');
   noDuplicates(items.map((i) => `${i.connector}\u0000${i.topicCode.trim().toLowerCase()}`));
   await repo.replaceTopicCodes(db, me.orgId, items).catch(dbError);
-  const applied = apply ? await applyToOpen(db, me) : undefined;
-  const details = { count: items.length, applied: applied ?? null };
+  const applied = opt.apply ? await applyToOpen(db, me, opt.quietBefore) : undefined;
+  const details = { count: items.length, applied: applied ?? null, quietBefore: opt.quietBefore ?? null };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'integration.topic_codes', objectType: 'dictionary', objectId: null, details });
   return { items: await repo.listTopicCodes(db), ...(applied === undefined ? {} : { applied }) };
 }

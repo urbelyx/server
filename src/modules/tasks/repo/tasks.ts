@@ -22,6 +22,7 @@ export interface Task {
   assigneeId: string | null;
   needsAttention: boolean;
   attentionReason: string | null;
+  quiet: boolean;
   escalationLevel: number;
   escalatedAt: string | null;
   startedAt: string | null;
@@ -38,7 +39,7 @@ export interface Task {
 export const SELECT = `select id, org_id as "orgId", work_type_id as "workTypeId", title, description, address,
   applicant_phone as "applicantPhone", service_id as "serviceId", status,
   json_build_object('kind', source_kind, 'externalId', source_external_id) as source,
-  assignee_id as "assigneeId", needs_attention as "needsAttention", attention_reason as "attentionReason",
+  assignee_id as "assigneeId", needs_attention as "needsAttention", attention_reason as "attentionReason", quiet,
   escalation_level as "escalationLevel", escalated_at as "escalatedAt", started_at as "startedAt",
   due_at as "dueAt", received_at as "receivedAt", emergency_group as "emergencyGroup", external_due_at as "externalDueAt",
   external_state as "externalState", result_note as "resultNote",
@@ -47,7 +48,7 @@ export const SELECT = `select id, org_id as "orgId", work_type_id as "workTypeId
 
 export type NewTask = Omit<
   Task,
-  'id' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt' | 'emergencyGroup'
+  'id' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt' | 'emergencyGroup' | 'quiet'
 > & {
   createdAt: string;
   /** Задача создаётся уже закрытой (например, консультация, закрытая диспетчером). */
@@ -114,15 +115,21 @@ export interface Classification {
   assigneeId: string | null;
   needsAttention: boolean;
   attentionReason: string | null;
+  /** Новый заголовок; не указан — прежний. */
+  title?: string;
+  quiet?: boolean;
 }
 
 /** Указать вид работ и службу задачи (после нераспознанной темы): срок и доставка заново. */
 export async function setClassification(db: Queryable, id: string, c: Classification): Promise<void> {
   await db.query(
     `update core.tasks set work_type_id = $2, service_id = $3, due_at = $4, status = $5, assignee_id = $6,
-       needs_attention = $7, attention_reason = $8, escalation_level = 0, escalated_at = null, updated_at = now()
+       needs_attention = $7, attention_reason = $8, escalation_level = 0, escalated_at = null,
+       title = coalesce($9, title), quiet = $10,
+       emergency_group = case when $10 then null else emergency_group end, updated_at = now()
      where id = $1`,
-    [id, c.workTypeId, c.serviceId, c.dueAt, c.status, c.assigneeId, c.needsAttention, c.attentionReason],
+    [id, c.workTypeId, c.serviceId, c.dueAt, c.status, c.assigneeId, c.needsAttention, c.attentionReason,
+      c.title ?? null, c.quiet ?? false],
   );
 }
 

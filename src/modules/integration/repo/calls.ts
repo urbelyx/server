@@ -47,3 +47,12 @@ export async function saveCall(db: Queryable, c: CallRow): Promise<boolean> {
   );
   return rows[0]!.changed;
 }
+
+/**
+ * Приём звонков и переразбор задач организации идут по очереди, не одновременно. Оба занимают строки задач
+ * и дома в своём порядке; вместе они могли бы встать во взаимную блокировку, и база прервала бы одного из них.
+ * Переразбор редкий, пачка звонков — около секунды, так что ожидание короткое.
+ */
+export async function lockDispatch(db: Queryable, orgId: string): Promise<void> {
+  await db.query(`select pg_advisory_xact_lock(hashtextextended('dispatch:' || $1, 0))`, [orgId]);
+}

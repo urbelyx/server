@@ -16,6 +16,9 @@ const PERMISSION: Record<Action, string> = {
 };
 
 /** Общий ход любого действия: найти под блокировкой, проверить право и статус, изменить, записать в журнал. */
+/** «Тихая» задача из прошлого — только учёт: в работу её не отдать, отменить можно. */
+const QUIET_ALLOWED: Action[] = ['cancel'];
+
 async function act(
   db: PoolClient,
   me: Principal,
@@ -26,6 +29,7 @@ async function act(
   const task = await repo.getTaskForUpdate(db, id);
   if (!task || !allows(me, 'tasks.view', task)) throw notFound();
   ensure(me, PERMISSION[action], task);
+  if (task.quiet && !QUIET_ALLOWED.includes(action)) throw conflict('Задача из прошлого — только учёт: её можно отменить, но не отдать в работу');
   const status = nextStatus(action, task.status);
   const extra = await change(task);
   await repo.updateTask(db, id, { status, ...extra });

@@ -17,7 +17,7 @@ export async function lockOpenTasks(db: Queryable, limit: number): Promise<OpenT
        t.emergency_group is not null as emergency,
        s.not_taken_minutes as "notTakenMinutes", s.director_after_minutes as "directorAfterMinutes"
      from core.tasks t join core.services s on s.id = t.service_id
-     where t.status in ('new', 'assigned', 'in_progress')
+     where t.status in ('new', 'assigned', 'in_progress') and not t.quiet
      order by t.due_at limit $1
      for update of t skip locked`,
     [limit],

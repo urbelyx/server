@@ -7,9 +7,11 @@ export interface HouseRef {
   entrances: number | null;
   floors: number | null;
   active: boolean;
+  serviceId: string | null;
 }
 
-const SELECT = `select id, address->>'text' as "addressText", entrances, floors, active from core.houses`;
+const SELECT = `select id, address->>'text' as "addressText", entrances, floors, active, service_id as "serviceId"
+  from core.houses`;
 
 /** Поиск по началу слов адреса: каждое слово запроса должно встретиться в адресе. */
 export async function searchHouses(db: Queryable, words: string[], limit: number): Promise<HouseRef[]> {
