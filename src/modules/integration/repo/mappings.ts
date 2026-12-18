@@ -102,18 +102,21 @@ export interface ToClassify {
   routedTo: string | null;
   houseId: string | null;
   text: string | null;
-  receivedAt: string;
+  /** Обращение раньше границы «тихих» задач. */
+  quiet: boolean;
 }
 
 /** Задачи в очереди без вида работ, тема которых теперь есть в словаре, — с тем, что нужно для службы и уточнения. */
-export async function tasksToClassify(db: Queryable): Promise<ToClassify[]> {
+export async function tasksToClassify(db: Queryable, quietBefore: string | null): Promise<ToClassify[]> {
   const { rows } = await db.query<ToClassify>(
     `select t.id as "taskId", tc.work_type_id as "workTypeId", c.connector, c.routed_to as "routedTo",
-       t.house_id as "houseId", t.description as text, t.received_at as "receivedAt"
+       t.house_id as "houseId", t.description as text,
+       coalesce(t.received_at < $1::timestamptz, false) as quiet
      from integration.calls c
      join core.tasks t on t.id = c.task_id and t.status = 'new' and t.work_type_id is null
      join integration.topic_codes tc on tc.connector = c.connector and lower(btrim(tc.topic_code)) = lower(btrim(c.topic_code))
      order by c.received_at`,
+    [quietBefore],
   );
   return rows;
 }

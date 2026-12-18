@@ -50,7 +50,8 @@ export async function classify(
   if (!wt) throw badRequest('Вид работ не найден');
   const service = await resolveService(db, wt, input.serviceId);
   ensure(me, 'tasks.assign', { serviceId: service.id, assigneeId: null });
-  await apply(db, me.orgId, me.userId, task, wt, service);
+  // «Тихая» задача из прошлого остаётся тихой: иначе срок от старой даты сразу поднял бы её к начальству.
+  await apply(db, me.orgId, me.userId, task, wt, service, task.quiet ? { quiet: true } : undefined);
   return (await repo.getTask(db, id))!;
 }
 

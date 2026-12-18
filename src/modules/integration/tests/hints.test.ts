@@ -24,3 +24,18 @@ describe('расшифровка темы оператора', () => {
     expect(hintFor(rules, 'в ванной', 'heat')).toBeNull();
   });
 });
+
+describe('образцы: регистр, «ё» и опасный перебор', () => {
+  it('образец без учёта регистра, «ё» в образце = «е»', () => {
+    const r = compile([{ pattern: 'ТЁПЛ', label: 'Тепло', workTypeId: null }]);
+    expect(hintFor(r, 'Тёплый пол', null)).toBe('Тепло');
+  });
+  it('повтор без границы у группы и ссылки назад отклоняются; ? и {n,m} у группы — можно', () => {
+    for (const p of ['(а+)+$', '(?:а|б)*', '(а){2,}', '(а)\\1', '(?<x>а)\\k<x>']) {
+      expect(() => compile([{ pattern: p, label: 'x', workTypeId: null }])).toThrow();
+    }
+    for (const p of ['(?:кр\\.?|кран)\\s*гвс', '(?:от)?', '(а){1,3}', '[(]+', '\\(+', 'теч[^,]{0,12}от']) {
+      expect(() => compile([{ pattern: p, label: 'x', workTypeId: null }])).not.toThrow();
+    }
+  });
+});

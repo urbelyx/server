@@ -31,17 +31,17 @@ export interface ApplyOptions {
  */
 async function applyToOpen(db: PoolClient, me: Principal, quietBefore?: string): Promise<number> {
   const rules = await loadRules(db);
-  const edge = quietBefore ? Date.parse(quietBefore) : null;
   let applied = 0;
-  for (const t of await repo.tasksToClassify(db)) {
+  for (const t of await repo.tasksToClassify(db, quietBefore ?? null)) {
     const serviceId = await serviceFor(db, t.connector, t.routedTo, t.houseId);
-    const extra = { hint: hintFor(rules, t.text, t.workTypeId), quiet: edge !== null && Date.parse(t.receivedAt) < edge };
+    const extra = { hint: hintFor(rules, t.text, t.workTypeId), quiet: t.quiet };
     if (await classifyByDictionary(db, me.orgId, me.userId, t.taskId, t.workTypeId, serviceId, extra)) applied++;
   }
   return applied;
 }
 
 export async function replaceTopics(db: PoolClient, me: Principal, items: repo.TopicCode[], opt: ApplyOptions = { apply: false }) {
+  if (opt.quietBefore && !opt.apply) throw badRequest('quietBefore действует только вместе с applyToOpen=true');
   noDuplicates(items.map((i) => `${i.connector}\u0000${i.topicCode.trim().toLowerCase()}`));
   await repo.replaceTopicCodes(db, me.orgId, items).catch(dbError);
   const applied = opt.apply ? await applyToOpen(db, me, opt.quietBefore) : undefined;

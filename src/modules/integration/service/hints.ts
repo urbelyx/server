@@ -5,6 +5,7 @@ import { badRequest, fromDbError } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import * as repo from '../repo/hints.ts';
+import { unsafePattern } from './pattern-safety.ts';
 
 /** Сколько знаков текста смотрим: тема оператора короткая, длинный текст не нужен и замедляет образцы. */
 const TEXT_LIMIT = 300;
@@ -21,10 +22,14 @@ export function normalizeHintText(text: string): string {
     .trim().replace(/[.!?,;]+$/u, '').trim();
 }
 
+/** Образец без учёта регистра, «ё» = «е» — как и текст. */
 export function compile(items: repo.TopicHint[]): Rule[] {
   return items.map((h, i) => {
+    const unsafe = unsafePattern(h.pattern);
+    if (unsafe) throw badRequest(`Правило ${i + 1}: ${unsafe}`);
     try {
-      return { re: new RegExp(h.pattern, 'u'), label: h.label, workTypeId: h.workTypeId ?? null };
+      const re = new RegExp(h.pattern.replaceAll('ё', 'е').replaceAll('Ё', 'Е'), 'iu');
+      return { re, label: h.label, workTypeId: h.workTypeId ?? null };
     } catch {
       throw badRequest(`Правило ${i + 1}: образец записан с ошибкой`);
     }

@@ -9,6 +9,7 @@ let token: string;
 let orgId: string;
 const ids: Record<string, string> = {};
 const admin = (m: string, p: string, b?: unknown) => t.api.call('admin', m, p, b);
+const disp = (m: string, p: string, b?: unknown) => t.api.call('dispatcher', m, p, b);
 const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString();
 const call = (externalId: string, extra: object = {}) => ({
   externalId, receivedAt: at(10), topicCode: 'ЦО', text: 'течь тр.от', address: { text: 'ул. Выдуманная, 1', houseExternalId: 'h1' },
@@ -109,23 +110,63 @@ describe.skipIf(!url)('задачи из новых звонков', () => {
 });
 
 describe.skipIf(!url)('переразбор старых задач', () => {
-  it('старые — «тихие»: без доставки и подъёма; свежие — по обычным правилам', async () => {
-    await push([
-      call('o1', { topicCode: 'Кровля', receivedAt: at(30 * 24 * 60), routedTo: 'Аварийная' }),
-      call('o2', { topicCode: 'Кровля', receivedAt: at(5) }),
-    ]);
+  const old = (n: number) => at(30 * 24 * 60 - n);
+  beforeAll(async () => {
+    if (!url) return;
+    // Служба с доставкой сразу дежурному — чтобы проверка «без доставки» что-то значила.
+    ids.duty = (await admin('POST', '/services', { title: 'Дежурные', deliveryMode: 'on_duty' })).body.id;
+    const w = (await admin('POST', '/people', { name: 'Тест Дежурный', roles: ['worker'], memberships: [{ serviceId: ids.duty, position: 'worker' }] })).body.id;
+    const hour = 3600_000;
+    const shift = { personId: w, startsAt: new Date(Date.now() - hour).toISOString(), endsAt: new Date(Date.now() + 48 * hour).toISOString() };
+    await admin('POST', `/services/${ids.duty}/duty`, shift);
+    ids.worker = w;
+    const d = (await admin('POST', '/people', { name: 'Тест Диспетчер', roles: ['dispatcher'], memberships: [] })).body.id;
+    await t.api.enroll('admin', d, 'dispatcher');
+    await admin('PUT', '/integration/route-codes', {
+      items: [{ connector: 'accounting', routedTo: 'Дежурные', serviceId: ids.duty, priority: true }],
+    });
+    // Три старых обращения по одному дому за 10 минут — при приёме они стали «возможной аварией».
+    const house = { address: { text: 'ул. Выдуманная, 2', houseExternalId: 'h2' }, routedTo: 'Дежурные', topicCode: 'Кровля' };
+    await push([call('o1', { ...house, receivedAt: old(0) }), call('o2', { ...house, receivedAt: old(5) }),
+      call('o3', { ...house, receivedAt: old(10) }), call('f1', { ...house, receivedAt: at(5) })]);
     ids.roof = (await admin('POST', '/work-types', { code: 'roof', title: 'Кровля', dueMinutes: 60 })).body.id;
+  });
+
+  it('quietBefore без applyToOpen — ошибка, словарь не меняется', async () => {
+    const items = [{ connector: 'accounting', topicCode: 'Кровля', workTypeId: ids.roof }];
+    expect((await admin('PUT', `/integration/topic-codes?quietBefore=${encodeURIComponent(at(60))}`, { items })).status).toBe(400);
+  });
+
+  it('старые — «тихие»: не доставлены, не подняты, не в аварии; свежая — дежурному', async () => {
+    expect((await taskOf('o1')).emergency_group).not.toBeNull();
     const items = [{ connector: 'accounting', topicCode: 'Кровля', workTypeId: ids.roof }];
     const r = await admin('PUT', `/integration/topic-codes?applyToOpen=true&quietBefore=${encodeURIComponent(at(60))}`, { items });
-    expect(r.body.applied).toBe(2);
+    expect(r.body.applied).toBe(4);
     await runEscalation(t.appPool, new Date(Date.now() + 10 * 60 * 60_000));
-    const old = await taskOf('o1');
-    expect(old).toMatchObject({ quiet: true, work_type_id: ids.roof, service_id: ids.avar, escalation_level: 0, needs_attention: false });
-    const fresh = await taskOf('o2');
-    expect(fresh).toMatchObject({ quiet: false, service_id: ids.zheu1 });
-    expect(fresh.escalation_level).toBeGreaterThan(0);
+    for (const id of ['o1', 'o2', 'o3']) {
+      expect(await taskOf(id)).toMatchObject({
+        quiet: true, work_type_id: ids.roof, service_id: ids.duty, status: 'new', assignee_id: null,
+        escalation_level: 0, emergency_group: null, needs_attention: false,
+      });
+    }
+    const emergency = (await disp('GET', '/tasks?emergency=true')).body.items.map((x: { id: string }) => x.id);
+    expect(emergency).not.toContain((await taskOf('o1')).id);
+    const fresh = await taskOf('f1');
+    expect(fresh).toMatchObject({ quiet: false, status: 'assigned', assignee_id: ids.worker });
     const { rows } = await t.admin.query(
-      `select count(*)::int as n from audit.journal where org_id = $1 and action = 'tasks.escalated' and object_id = $2`, [orgId, old.id]);
+      `select count(*)::int as n from audit.journal where org_id = $1 and action = 'tasks.escalated' and object_id = any($2)`,
+      [orgId, [(await taskOf('o1')).id, (await taskOf('o2')).id, (await taskOf('o3')).id]]);
     expect(rows[0].n).toBe(0);
+  });
+
+  it('ручное «указать вид работ» у тихой задачи оставляет её тихой', async () => {
+    const id = (await taskOf('o1')).id;
+    expect((await disp('POST', `/tasks/${id}/classify`, { workTypeId: ids.heat, serviceId: ids.duty })).status).toBe(200);
+    expect(await taskOf('o1')).toMatchObject({ quiet: true, status: 'new', assignee_id: null, work_type_id: ids.heat });
+  });
+
+  it('повторная присылка старого звонка задачу тихой оставляет', async () => {
+    await push([call('o2', { address: { text: 'ул. Выдуманная, 2', houseExternalId: 'h2' }, routedTo: 'Дежурные', topicCode: 'Кровля', receivedAt: old(5), state: 'dispatcher_closed' })]);
+    expect(await taskOf('o2')).toMatchObject({ quiet: true, external_state: 'dispatcher_closed', escalation_level: 0 });
   });
 });

@@ -125,7 +125,8 @@ export async function setClassification(db: Queryable, id: string, c: Classifica
   await db.query(
     `update core.tasks set work_type_id = $2, service_id = $3, due_at = $4, status = $5, assignee_id = $6,
        needs_attention = $7, attention_reason = $8, escalation_level = 0, escalated_at = null,
-       title = coalesce($9, title), quiet = $10, updated_at = now()
+       title = coalesce($9, title), quiet = $10,
+       emergency_group = case when $10 then null else emergency_group end, updated_at = now()
      where id = $1`,
     [id, c.workTypeId, c.serviceId, c.dueAt, c.status, c.assigneeId, c.needsAttention, c.attentionReason,
       c.title ?? null, c.quiet ?? false],
