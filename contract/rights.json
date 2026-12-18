@@ -1,5 +1,5 @@
 {
-  "contract": "0.6.0",
+  "contract": "0.7.0",
   "permissions": [
     {
       "code": "self.view",
@@ -114,6 +114,13 @@
     {
       "code": "integration.push",
       "title": "Передавать данные из внешних систем (только учётка агента подключений)",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "channel.exchange",
+      "title": "Передавать сообщения жителей из мессенджера и забирать ответы (только учётка бота)",
       "scopes": [
         "org"
       ]
@@ -350,6 +357,16 @@
       "grants": [
         {
           "permission": "integration.push",
+          "scope": "org"
+        }
+      ]
+    },
+    {
+      "code": "messenger",
+      "title": "Бот мессенджера (не человек)",
+      "grants": [
+        {
+          "permission": "channel.exchange",
           "scope": "org"
         }
       ]
@@ -683,6 +700,41 @@
       "method": "GET",
       "path": "/houses",
       "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "channelEvent",
+      "method": "POST",
+      "path": "/channel/events",
+      "permission": "channel.exchange",
+      "public": false
+    },
+    {
+      "operationId": "channelOutbox",
+      "method": "GET",
+      "path": "/channel/outbox",
+      "permission": "channel.exchange",
+      "public": false
+    },
+    {
+      "operationId": "channelOutboxResult",
+      "method": "POST",
+      "path": "/channel/outbox/{messageId}/result",
+      "permission": "channel.exchange",
+      "public": false
+    },
+    {
+      "operationId": "listReferenceTopics",
+      "method": "GET",
+      "path": "/reference/topics",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "putReferenceTopic",
+      "method": "PUT",
+      "path": "/reference/topics/{code}",
+      "permission": "settings.manage",
       "public": false
     }
   ]

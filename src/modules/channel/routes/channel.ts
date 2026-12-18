@@ -1,0 +1,30 @@
+import type { FastifyInstance } from 'fastify';
+import { inOrg, type ModuleContext } from '../../../http/context.ts';
+import { notFound } from '../../../http/errors.ts';
+import { schemaFor } from '../../../http/schema.ts';
+import { settle } from '../repo/outbox.ts';
+import { pollOutbox } from '../service/outbox.ts';
+import { acceptEvent, type ChannelEvent } from '../service/process.ts';
+
+const opts = (operationId: string) => ({ config: { operationId }, schema: schemaFor(operationId) });
+type Result = { ok: boolean; error?: string | null; retry?: boolean };
+
+/** Канал жителей: события от бота мессенджера и очередь ответов (только ключ с правом channel.exchange). */
+export async function channelRoutes(app: FastifyInstance, ctx: ModuleContext): Promise<void> {
+  app.post<{ Body: ChannelEvent }>('/channel/events', opts('channelEvent'), async (req, reply) => {
+    const out = await inOrg(ctx, req, (db, me) => acceptEvent(db, me.orgId, me.userId, req.body));
+    return reply.code(202).send(out);
+  });
+  app.get<{ Querystring: { wait?: number; limit?: number } }>('/channel/outbox', opts('channelOutbox'), async (req) => {
+    const me = req.principal!;
+    if (!ctx.pool) throw new Error('База не подключена');
+    const items = await pollOutbox(ctx.pool, me.orgId, me.userId, req.query.wait ?? 0, req.query.limit ?? 20);
+    return { items };
+  });
+  app.post<{ Params: { messageId: string }; Body: Result }>('/channel/outbox/:messageId/result', opts('channelOutboxResult'), async (req, reply) => {
+    const b = req.body;
+    const done = await inOrg(ctx, req, (db) => settle(db, req.params.messageId, b.ok, b.error ?? null, b.retry ?? false));
+    if (!done) throw notFound();
+    return reply.code(204).send();
+  });
+}

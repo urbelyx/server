@@ -1,0 +1,49 @@
+// Порты движка на выдуманных данных: три дома, справка из нескольких тем. Без базы.
+import { matchCodes } from '../../reference/index.ts';
+import { normalize } from '../service/text.ts';
+import type { Answer, Draft, FoundHouse, MyRequest, Ports } from '../service/types.ts';
+
+export const HOUSES: FoundHouse[] = [
+  { houseId: 'h1', text: 'ул. Выдуманная, 15', tokens: ['выдуманная', '15'] },
+  { houseId: 'h2', text: 'пр. Примерный, 11', tokens: ['примерный', '11'] },
+  { houseId: 'h3', text: 'пр. Примерный, 8/1', tokens: ['примерный', '8/1'] },
+  { houseId: 'h4', text: 'ул. Учебная, 3', tokens: ['учебная', '3'] },
+  { houseId: 'h5', text: 'пер. Учебный, 3', tokens: ['учебный', '3'] },
+];
+
+export interface Fake extends Ports {
+  submitted: { draft: Draft; seq: number }[];
+  agreed: Map<string, Answer>;
+}
+
+export function fakePorts(agreedCodes: string[] = ['emergency_phones', 'intercom', 'heating_season', 'thanks']): Fake {
+  const agreed = new Map<string, Answer>(agreedCodes.map((c) => [c, { text: `Ответ темы ${c}`, buttons: ['main_menu'] }]));
+  const submitted: { draft: Draft; seq: number }[] = [];
+  const requests: MyRequest[] = [];
+  return {
+    submitted,
+    agreed,
+    async housesIn(text) {
+      const words = new Set(normalize(text).split(' '));
+      return HOUSES.filter((h) => h.tokens.every((t) => words.has(t)));
+    },
+    async reference(n) {
+      const code = matchCodes(n).find((c) => agreed.has(c));
+      return code ? { code, answer: agreed.get(code)! } : null;
+    },
+    async topic(code) {
+      return agreed.get(code) ?? null;
+    },
+    async topics() {
+      return [...agreed.keys()].map((code) => ({ code, title: `Тема ${code}` }));
+    },
+    async submit(draft, seq) {
+      submitted.push({ draft, seq });
+      requests.unshift({ number: submitted.length, title: 'Заявка', status: 'new', addressText: draft.house?.text ?? '' });
+      return { number: submitted.length };
+    },
+    async myRequests() {
+      return requests;
+    },
+  };
+}

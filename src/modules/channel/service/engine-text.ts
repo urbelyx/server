@@ -1,0 +1,98 @@
+// Текст жителя (уже склеенный из сообщений, написанных подряд). Справка — раньше заявки, если это вопрос.
+import { parse, type Parsed } from './absorb.ts';
+import { bareFlat, COMMON_PLACE } from './address.ts';
+import { referenceList } from './engine-buttons.ts';
+import { advance } from './flow.ts';
+import { intentOf, type Intent } from './intent.ts';
+import { looksLikeProblem, problemKind } from './problem.ts';
+import { menu, myRequests, otherCityReply, reply, T, topicButtons } from './replies.ts';
+import { looksLikeQuestion, normalize } from './text.ts';
+import { emptyDraft, type DialogState, type Draft, type Outcome, type Ports, type Resident } from './types.ts';
+
+/** Темы справки, которые важнее заявки даже без вопроса: этим занимаются другие организации или абонентский отдел. */
+const REFERENCE_FIRST = new Set(['intercom', 'garbage', 'billing', 'recalculation', 'meter_readings', 'documents', 'capremont']);
+
+async function emergencyText(ports: Ports): Promise<string> {
+  return (await ports.topic('emergency_phones'))?.text ?? T.urgent;
+}
+
+async function onIntent(ports: Ports, state: DialogState, intent: Intent): Promise<Outcome | null> {
+  const draft = Boolean(state.draft);
+  if (intent === 'start' || intent === 'menu') return { state, replies: [menu(draft)] };
+  if (intent === 'greeting' && !draft) return { state, replies: [{ ...menu(false), text: `${T.greeting} ${menu(false).text}` }] };
+  if (intent === 'thanks' && !draft) return { state, replies: [T.thanks] };
+  if (intent === 'status') return { state, replies: [myRequests(await ports.myRequests())] };
+  if (intent === 'cancel') return { state: { ...state, step: 'idle', draft: null }, replies: [draft ? T.dropped : T.nothingToCancel] };
+  if (intent === 'human') return { state, replies: [reply(`Чат ведёт бот. Чтобы поговорить с диспетчером, позвоните:\n${await emergencyText(ports)}`, ...topicButtons(['new_request']))] };
+  if (intent === 'urgent') {
+    const s = { ...state, step: 'problem' as const, draft: state.draft ?? emptyDraft() };
+    return { state: s, replies: [reply(`${await emergencyText(ports)}\n\n${T.urgent}`)] };
+  }
+  return null;
+}
+
+/** Ответ на вопрос шага: да/нет/не знаю про опасность, номер квартиры, «без телефона». */
+function stepAnswer(state: DialogState, intent: Intent | null, raw: string): Draft | null {
+  const d = state.draft;
+  if (!d) return null;
+  if (state.step === 'hazard' && (intent === 'yes' || intent === 'no' || intent === 'dont_know')) {
+    return { ...d, hazard: intent === 'dont_know' ? 'unknown' : intent };
+  }
+  if (state.step === 'flat') {
+    const flat = bareFlat(raw);
+    if (flat) return { ...d, flat };
+    if (COMMON_PLACE.test(normalize(raw))) return { ...d, common: true };
+  }
+  if (state.step === 'phone' && (intent === 'no' || /без телефона|не хочу|не дам|не буду/u.test(normalize(raw)))) return { ...d, noPhone: true };
+  return null;
+}
+
+/** Внести разобранное в черновик. Описание дописывается, если житель добавил подробности. */
+function merge(d: Draft, p: Parsed, step: DialogState['step']): Draft {
+  const out: Draft = { ...d };
+  if (p.houses.length === 1) Object.assign(out, { house: p.houses[0]!, options: [] });
+  else if (p.houses.length > 1) Object.assign(out, { house: null, options: p.houses });
+  if (p.flat) out.flat = p.flat;
+  if (p.phone) out.phone = p.phone;
+  const rest = normalize(p.rest);
+  const words = rest.split(' ').filter(Boolean).length;
+  // На шаге «что случилось» подходит любой текст; на других шагах — только похожий на неисправность (не адрес с опечаткой).
+  const detail = intentOf(rest) === null && (step === 'problem' || step === 'idle' ? words >= 1 : looksLikeProblem(rest) || words >= 5);
+  if (detail) out.problem = out.problem ? `${out.problem}. ${p.rest}` : p.rest;
+  if (out.problem) out.kind = problemKind(normalize(out.problem));
+  return out;
+}
+
+async function withoutDraft(ports: Ports, state: DialogState, resident: Resident, raw: string, p: Parsed): Promise<Outcome> {
+  const n = normalize(p.rest || raw);
+  const ref = await ports.reference(normalize(raw));
+  const problem = looksLikeProblem(n);
+  if (ref && (looksLikeQuestion(raw) || !problem || REFERENCE_FIRST.has(ref.code))) {
+    return { state, replies: [reply(ref.answer.text, ...topicButtons(ref.answer.buttons))] };
+  }
+  if (problem || p.houses.length > 0) return advance({ ...state, draft: merge(emptyDraft(), p, 'problem') }, resident);
+  if (looksLikeQuestion(raw)) {
+    const fallback = await ports.topic('fallback');
+    return { state, replies: [fallback ? reply(fallback.text, ...topicButtons(fallback.buttons)) : T.noAnswer] };
+  }
+  return { state, replies: [T.notUnderstood] };
+}
+
+export async function onText(ports: Ports, state: DialogState, resident: Resident, raw: string): Promise<Outcome> {
+  const n = normalize(raw);
+  const intent = intentOf(n);
+  const answered = stepAnswer(state, intent, raw);
+  if (answered) return advance({ ...state, draft: answered }, resident);
+  if (intent && intent !== 'yes' && intent !== 'no' && intent !== 'dont_know') {
+    const out = await onIntent(ports, state, intent);
+    if (out) return out;
+  }
+  if (n === 'справка') return referenceList(ports, state);
+  const p = await parse(ports, raw);
+  if (p.otherCity) return { state, replies: [otherCityReply(p.otherCity)] };
+  if (!state.draft) return withoutDraft(ports, state, resident, raw, p);
+  const draft = merge(state.draft, p, state.step);
+  const noHouse = (state.step === 'address' || state.step === 'house_choice') && !draft.house && draft.options.length === 0;
+  if (noHouse && draft.problem === state.draft.problem) return { state, replies: [T.houseNotFound] };
+  return advance({ ...state, draft }, resident);
+}

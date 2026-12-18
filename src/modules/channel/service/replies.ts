@@ -1,0 +1,94 @@
+// Тексты и кнопки бота. Без телефонов и адресов организации: их бот берёт только из справки организации.
+import type { Button, Draft, HazardAnswer, MyRequest, Reply } from './types.ts';
+
+export const btn = (text: string, action: string): Button => ({ text, kind: 'action', action });
+export const reply = (text: string, ...rows: Button[][]): Reply => ({ text, buttons: rows });
+
+export const B = {
+  newRequest: btn('Оставить заявку', 'new'),
+  my: btn('Мои заявки', 'my'),
+  reference: btn('Справка', 'ref'),
+  menu: btn('Главное меню', 'menu'),
+  resume: btn('Продолжить заявку', 'resume'),
+  send: btn('Отправить', 'send'),
+  editAddress: btn('Изменить адрес', 'edit_address'),
+  drop: btn('Отменить', 'drop'),
+  common: btn('Подъезд, подвал, двор', 'common'),
+  noPhone: btn('Без телефона', 'nophone'),
+  contact: { text: 'Поделиться номером', kind: 'contact', action: null } as Button,
+};
+
+const TOPIC_BUTTONS: Record<string, Button> = { new_request: B.newRequest, my_requests: B.my, main_menu: B.menu };
+export const topicButtons = (codes: string[]): Button[][] =>
+  [...codes.filter((c) => c in TOPIC_BUTTONS), ...(codes.includes('main_menu') ? [] : ['main_menu'])].map((c) => [TOPIC_BUTTONS[c]!]);
+
+export function menu(hasDraft: boolean): Reply {
+  const rows = [[B.newRequest], [B.my], [B.reference]];
+  if (hasDraft) rows.unshift([B.resume]);
+  return reply('Здесь можно оставить заявку о неисправности в доме или квартире, узнать, что с вашей заявкой, и найти ответы на частые вопросы. Опишите, что случилось, одним сообщением или выберите:', ...rows);
+}
+
+export const T = {
+  greeting: 'Здравствуйте!',
+  thanks: reply('Пожалуйста! Если что-то ещё понадобится, пишите сюда.', [B.menu]),
+  notUnderstood: reply('Не понял вас. Если что-то сломалось, опишите одним сообщением: что случилось и где (улица, дом, квартира). Или выберите:', [B.newRequest], [B.my], [B.reference]),
+  noAnswer: reply('Готового ответа на этот вопрос у меня нет. Если это неисправность — опишите её, и я оформлю заявку.', [B.newRequest], [B.reference], [B.menu]),
+  askProblem: reply('Опишите, что случилось: например, «течёт батарея в комнате» или «не горит свет в подъезде».'),
+  houseNotFound: reply('Не нашёл такой дом среди домов, которые мы обслуживаем. Напишите улицу и номер дома ещё раз, например «Ленина 15 кв 7».', [B.drop]),
+  pickHouse: 'Какой из этих домов?',
+  askFlat: reply('Номер квартиры? Если неисправность в подъезде, подвале или во дворе — нажмите кнопку.', [B.common]),
+  askPhone: reply('Оставьте телефон для связи: нажмите «Поделиться номером» или напишите номер.', [B.contact], [B.noPhone]),
+  askHazard: reply('Есть ли опасность: вода рядом с электричеством, сильный поток воды, угроза людям или имуществу?', [btn('Да', 'hz:yes'), btn('Нет', 'hz:no')], [btn('Не знаю', 'hz:unknown')]),
+  attachment: reply('Фото и файлы я пока не принимаю. Опишите, пожалуйста, словами.'),
+  dropped: reply('Черновик заявки удалён.', [B.menu]),
+  nothingToCancel: reply('Черновика заявки нет. Поданную заявку может отменить только диспетчер — позвоните в диспетчерскую.', [B.menu]),
+  noRequests: reply('У вас пока нет заявок, поданных здесь.', [B.newRequest], [B.menu]),
+  urgent: 'Если есть угроза жизни — звоните 112. Опишите, что случилось и где, — я сразу оформлю заявку.',
+  noTopics: reply('Справка пока не заполнена.', [B.menu]),
+};
+
+export function otherCityReply(city: string): Reply {
+  return reply(`Похоже, адрес не в нашем городе (${city}). Мы принимаем заявки только по домам, которые обслуживаем. Напишите улицу и номер дома.`, [B.drop]);
+}
+
+const HAZARD_TEXT: Record<HazardAnswer, string> = { yes: 'есть', no: 'нет', unknown: 'житель не знает' };
+
+export function addressLine(d: Draft): string {
+  if (!d.house) return 'не указан';
+  return `${d.house.text}${d.flat ? `, кв. ${d.flat}` : d.common ? ' (подъезд, подвал или двор)' : ''}`;
+}
+
+export function confirmCard(d: Draft): Reply {
+  const lines = [
+    'Проверьте заявку:',
+    `• Что случилось: ${d.problem ?? '—'}`,
+    `• Адрес: ${addressLine(d)}`,
+    `• Телефон: ${d.phone ?? 'не указан'}`,
+  ];
+  if (d.hazard) lines.push(`• Опасность: ${HAZARD_TEXT[d.hazard]}`);
+  return reply(lines.join('\n'), [B.send], [B.editAddress, B.drop]);
+}
+
+export const submitted = (n: number): Reply =>
+  reply(`Заявка №${n} принята и передана диспетчеру. О ходе работ я напишу сюда. Узнать, что с заявкой, можно кнопкой «Мои заявки».`, [B.my], [B.menu]);
+
+export const STATUS_WORD: Record<string, string> = {
+  new: 'принята', assigned: 'передана исполнителю', in_progress: 'в работе', done: 'выполнена, ждёт проверки',
+  closed: 'выполнена', cancelled: 'отменена',
+};
+
+export function myRequests(items: MyRequest[]): Reply {
+  if (items.length === 0) return T.noRequests;
+  const lines = items.map((r) => `№${r.number} — ${r.title} (${r.addressText}): ${STATUS_WORD[r.status] ?? r.status}`);
+  return reply(['Ваши последние заявки:', ...lines].join('\n'), [B.newRequest], [B.menu]);
+}
+
+/** Сообщение жителю о ходе работ. Только смена статуса, без имени исполнителя и без фото. */
+export function statusNotice(number: number, title: string, status: string): Reply | null {
+  const text: Record<string, string> = {
+    in_progress: `Заявка №${number} (${title}) взята в работу.`,
+    closed: `Заявка №${number} (${title}) выполнена. Если что-то не так — напишите сюда.`,
+    cancelled: `Заявка №${number} (${title}) отменена диспетчером. Если вопрос остался — напишите сюда или позвоните в диспетчерскую.`,
+  };
+  return text[status] ? reply(text[status]!, [B.my]) : null;
+}

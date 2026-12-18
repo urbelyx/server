@@ -63,12 +63,3 @@ export async function deactivateMissing(
   );
   return rowCount ?? 0;
 }
-
-/** Номер дома в нашей копии по ключу внешней системы — для адреса задачи. */
-export async function houseIdOf(db: Queryable, connector: string, externalId: string): Promise<string | null> {
-  const { rows } = await db.query<{ id: string }>(
-    `select id from integration.houses where connector = $1 and external_id = $2`,
-    [connector, externalId],
-  );
-  return rows[0]?.id ?? null;
-}
