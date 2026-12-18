@@ -115,7 +115,7 @@ export async function tasksToClassify(db: Queryable, quietBefore: string | null)
      from integration.calls c
      join core.tasks t on t.id = c.task_id and t.status = 'new' and t.work_type_id is null
      join integration.topic_codes tc on tc.connector = c.connector and lower(btrim(tc.topic_code)) = lower(btrim(c.topic_code))
-     order by c.received_at`,
+     order by t.received_at, t.id`,
     [quietBefore],
   );
   return rows;

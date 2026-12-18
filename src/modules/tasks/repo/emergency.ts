@@ -1,7 +1,11 @@
 // «Возможная авария»: много обращений по одному дому за короткое время.
 import type { Queryable } from '../../../db/pool.ts';
 
-/** Обращения (задачи) по дому в окне времени вокруг момента, кроме отменённых. */
+/**
+ * Обращения (задачи) по дому в окне времени вокруг момента, кроме отменённых и тихих — под блокировкой строк.
+ * Блокировка нужна, чтобы считать по свежему состоянию: если переразбор в другой транзакции как раз делает
+ * эти задачи тихими, запрос дождётся его и перепроверит условие. Порядок блокировки — как у переразбора.
+ */
 export async function houseRequests(
   db: Queryable,
   houseId: string,
@@ -10,10 +14,19 @@ export async function houseRequests(
 ): Promise<{ id: string; group: string | null }[]> {
   const { rows } = await db.query<{ id: string; group: string | null }>(
     `select id, emergency_group as "group" from core.tasks
-     where house_id = $1::uuid and received_at between $2 and $3 and status <> 'cancelled' and not quiet`,
+     where house_id = $1::uuid and received_at between $2 and $3 and status <> 'cancelled' and not quiet
+     order by received_at, id for update`,
     [houseId, from, to],
   );
   return rows;
+}
+
+/**
+ * Одна проверка «возможной аварии» на дом за раз: два одновременных новых обращения по дому
+ * иначе не видят друг друга (каждое ещё не записано) и оба насчитывают меньше порога.
+ */
+export async function lockHouse(db: Queryable, houseId: string): Promise<void> {
+  await db.query(`select pg_advisory_xact_lock(hashtextextended('emergency:' || $1, 0))`, [houseId]);
 }
 
 /** Пометить задачи одной группой; открытые поднять не ниже начальника службы (уровень 2). */

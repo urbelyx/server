@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { badRequest, fromDbError } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
-import { classifyByDictionary, recheckEmergencyGroups } from '../../tasks/index.ts';
+import { classifyByDictionary, lockHousesForRecheck, recheckEmergencyGroups } from '../../tasks/index.ts';
 import * as repo from '../repo/mappings.ts';
 import { hintsFor, loadRules } from './hints.ts';
 import { serviceFor } from './route.ts';
@@ -31,6 +31,7 @@ export interface ApplyOptions {
  */
 async function applyToOpen(db: PoolClient, me: Principal, quietBefore?: string): Promise<number> {
   const list = await repo.tasksToClassify(db, quietBefore ?? null);
+  await lockHousesForRecheck(db, list.map((t) => t.houseId));
   const hints = await hintsFor(db, me.orgId, await loadRules(db), list.map((t) => ({ text: t.text, workTypeId: t.workTypeId })));
   const groups: string[] = [];
   let applied = 0;

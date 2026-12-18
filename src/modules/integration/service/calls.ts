@@ -30,8 +30,11 @@ interface Who {
   actorId: string;
   connector: string;
   readAt: string;
-  /** Уточнения темы оператора на всю пачку (считаются заранее в отдельном потоке), по ключу обращения. */
-  hints: Map<string, string | null>;
+  /**
+   * Уточнения темы оператора на всю пачку (считаются заранее в отдельном потоке) — по самой записи пачки,
+   * а не по номеру обращения: одно обращение может прийти в пачке дважды с разным текстом.
+   */
+  hints: Map<object, string | null>;
 }
 
 type Target = { taskId: string | null; noticeId: string | null; result: Outcome };
@@ -51,7 +54,7 @@ async function toTask(db: PoolClient, w: Who, c: Call, wtId: string | null, hous
   const t = await taskFromCall(db, w.orgId, w.actorId, {
     sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, workTypeId: wtId,
     serviceId: taskId ? null : await serviceFor(db, w.connector, c.routedTo, house),
-    topicLabel: c.topicText ?? c.topicCode, hint: w.hints.get(c.externalId) ?? null, text: c.text ?? null,
+    topicLabel: c.topicText ?? c.topicCode, hint: w.hints.get(c) ?? null, text: c.text ?? null,
     address: { houseId: house, text: c.address.text, premise: c.address.premise ?? null, entrance: c.address.entrance ?? null },
     applicantPhone: c.applicantPhone ?? null, externalDueAt: c.externalDueAt ?? null, state: c.state,
   }, taskId);
@@ -79,13 +82,13 @@ async function acceptCall(db: PoolClient, w: Who, c: Call): Promise<Outcome> {
 }
 
 /** Уточнения для всех обращений пачки одним прогоном в отдельном потоке. Негодные записи пропускаются — их отвергнет проверка. */
-async function batchHints(db: PoolClient, orgId: string, connector: string, items: unknown[]): Promise<Map<string, string | null>> {
+async function batchHints(db: PoolClient, orgId: string, connector: string, items: unknown[]): Promise<Map<object, string | null>> {
   const calls = items.filter((i): i is Partial<Call> => typeof i === 'object' && i !== null)
     .filter((c) => typeof c.externalId === 'string' && typeof c.topicCode === 'string' && typeof c.text === 'string');
   const list = [];
   for (const c of calls) list.push({ text: c.text, workTypeId: await workTypeForTopic(db, connector, c.topicCode!) });
   const labels = await hintsFor(db, orgId, await loadRules(db), list);
-  return new Map(calls.map((c, i) => [c.externalId!, labels[i] ?? null]));
+  return new Map(calls.map((c, i) => [c, labels[i] ?? null]));
 }
 
 /**

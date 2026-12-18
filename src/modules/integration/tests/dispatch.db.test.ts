@@ -48,6 +48,8 @@ beforeAll(async () => {
     { externalId: 'h1', address: { text: 'ул. Выдуманная, 1' }, active: true },
     { externalId: 'h2', address: { text: 'ул. Выдуманная, 2' }, active: true },
     { externalId: 'h3', address: { text: 'ул. Выдуманная, 3' }, active: true },
+    { externalId: 'h4', address: { text: 'ул. Выдуманная, 4' }, active: true },
+    { externalId: 'h5', address: { text: 'ул. Выдуманная, 5' }, active: true },
   ];
   await t.api.raw('POST', '/integration/houses', { connector: 'accounting', readAt: at(60), items: houses }, token);
   const { rows } = await t.admin.query(
@@ -189,5 +191,46 @@ describe.skipIf(!url)('группа аварии после переразбор
     await runEscalation(t.appPool);
     expect(await taskOf('g2')).toMatchObject({ quiet: true, emergency_group: null });
     expect(await taskOf('g3')).toMatchObject({ quiet: false, emergency_group: null, escalation_level: 0 });
+  });
+});
+
+// Вторая проверка Codex 18.12: гонка «возможной аварии» с переразбором и повтор обращения в одной пачке.
+describe.skipIf(!url)('одновременные изменения', () => {
+  it('звонок не поднимает аварию, если соседние задачи стали тихими, пока он ждал', async () => {
+    const h = { address: { text: 'ул. Выдуманная, 4', houseExternalId: 'h4' }, topicCode: 'Без словаря' };
+    await push([call('r1', { ...h, receivedAt: at(3) }), call('r2', { ...h, receivedAt: at(2) })]);
+    const other = await t.admin.connect();
+    try {
+      await other.query('begin');
+      await other.query(`update core.tasks set quiet = true where id = any($1::uuid[])`, [[(await taskOf('r1')).id, (await taskOf('r2')).id]]);
+      const pending = push([call('r3', { ...h, receivedAt: at(1) })]);
+      await new Promise((r) => setTimeout(r, 300));
+      await other.query('commit');
+      expect((await pending).status).toBe(200);
+    } finally {
+      other.release();
+    }
+    expect(await taskOf('r3')).toMatchObject({ emergency_group: null, escalation_level: 0 });
+    const { rows } = await t.admin.query(
+      `select count(*)::int as n from audit.journal where org_id = $1 and action = 'tasks.possible_emergency' and object_id = $2`,
+      [orgId, (await taskOf('r3')).id]);
+    expect(rows[0].n).toBe(0);
+  });
+
+  it('три звонка по дому одновременно — одна группа на все три', async () => {
+    const h = { address: { text: 'ул. Выдуманная, 5', houseExternalId: 'h5' }, topicCode: 'Без словаря' };
+    const rs = await Promise.all(['s1', 's2', 's3'].map((id, i) => push([call(id, { ...h, receivedAt: at(3 - i) })])));
+    expect(rs.map((r) => r.status)).toEqual([200, 200, 200]);
+    const groups = await Promise.all(['s1', 's2', 's3'].map(async (id) => (await taskOf(id)).emergency_group));
+    expect(groups[0]).not.toBeNull();
+    expect(new Set(groups).size).toBe(1);
+  });
+
+  it('повтор обращения в одной пачке: уточнение берётся из своей записи', async () => {
+    await push([call('d0')]);
+    const r = await push([call('d1'), call('d1', { text: 'нет гвс' })]);
+    expect(r.status).toBe(200);
+    expect((await taskOf('d0')).title).toContain('Течь трубы отопления');
+    expect((await taskOf('d1')).title).toBe((await taskOf('d0')).title);
   });
 });
