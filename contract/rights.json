@@ -220,7 +220,7 @@
     },
     {
       "code": "chief",
-      "title": "Начальник службы",
+      "title": "Начальник участка (службы)",
       "grants": [
         {
           "permission": "self.view",
