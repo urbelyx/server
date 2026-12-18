@@ -10,8 +10,10 @@ import { hashToken } from './token.ts';
  * добавляется новой реализацией IdentityProvider, остальной код не меняется.
  */
 export interface Identity {
-  /** person — сотрудник по паролю; agent — программа-агент подключений по ключу организации. */
+  /** person — сотрудник по паролю; agent — программа-подключение (агент, бот) по ключу организации. */
   kind: 'person' | 'agent';
+  /** Роль ключа подключения (agent, messenger). У сотрудника не задана. */
+  connectorRole?: string;
   orgId: string;
   personId: string;
   sessionId: string | null;
@@ -43,7 +45,9 @@ export function agentIdentityProvider(pool: pg.Pool): IdentityProvider {
   return {
     verify: async (token) => {
       const a = await agentForToken(pool, hashToken(token));
-      return a ? { kind: 'agent', orgId: a.org_id, personId: a.agent_id, sessionId: null, mustChangePassword: false } : null;
+      return a
+        ? { kind: 'agent', connectorRole: a.role, orgId: a.org_id, personId: a.agent_id, sessionId: null, mustChangePassword: false }
+        : null;
     },
   };
 }

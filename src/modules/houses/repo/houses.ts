@@ -32,6 +32,20 @@ export async function housesWithin(db: Queryable, tokens: string[]): Promise<{ i
   return rows;
 }
 
+/** То же с адресом и словами дома — для разбора текста жителя (где в тексте адрес). */
+export async function housesInsideText(
+  db: Queryable,
+  tokens: string[],
+): Promise<{ id: string; addressText: string; tokens: string[] }[]> {
+  const { rows } = await db.query<{ id: string; addressText: string; tokens: string[] }>(
+    `select id, address->>'text' as "addressText", address_tokens as tokens from core.houses
+     where active and cardinality(address_tokens) > 0 and address_tokens <@ $1::text[]
+     order by cardinality(address_tokens) desc, address_norm limit 5`,
+    [tokens],
+  );
+  return rows;
+}
+
 export async function houseExists(db: Queryable, id: string): Promise<boolean> {
   const { rowCount } = await db.query(`select 1 from core.houses where id = $1`, [id]);
   return (rowCount ?? 0) > 0;

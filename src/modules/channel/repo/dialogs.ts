@@ -1,0 +1,58 @@
+import type { Queryable } from '../../../db/pool.ts';
+import type { DialogState } from '../service/types.ts';
+
+export interface DialogRow {
+  id: string;
+  channel: string;
+  chatId: string;
+  residentId: string;
+  state: DialogState | Record<string, never>;
+  pending: string[];
+}
+
+const COLS = `id, channel, chat_id as "chatId", resident_id as "residentId", state, pending`;
+
+/** Событие уже было? Записывает новое и отвечает false; повтор — true. */
+export async function seenEvent(db: Queryable, orgId: string, channel: string, eventId: string): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `insert into channel.events (org_id, channel, event_id) values ($1, $2, $3) on conflict do nothing`,
+    [orgId, channel, eventId],
+  );
+  return rowCount === 0;
+}
+
+/** Диалог под блокировкой (создаётся при первом событии). */
+export async function lockDialog(db: Queryable, orgId: string, channel: string, chatId: string, residentId: string): Promise<DialogRow> {
+  await db.query(
+    `insert into channel.dialogs (org_id, channel, chat_id, resident_id) values ($1, $2, $3, $4) on conflict (org_id, channel, chat_id) do nothing`,
+    [orgId, channel, chatId, residentId],
+  );
+  const { rows } = await db.query<DialogRow>(`select ${COLS} from channel.dialogs where channel = $1 and chat_id = $2 for update`, [channel, chatId]);
+  return rows[0]!;
+}
+
+/** Добавить текст к ожидающим разбора и отложить разбор на pauseMs (житель может дописывать). */
+export async function addPending(db: Queryable, id: string, text: string, pauseMs: number): Promise<void> {
+  await db.query(
+    `update channel.dialogs set pending = array_append(pending, $2), process_after = clock_timestamp() + make_interval(secs => $3::float / 1000),
+       updated_at = now() where id = $1`,
+    [id, text, pauseMs],
+  );
+}
+
+/** Диалоги, где пауза прошла; занятые другим запросом пропускаются. */
+export async function dueDialogs(db: Queryable, limit: number): Promise<DialogRow[]> {
+  const { rows } = await db.query<DialogRow>(
+    `select ${COLS} from channel.dialogs where process_after <= clock_timestamp() order by process_after limit $1 for update skip locked`,
+    [limit],
+  );
+  return rows;
+}
+
+export async function saveDialog(db: Queryable, id: string, state: DialogState, clearPending: boolean): Promise<void> {
+  await db.query(
+    `update channel.dialogs set state = $2, pending = case when $3 then '{}' else pending end,
+       process_after = case when $3 then null else process_after end, updated_at = now() where id = $1`,
+    [id, state, clearPending],
+  );
+}
