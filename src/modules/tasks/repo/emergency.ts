@@ -10,7 +10,7 @@ export async function houseRequests(
 ): Promise<{ id: string; group: string | null }[]> {
   const { rows } = await db.query<{ id: string; group: string | null }>(
     `select id, emergency_group as "group" from core.tasks
-     where house_id = $1::uuid and received_at between $2 and $3 and status <> 'cancelled'`,
+     where house_id = $1::uuid and received_at between $2 and $3 and status <> 'cancelled' and not quiet`,
     [houseId, from, to],
   );
   return rows;

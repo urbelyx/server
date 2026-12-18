@@ -4,3 +4,4 @@ export { syncHousesFrom } from './service/registry.ts';
 export { houseExists } from './repo/houses.ts';
 export { houseByExternal } from './repo/registry.ts';
 export { houseTokens, normalizeAddress } from './service/address.ts';
+export { serviceOfHouse } from './repo/services.ts';

@@ -1,13 +1,15 @@
 // Приём обращений из журнала звонков внешней системы: каждое обращение — своя задача ядра или оповещение по дому; склейки нет.
 import type { PoolClient } from 'pg';
-import { houseByExternal } from '../../houses/index.ts';
+import { houseByExternal, resolveHouse } from '../../houses/index.ts';
 import { noticeFromSource } from '../../notices/index.ts';
 import { taskFromCall, type CallState } from '../../tasks/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
 import { findCall, saveCall } from '../repo/calls.ts';
-import { serviceForRoute, workTypeForTopic } from '../repo/mappings.ts';
+import { workTypeForTopic } from '../repo/mappings.ts';
 import { saveStream } from '../repo/state.ts';
 import { eachItem, type BatchMeta, type BatchResult, type Outcome } from './batch.ts';
+import { hintFor, loadRules, type Rule } from './hints.ts';
+import { serviceFor } from './route.ts';
 
 interface Call {
   externalId: string;
@@ -28,6 +30,8 @@ interface Who {
   actorId: string;
   connector: string;
   readAt: string;
+  /** Правила расшифровки темы оператора — загружаются один раз на пачку. */
+  rules: Rule[];
 }
 
 type Target = { taskId: string | null; noticeId: string | null; result: Outcome };
@@ -42,11 +46,13 @@ async function toNotice(db: PoolClient, w: Who, c: Call, title: string, houseId:
 }
 
 async function toTask(db: PoolClient, w: Who, c: Call, wtId: string | null, houseId: string | null, taskId: string | null): Promise<Target> {
+  // Дом нужен до выбора службы: участок дома — одно из правил распределения.
+  const house = houseId ?? (taskId ? null : await resolveHouse(db, c.address.text));
   const t = await taskFromCall(db, w.orgId, w.actorId, {
     sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, workTypeId: wtId,
-    serviceId: c.routedTo ? await serviceForRoute(db, w.connector, c.routedTo) : null,
-    topicLabel: c.topicText ?? c.topicCode, text: c.text ?? null,
-    address: { houseId, text: c.address.text, premise: c.address.premise ?? null, entrance: c.address.entrance ?? null },
+    serviceId: taskId ? null : await serviceFor(db, w.connector, c.routedTo, house),
+    topicLabel: c.topicText ?? c.topicCode, hint: hintFor(w.rules, c.text, wtId), text: c.text ?? null,
+    address: { houseId: house, text: c.address.text, premise: c.address.premise ?? null, entrance: c.address.entrance ?? null },
     applicantPhone: c.applicantPhone ?? null, externalDueAt: c.externalDueAt ?? null, state: c.state,
   }, taskId);
   return { taskId: t.taskId, noticeId: null, result: t.result };
@@ -73,8 +79,9 @@ async function acceptCall(db: PoolClient, w: Who, c: Call): Promise<Outcome> {
 }
 
 /**
- * Правила (README модуля): вид работ — по словарю тем, служба — по словарю служб, иначе служба вида работ
- * или служба по умолчанию; тема неизвестна — задача в очереди с пометкой unknown_topic.
+ * Правила (README модуля): вид работ — по словарю тем; служба — передача с приоритетом, иначе участок дома,
+ * иначе передача внешней системы, иначе служба вида работ или по умолчанию; тема неизвестна — задача в очереди
+ * с пометкой unknown_topic. Уточнение темы оператора — в заголовке, текст оператора не меняется.
  */
 export async function pushCalls(
   db: PoolClient,
@@ -82,7 +89,7 @@ export async function pushCalls(
   actorId: string,
   batch: BatchMeta & { items: unknown[] },
 ): Promise<BatchResult> {
-  const who = { orgId, actorId, connector: batch.connector, readAt: batch.readAt };
+  const who = { orgId, actorId, connector: batch.connector, readAt: batch.readAt, rules: await loadRules(db) };
   const result = await eachItem<Call>(db, batch.items, 'Call', (c) => c.externalId, (c) => acceptCall(db, who, c));
   await saveStream(db, { orgId, connector: batch.connector, stream: 'calls', cursor: batch.cursor ?? null, readAt: batch.readAt, full: false });
   return result;

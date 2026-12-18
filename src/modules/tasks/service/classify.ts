@@ -7,15 +7,28 @@ import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, ensure } from './access.ts';
 import { resolveService } from './insert.ts';
-import { decideDelivery, dueAt } from './rules.ts';
+import { decideDelivery, dueAt, titleWithHint, type Delivery } from './rules.ts';
 
-/** Вид работ, служба, срок от времени обращения и доставка по настройке службы. */
-async function apply(db: PoolClient, orgId: string, actorId: string | null, task: repo.Task, wt: WorkType, service: Service) {
-  const d = decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
+export interface DictionaryExtra {
+  /** Уточнение темы оператора — заголовок станет «вид работ: уточнение». */
+  hint?: string | null;
+  /** Задача из прошлого: только учёт, без доставки, подъёма и «возможной аварии». */
+  quiet?: boolean;
+}
+
+const QUIET: Delivery = { status: 'new', assigneeId: null, needsAttention: false, attentionReason: null };
+
+/** Вид работ, служба, срок от времени обращения и доставка по настройке службы (у «тихой» — без доставки). */
+async function apply(
+  db: PoolClient, orgId: string, actorId: string | null, task: repo.Task, wt: WorkType, service: Service, extra?: DictionaryExtra,
+) {
+  const d = extra?.quiet ? QUIET : decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
+  const title = extra ? titleWithHint(wt.title, extra.hint) : undefined;
   await repo.setClassification(db, task.id, {
     workTypeId: wt.id, serviceId: service.id, dueAt: dueAt(new Date(task.receivedAt), wt.dueMinutes), ...d,
+    title, quiet: extra?.quiet ?? false,
   });
-  const details = { from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId };
+  const details = { from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId, quiet: extra?.quiet ?? false };
   await record(db, { orgId, actorId, action: 'tasks.classify', objectType: 'task', objectId: task.id, details });
 }
 
@@ -52,11 +65,12 @@ export async function classifyByDictionary(
   taskId: string,
   workTypeId: string,
   serviceId: string | null,
+  extra: DictionaryExtra = {},
 ): Promise<boolean> {
   const task = await repo.getTaskForUpdate(db, taskId);
   if (!task || task.status !== 'new' || task.workTypeId !== null) return false;
   const wt = await getWorkType(db, workTypeId);
   if (!wt) return false;
-  await apply(db, orgId, actorId, task, wt, await resolveService(db, wt, serviceId));
+  await apply(db, orgId, actorId, task, wt, await resolveService(db, wt, serviceId), extra);
   return true;
 }

@@ -4,7 +4,7 @@ import { getOrgSettings } from '../../settings/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { insertPlanned, resolveService } from './insert.ts';
-import { dueAt } from './rules.ts';
+import { dueAt, titleWithHint } from './rules.ts';
 
 export type CallState = 'open' | 'transferred' | 'dispatcher_closed' | 'finished' | 'cancelled';
 
@@ -16,6 +16,8 @@ export interface CallTaskInput {
   /** Служба из словаря служб внешней системы, если код известен. */
   serviceId: string | null;
   topicLabel: string;
+  /** Уточнение по ручной теме оператора («Течь трубы отопления») — к заголовку; текст оператора не меняется. */
+  hint?: string | null;
   text: string | null;
   address: repo.TaskAddress;
   applicantPhone: string | null;
@@ -48,7 +50,7 @@ async function createFromCall(
   const service = await resolveService(db, wt, c.serviceId);
   const received = new Date(c.receivedAt);
   return insertPlanned(db, orgId, actorId, {
-    workTypeId: wt?.id ?? null, service, title: wt?.title ?? c.topicLabel, description: c.text, address: c.address,
+    workTypeId: wt?.id ?? null, service, title: titleWithHint(wt?.title ?? c.topicLabel, c.hint), description: c.text, address: c.address,
     applicantPhone: c.applicantPhone, source: { kind: 'call', externalId: c.sourceId },
     dueAt: wt ? dueAt(received, wt.dueMinutes) : (c.externalDueAt ?? dueAt(received, DAY_MIN)), receivedAt: c.receivedAt,
     externalDueAt: c.externalDueAt, externalState: c.state, finalStatus: closed ? 'closed' : undefined,

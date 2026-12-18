@@ -48,6 +48,12 @@ export function nextStatus(action: Action, current: TaskStatus): TaskStatus {
   return TO[action];
 }
 
+/** Заголовок с уточнением темы: «Отопление: течь трубы отопления». Уточнение, совпадающее с названием, не повторяется. */
+export function titleWithHint(title: string, hint?: string | null): string {
+  if (!hint || hint.toLocaleLowerCase('ru-RU') === title.toLocaleLowerCase('ru-RU')) return title;
+  return `${title}: ${hint}`.slice(0, 500);
+}
+
 /** Срок задачи по виду работ. */
 export function dueAt(createdAt: Date, dueMinutes: number): string {
   return new Date(createdAt.getTime() + dueMinutes * 60_000).toISOString();

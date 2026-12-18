@@ -1,0 +1,131 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { issueAgentKey } from '../../auth/index.ts';
+import { runEscalation } from '../../tasks/index.ts';
+import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
+
+// Распределение задач из звонков, расшифровка темы оператора и «тихие» старые задачи (решения владельца 18.12).
+let t: TestDb;
+let token: string;
+let orgId: string;
+const ids: Record<string, string> = {};
+const admin = (m: string, p: string, b?: unknown) => t.api.call('admin', m, p, b);
+const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString();
+const call = (externalId: string, extra: object = {}) => ({
+  externalId, receivedAt: at(10), topicCode: 'ЦО', text: 'течь тр.от', address: { text: 'ул. Выдуманная, 1', houseExternalId: 'h1' },
+  state: 'transferred', ...extra,
+});
+let readMin = 5;
+const push = (items: object[]) =>
+  t.api.raw('POST', '/integration/calls', { connector: 'accounting', readAt: at(readMin--), items }, token);
+const taskOf = async (externalId: string) => {
+  const { rows } = await t.admin.query(
+    `select t.* from integration.calls c join core.tasks t on t.id = c.task_id where c.org_id = $1 and c.external_id = $2`,
+    [orgId, externalId]);
+  return rows[0];
+};
+const hints = [
+  { pattern: 'теч[а-я.\\s]*(тр[а-я.]*\\s*)?(от(?![а-я])|от\\.)', label: 'Течь трубы отопления', workTypeId: null as string | null },
+  { pattern: 'гвс', label: 'Горячая вода', workTypeId: null as string | null },
+  { pattern: 'пожар|дым', label: 'Пожар или задымление', workTypeId: null },
+];
+
+beforeAll(async () => {
+  if (!url) return;
+  t = await setupDb();
+  orgId = await seedOrg(t, 'Тест распределения');
+  token = (await issueAgentKey(t.appPool, orgId, 'агент')).token;
+  const svc = async (title: string, isDefault = false) =>
+    (await admin('POST', '/services', { title, deliveryMode: 'via_master', isDefault })).body.id as string;
+  ids.disp = await svc('Диспетчерская', true);
+  ids.zheu1 = await svc('ЖЭУ-1');
+  ids.zheu2 = await svc('ЖЭУ-2');
+  ids.avar = await svc('Аварийная');
+  ids.heat = (await admin('POST', '/work-types', { code: 'heat', title: 'Отопление', dueMinutes: 4320 })).body.id;
+  ids.gvs = (await admin('POST', '/work-types', { code: 'gvs', title: 'ГВС', dueMinutes: 4320 })).body.id;
+  hints[1]!.workTypeId = ids.gvs ?? null;
+  const houses = [
+    { externalId: 'h1', address: { text: 'ул. Выдуманная, 1' }, active: true },
+    { externalId: 'h2', address: { text: 'ул. Выдуманная, 2' }, active: true },
+  ];
+  await t.api.raw('POST', '/integration/houses', { connector: 'accounting', readAt: at(60), items: houses }, token);
+  const { rows } = await t.admin.query(
+    `select external_id, house_id from core.house_links where org_id = $1 order by external_id`, [orgId]);
+  ids.h1 = rows[0].house_id;
+  ids.h2 = rows[1].house_id;
+});
+afterAll(async () => t?.close());
+
+describe.skipIf(!url)('участки домов и правила расшифровки', () => {
+  it('распределение домов по участкам: замена целиком, неизвестный дом — ошибка', async () => {
+    const items = [{ houseId: ids.h1, serviceId: ids.zheu1 }];
+    expect((await admin('PUT', '/houses/services', { items })).body.items).toEqual(items);
+    const bad = { items: [{ houseId: '00000000-0000-4000-8000-000000000000', serviceId: ids.zheu1 }] };
+    expect((await admin('PUT', '/houses/services', bad)).status).toBe(400);
+    expect((await admin('GET', '/houses/services')).body.items).toEqual(items);
+  });
+
+  it('правила: образец с ошибкой отклоняется; проверка на текстах ничего не меняет', async () => {
+    const broken = { items: [{ pattern: '(', label: 'x' }] };
+    expect((await admin('PUT', '/integration/topic-hints', broken)).status).toBe(400);
+    expect((await admin('PUT', '/integration/topic-hints', { items: hints })).status).toBe(200);
+    const r = await admin('POST', '/integration/topic-hints/check', {
+      items: [{ text: 'Течь тр.от.', workTypeId: ids.heat }, { text: 'нет гвс', workTypeId: ids.heat }, { text: 'в ванной' }],
+    });
+    expect(r.body.items.map((x: { label: string | null }) => x.label)).toEqual(['Течь трубы отопления', null, null]);
+  });
+});
+
+describe.skipIf(!url)('задачи из новых звонков', () => {
+  beforeAll(async () => {
+    if (!url) return;
+    await admin('PUT', '/integration/topic-codes', {
+      items: [{ connector: 'accounting', topicCode: 'ЦО', workTypeId: ids.heat }, { connector: 'accounting', topicCode: 'ГВС', workTypeId: ids.gvs }],
+    });
+    await admin('PUT', '/integration/route-codes', {
+      items: [
+        { connector: 'accounting', routedTo: 'Аварийная', serviceId: ids.avar, priority: true },
+        { connector: 'accounting', routedTo: 'ЖЭУ-2', serviceId: ids.zheu2 },
+      ],
+    });
+  });
+
+  it('служба: передача с приоритетом → участок дома → передача → диспетчер', async () => {
+    await push([
+      call('p1', { routedTo: 'Аварийная' }), call('p2', { routedTo: 'ЖЭУ-2' }),
+      call('p3', { routedTo: 'ЖЭУ-2', address: { text: 'ул. Выдуманная, 2', houseExternalId: 'h2' } }),
+      call('p4', { address: { text: 'ул. Несуществующая, 9' } }),
+    ]);
+    expect((await taskOf('p1')).service_id).toBe(ids.avar);
+    expect((await taskOf('p2')).service_id).toBe(ids.zheu1);
+    expect((await taskOf('p3')).service_id).toBe(ids.zheu2);
+    expect((await taskOf('p4')).service_id).toBe(ids.disp);
+  });
+
+  it('уточнение в заголовке, текст оператора сохранён; неоднозначное — без уточнения', async () => {
+    await push([call('h1'), call('h2', { text: 'нет гвс' })]);
+    expect(await taskOf('h1')).toMatchObject({ title: 'Отопление: Течь трубы отопления', description: 'течь тр.от' });
+    expect(await taskOf('h2')).toMatchObject({ title: 'Отопление', description: 'нет гвс' });
+  });
+});
+
+describe.skipIf(!url)('переразбор старых задач', () => {
+  it('старые — «тихие»: без доставки и подъёма; свежие — по обычным правилам', async () => {
+    await push([
+      call('o1', { topicCode: 'Кровля', receivedAt: at(30 * 24 * 60), routedTo: 'Аварийная' }),
+      call('o2', { topicCode: 'Кровля', receivedAt: at(5) }),
+    ]);
+    ids.roof = (await admin('POST', '/work-types', { code: 'roof', title: 'Кровля', dueMinutes: 60 })).body.id;
+    const items = [{ connector: 'accounting', topicCode: 'Кровля', workTypeId: ids.roof }];
+    const r = await admin('PUT', `/integration/topic-codes?applyToOpen=true&quietBefore=${encodeURIComponent(at(60))}`, { items });
+    expect(r.body.applied).toBe(2);
+    await runEscalation(t.appPool, new Date(Date.now() + 10 * 60 * 60_000));
+    const old = await taskOf('o1');
+    expect(old).toMatchObject({ quiet: true, work_type_id: ids.roof, service_id: ids.avar, escalation_level: 0, needs_attention: false });
+    const fresh = await taskOf('o2');
+    expect(fresh).toMatchObject({ quiet: false, service_id: ids.zheu1 });
+    expect(fresh.escalation_level).toBeGreaterThan(0);
+    const { rows } = await t.admin.query(
+      `select count(*)::int as n from audit.journal where org_id = $1 and action = 'tasks.escalated' and object_id = $2`, [orgId, old.id]);
+    expect(rows[0].n).toBe(0);
+  });
+});
