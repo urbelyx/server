@@ -11,12 +11,14 @@ import {
   noIdentityProvider,
   type IdentityProvider,
 } from './modules/auth/index.ts';
+import { channelRoutes } from './modules/channel/index.ts';
 import { integrationRoutes } from './modules/integration/index.ts';
 import { healthRoutes } from './modules/health/index.ts';
 import { peopleRoutes } from './modules/people/index.ts';
 import { authorize, rightsRoutes, type Principal } from './modules/rights/index.ts';
 import { settingsRoutes } from './modules/settings/index.ts';
 import { housesRoutes } from './modules/houses/index.ts';
+import { referenceRoutes } from './modules/reference/index.ts';
 import { noticesRoutes } from './modules/notices/index.ts';
 import { servicesRoutes } from './modules/services/index.ts';
 import { tasksRoutes } from './modules/tasks/index.ts';
@@ -85,5 +87,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(settingsRoutes, ctx);
   app.register(noticesRoutes, ctx);
   app.register(housesRoutes, ctx);
+  app.register(channelRoutes, ctx);
+  app.register(referenceRoutes, ctx);
   return app;
 }

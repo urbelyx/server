@@ -1,0 +1,64 @@
+// Порты движка на настоящей базе организации.
+import type { PoolClient } from 'pg';
+import { housesInText } from '../../houses/index.ts';
+import { workTypeForTopic } from '../../integration/index.ts';
+import { agreedTopic, matchTopic, menuTopics } from '../../reference/index.ts';
+import { taskBriefs, taskFromMessenger } from '../../tasks/index.ts';
+import { addLink, residentLinks } from '../repo/links.ts';
+import { kindTitle } from './problem.ts';
+import { clip } from './text.ts';
+import type { Draft, Ports } from './types.ts';
+
+export interface DialogRef {
+  orgId: string;
+  actorId: string;
+  channel: string;
+  chatId: string;
+  dialogId: string;
+  residentId: string;
+}
+
+const HAZARD_LINE = { yes: 'Житель: есть опасность или ущерб.', unknown: 'Опасность: житель не знает — уточнить.', no: null };
+
+function description(d: Draft): string {
+  const lines = [clip(d.problem ?? '', 1500)];
+  if (d.common) lines.push('Место: подъезд, подвал или двор.');
+  const hz = d.hazard ? HAZARD_LINE[d.hazard] : null;
+  if (hz) lines.push(hz);
+  lines.push('Подано жителем через мессенджер.');
+  return lines.join('\n');
+}
+
+async function submit(db: PoolClient, ref: DialogRef, d: Draft, seq: number) {
+  const workTypeId = d.kind ? await workTypeForTopic(db, 'messenger', d.kind) : null;
+  const taskId = await taskFromMessenger(db, ref.orgId, ref.actorId, {
+    sourceId: `${ref.channel}:${ref.dialogId}:${seq}`, receivedAt: new Date().toISOString(), workTypeId,
+    fallbackTitle: kindTitle(d.kind), text: description(d),
+    address: { houseId: d.house!.houseId, text: d.house!.text, premise: d.flat }, applicantPhone: d.phone,
+  });
+  const number = await addLink(db, ref.orgId, { taskId, channel: ref.channel, chatId: ref.chatId, residentId: ref.residentId });
+  return { number };
+}
+
+async function myRequests(db: PoolClient, residentId: string) {
+  const links = await residentLinks(db, residentId, 5);
+  const briefs = new Map((await taskBriefs(db, links.map((l) => l.taskId))).map((b) => [b.id, b]));
+  return links.flatMap((l) => {
+    const b = briefs.get(l.taskId);
+    return b ? [{ number: l.number, title: b.title, status: b.status, addressText: b.addressText }] : [];
+  });
+}
+
+export function dbPorts(db: PoolClient, ref: DialogRef): Ports {
+  return {
+    housesIn: async (text) => (await housesInText(db, text)).map((h) => ({ houseId: h.id, text: h.addressText, tokens: h.tokens })),
+    reference: async (n) => {
+      const a = await matchTopic(db, n);
+      return a ? { code: a.code, answer: a } : null;
+    },
+    topic: (code) => agreedTopic(db, code),
+    topics: () => menuTopics(db),
+    submit: (d, seq) => submit(db, ref, d, seq),
+    myRequests: () => myRequests(db, ref.residentId),
+  };
+}

@@ -1,4 +1,4 @@
-// Чтение справочника домов (копия учётной системы). Пишет в неё только модуль integration.
+// Чтение реестра домов Urbelyx (core.houses). Данные домов приходят из главной связи (registry.ts).
 import type { Queryable } from '../../../db/pool.ts';
 
 export interface HouseRef {
@@ -9,7 +9,7 @@ export interface HouseRef {
   active: boolean;
 }
 
-const SELECT = `select id, address->>'text' as "addressText", entrances, floors, active from integration.houses`;
+const SELECT = `select id, address->>'text' as "addressText", entrances, floors, active from core.houses`;
 
 /** Поиск по началу слов адреса: каждое слово запроса должно встретиться в адресе. */
 export async function searchHouses(db: Queryable, words: string[], limit: number): Promise<HouseRef[]> {
@@ -24,7 +24,7 @@ export async function searchHouses(db: Queryable, words: string[], limit: number
 /** Дома, все слова которых есть в адресе обращения, — самые подробные первыми. */
 export async function housesWithin(db: Queryable, tokens: string[]): Promise<{ id: string; size: number }[]> {
   const { rows } = await db.query<{ id: string; size: number }>(
-    `select id, cardinality(address_tokens) as size from integration.houses
+    `select id, cardinality(address_tokens) as size from core.houses
      where active and cardinality(address_tokens) > 0 and address_tokens <@ $1::text[]
      order by size desc limit 20`,
     [tokens],
@@ -32,7 +32,21 @@ export async function housesWithin(db: Queryable, tokens: string[]): Promise<{ i
   return rows;
 }
 
+/** То же с адресом и словами дома — для разбора текста жителя (где в тексте адрес). */
+export async function housesInsideText(
+  db: Queryable,
+  tokens: string[],
+): Promise<{ id: string; addressText: string; tokens: string[] }[]> {
+  const { rows } = await db.query<{ id: string; addressText: string; tokens: string[] }>(
+    `select id, address->>'text' as "addressText", address_tokens as tokens from core.houses
+     where active and cardinality(address_tokens) > 0 and address_tokens <@ $1::text[]
+     order by cardinality(address_tokens) desc, address_norm limit 5`,
+    [tokens],
+  );
+  return rows;
+}
+
 export async function houseExists(db: Queryable, id: string): Promise<boolean> {
-  const { rowCount } = await db.query(`select 1 from integration.houses where id = $1`, [id]);
+  const { rowCount } = await db.query(`select 1 from core.houses where id = $1`, [id]);
   return (rowCount ?? 0) > 0;
 }
