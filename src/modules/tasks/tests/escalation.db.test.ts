@@ -40,7 +40,7 @@ describe.skipIf(!url)('подъём задачи на настоящей баз�
     expect(await level()).toBe(2);
     await runEscalation(t.appPool, later(185));
     expect(await level()).toBe(3);
-    const { rows } = await t.admin.query(`select details from audit.journal where object_id = $1 and action = 'tasks.escalated'`, [ids.task]);
+    const { rows } = await t.admin.query(`select details from audit.journal where object_id = $1 and action = 'tasks.escalated' order by created_at`, [ids.task]);
     expect(rows.map((r) => r.details.to)).toEqual([1, 2, 3]);
   });
 
