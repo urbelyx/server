@@ -109,27 +109,32 @@ describe.skipIf(!url)('задачи из новых звонков', () => {
   });
 });
 
-describe.skipIf(!url)('переразбор старых задач', () => {
-  const old = (n: number) => at(30 * 24 * 60 - n);
-  beforeAll(async () => {
-    if (!url) return;
+const old = (n: number) => at(30 * 24 * 60 - n);
+
+/** Служба с доставкой сразу дежурному, диспетчер и три старых обращения по одному дому (стали «возможной аварией»). */
+async function seedOld() {
     // Служба с доставкой сразу дежурному — чтобы проверка «без доставки» что-то значила.
-    ids.duty = (await admin('POST', '/services', { title: 'Дежурные', deliveryMode: 'on_duty' })).body.id;
-    const w = (await admin('POST', '/people', { name: 'Тест Дежурный', roles: ['worker'], memberships: [{ serviceId: ids.duty, position: 'worker' }] })).body.id;
-    const hour = 3600_000;
-    const shift = { personId: w, startsAt: new Date(Date.now() - hour).toISOString(), endsAt: new Date(Date.now() + 48 * hour).toISOString() };
-    await admin('POST', `/services/${ids.duty}/duty`, shift);
-    ids.worker = w;
-    const d = (await admin('POST', '/people', { name: 'Тест Диспетчер', roles: ['dispatcher'], memberships: [] })).body.id;
-    await t.api.enroll('admin', d, 'dispatcher');
-    await admin('PUT', '/integration/route-codes', {
-      items: [{ connector: 'accounting', routedTo: 'Дежурные', serviceId: ids.duty, priority: true }],
-    });
-    // Три старых обращения по одному дому за 10 минут — при приёме они стали «возможной аварией».
-    const house = { address: { text: 'ул. Выдуманная, 2', houseExternalId: 'h2' }, routedTo: 'Дежурные', topicCode: 'Кровля' };
-    await push([call('o1', { ...house, receivedAt: old(0) }), call('o2', { ...house, receivedAt: old(5) }),
-      call('o3', { ...house, receivedAt: old(10) }), call('f1', { ...house, receivedAt: at(5) })]);
-    ids.roof = (await admin('POST', '/work-types', { code: 'roof', title: 'Кровля', dueMinutes: 60 })).body.id;
+  ids.duty = (await admin('POST', '/services', { title: 'Дежурные', deliveryMode: 'on_duty' })).body.id;
+  const w = (await admin('POST', '/people', { name: 'Тест Дежурный', roles: ['worker'], memberships: [{ serviceId: ids.duty, position: 'worker' }] })).body.id;
+  const hour = 3600_000;
+  const shift = { personId: w, startsAt: new Date(Date.now() - hour).toISOString(), endsAt: new Date(Date.now() + 48 * hour).toISOString() };
+  await admin('POST', `/services/${ids.duty}/duty`, shift);
+  ids.worker = w;
+  const d = (await admin('POST', '/people', { name: 'Тест Диспетчер', roles: ['dispatcher'], memberships: [] })).body.id;
+  await t.api.enroll('admin', d, 'dispatcher');
+  await admin('PUT', '/integration/route-codes', {
+    items: [{ connector: 'accounting', routedTo: 'Дежурные', serviceId: ids.duty, priority: true }],
+  });
+  // Три старых обращения по одному дому за 10 минут — при приёме они стали «возможной аварией».
+  const house = { address: { text: 'ул. Выдуманная, 2', houseExternalId: 'h2' }, routedTo: 'Дежурные', topicCode: 'Кровля' };
+  await push([call('o1', { ...house, receivedAt: old(0) }), call('o2', { ...house, receivedAt: old(5) }),
+    call('o3', { ...house, receivedAt: old(10) }), call('f1', { ...house, receivedAt: at(5) })]);
+  ids.roof = (await admin('POST', '/work-types', { code: 'roof', title: 'Кровля', dueMinutes: 60 })).body.id;
+}
+
+describe.skipIf(!url)('переразбор старых задач', () => {
+  beforeAll(async () => {
+    if (url) await seedOld();
   });
 
   it('quietBefore без applyToOpen — ошибка, словарь не меняется', async () => {
