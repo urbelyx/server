@@ -12,10 +12,10 @@ export async function grantApp(db: Queryable, role: string): Promise<void> {
   await db.query(`grant usage on schema core, audit, auth, integration, channel to ${role};
     grant select, insert, update, delete on all tables in schema core to ${role};
     grant select, insert, update on all tables in schema auth to ${role};
-    grant delete on auth.login_events, auth.login_codes to ${role};
+    grant delete on auth.login_events, auth.login_codes, auth.login_challenges to ${role};
     grant select, insert on audit.journal to ${role};
     grant select, insert, update, delete on all tables in schema integration to ${role};
     grant select, insert, update, delete on all tables in schema channel to ${role};
     grant execute on function auth.credential_for_login(text), auth.session_for_token(bytea),
-      auth.agent_for_token(bytea), auth.connector_for_token(bytea), auth.take_login_code(bytea) to ${role};`);
+      auth.agent_for_token(bytea), auth.connector_for_token(bytea), auth.take_login_code(bytea), auth.challenge_for(bytea) to ${role};`);
 }

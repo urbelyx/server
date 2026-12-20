@@ -13,6 +13,7 @@ import { claim, forgetOld, handledOf, setResult } from '../repo/handled.ts';
 import { ACTIONS, deliveryFor } from './audience.ts';
 import { KINDS, pushData } from './kinds.ts';
 import type { Sender } from './fcm.ts';
+import { runAuthPush } from './auth-push.ts';
 
 const WINDOW_MS = 30 * 60_000;
 const BATCH = 200;
@@ -22,7 +23,7 @@ export interface PushLog {
   warn(message: string): void;
 }
 
-async function sendTo(db: PoolClient, sender: Sender, people: string[], data: Record<string, string>, kind: keyof typeof KINDS, log: PushLog) {
+export async function sendTo(db: PoolClient, sender: Sender, people: string[], data: Record<string, string>, kind: keyof typeof KINDS, log: PushLog) {
   const devices = await devicesOf(db, people);
   const live = await liveSessionIds(db, devices.map((d) => d.sessionId));
   const dead = devices.filter((d) => !live.has(d.sessionId)).map((d) => d.id);
@@ -70,6 +71,9 @@ async function runForOrg(pool: pg.Pool, orgId: string, sender: Sender, log: Push
 export async function runPush(pool: pg.Pool, sender: Sender | null, log: PushLog = console, now = new Date()): Promise<number> {
   if (!sender) return 0;
   let sent = 0;
-  for (const orgId of await organizationIds(pool)) sent += await runForOrg(pool, orgId, sender, log, now);
+  for (const orgId of await organizationIds(pool)) {
+    sent += await runForOrg(pool, orgId, sender, log, now);
+    sent += await runAuthPush(pool, orgId, sender, log, now);
+  }
   return sent;
 }

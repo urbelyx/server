@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.15.0",
-    "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа (код из приложения-аутентификатора). Если он подключён, `POST /auth/login` без `code`\nотвечает 401 `second_factor_required` — клиент спрашивает код и повторяет вход с ним; неверный код —\n401 `invalid_code` (считается как неверный пароль). Если для роли второй шаг обязателен, а он не подключён,\nлюбые запросы, кроме «кто я», выхода, смены пароля и `/auth/second-factor/*`, получают 403\n`second_factor_setup_required` (как и в ответе входа `mustSetUpSecondFactor: true`).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
+    "version": "0.16.0",
+    "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
     {
@@ -95,7 +95,7 @@
       "post": {
         "operationId": "login",
         "summary": "Войти по логину и паролю",
-        "description": "Неверный логин и неверный пароль дают одинаковый ответ.\nПосле 5 неверных паролей (или кодов второго шага) подряд вход по этому логину закрыт на 15 минут.\nЕсли подключён второй шаг: без `code` — 401 `second_factor_required`, с неверным — 401 `invalid_code`.\n",
+        "description": "Неверный логин и неверный пароль дают одинаковый ответ.\nПосле 5 неверных паролей (или кодов второго шага) подряд вход по этому логину закрыт на 15 минут.\nВторой шаг (панель): без `code` — 202 `LoginChallenge` (ждать подтверждения в приложении Urbelyx),\nс неверным кодом — 401 `invalid_code`; нет способа подтвердить — 403 `trusted_device_required`\n(телефон уже ждёт подтверждения начальника — 403 `device_pending`). Больше 3 ожидающих входов — 429.\n",
         "tags": [
           "auth"
         ],
@@ -122,11 +122,24 @@
               }
             }
           },
+          "202": {
+            "description": "Нужен второй шаг — подтверждение в приложении Urbelyx или код",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginChallenge"
+                }
+              }
+            }
+          },
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "429": {
             "$ref": "#/components/responses/Locked"
@@ -223,6 +236,231 @@
           },
           "426": {
             "$ref": "#/components/responses/UpdateRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/auth/login/confirm": {
+      "post": {
+        "operationId": "confirmLogin",
+        "summary": "Завершить вход в панель после второго шага",
+        "description": "Панель ждёт подтверждения: повторяет запрос раз в 2–3 секунды. Пока ждём — 202. Подтверждено в приложении\nили указан верный код — 200 и ключ входа (один раз). Отказ, неверный код или истекло — 401\n(`login_denied`, `invalid_code`, `challenge_expired`). Неверный код считается как неверный пароль.\n",
+        "tags": [
+          "auth"
+        ],
+        "security": [],
+        "x-public": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChallengeAnswer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Вход выполнен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Ещё ждём подтверждения в приложении",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengePending"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/Locked"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/me/trusted-device": {
+      "get": {
+        "operationId": "getTrustedDevice",
+        "summary": "Мой телефон: подтверждён ли, секрет для кодов (один раз)",
+        "description": "Вызывается из приложения. Пока телефон ждёт подтверждения, доступны только этот запрос, «кто я», выход и смена пароля\n(остальное — 403 `device_approval_required`).\n",
+        "tags": [
+          "auth"
+        ],
+        "x-permission": "self.view",
+        "responses": {
+          "200": {
+            "description": "Состояние телефона",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrustedDeviceState"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/me/trusted-device/reset": {
+      "post": {
+        "operationId": "resetTrustedDevice",
+        "summary": "Секрет для кодов потерян (очистили данные): телефон снова ждёт подтверждения",
+        "description": "После нового подтверждения GET /me/trusted-device отдаст новый секрет.",
+        "tags": [
+          "auth"
+        ],
+        "x-permission": "self.view",
+        "responses": {
+          "204": {
+            "description": "Телефон снова ждёт подтверждения"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/me/login-requests": {
+      "get": {
+        "operationId": "listLoginRequests",
+        "summary": "Ждущие подтверждения входы в панель (для экрана «Это вы?»)",
+        "description": "Только с доверенного телефона.\n",
+        "tags": [
+          "auth"
+        ],
+        "x-permission": "self.view",
+        "responses": {
+          "200": {
+            "description": "Список",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginRequestList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/me/login-requests/{requestId}": {
+      "post": {
+        "operationId": "decideLoginRequest",
+        "summary": "Ответить на вход в панель: «Да, это я» или «Нет»",
+        "description": "Только с доверенного телефона. «Нет» или не то число — вход отклонён, запись в журнал.\n",
+        "tags": [
+          "auth"
+        ],
+        "x-permission": "self.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LoginRequestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Готово"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/people/devices": {
+      "get": {
+        "operationId": "listDevices",
+        "summary": "Телефоны сотрудников, ждущие подтверждения (или все)",
+        "description": "По умолчанию — только ждущие (`state=pending`). Видны сотрудники тех служб, где есть право.\n",
+        "tags": [
+          "auth"
+        ],
+        "x-permission": "people.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DeviceStateFilter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Список",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -927,6 +1165,119 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/people/{personId}/devices": {
+      "get": {
+        "operationId": "listPersonDevices",
+        "summary": "Телефоны сотрудника",
+        "tags": [
+          "auth"
+        ],
+        "x-permission": "people.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PersonId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Список",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/people/{personId}/devices/{deviceId}": {
+      "delete": {
+        "operationId": "removePersonDevice",
+        "summary": "Отвязать телефон сотрудника (потерян): входы с него закрываются",
+        "tags": [
+          "auth"
+        ],
+        "x-permission": "people.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PersonId"
+          },
+          {
+            "$ref": "#/components/parameters/DeviceId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Готово"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/people/{personId}/devices/{deviceId}/approve": {
+      "post": {
+        "operationId": "approvePersonDevice",
+        "summary": "Подтвердить телефон сотрудника",
+        "description": "Подтверждать лучше при сотруднике (лично или по телефону). Запись в журнал.\n",
+        "tags": [
+          "auth"
+        ],
+        "x-permission": "people.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PersonId"
+          },
+          {
+            "$ref": "#/components/parameters/DeviceId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Готово"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -4149,6 +4500,35 @@
           "$ref": "#/components/schemas/Id"
         }
       },
+      "LoginRequestId": {
+        "name": "requestId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
+      "DeviceId": {
+        "name": "deviceId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
+      "DeviceStateFilter": {
+        "name": "state",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "approved",
+            "all"
+          ],
+          "default": "pending"
+        }
+      },
       "SessionId": {
         "name": "sessionId",
         "in": "path",
@@ -4279,6 +4659,17 @@
           },
           "code": {
             "$ref": "#/components/schemas/Code"
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 100,
+            "description": "Приложение — случайный номер установки (хранится в защищённом хранилище телефона)"
+          },
+          "deviceName": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Название телефона для начальника, например «Samsung A52»"
           }
         }
       },
@@ -4303,9 +4694,54 @@
             "type": "boolean",
             "description": "Пароль временный — до смены доступны только смена пароля, выход и «кто я»"
           },
+          "deviceApproval": {
+            "type": "string",
+            "enum": [
+              "not_required",
+              "pending",
+              "approved",
+              "none"
+            ],
+            "description": "Приложение — подтверждён ли телефон (см. GET /me/trusted-device)"
+          },
           "mustSetUpSecondFactor": {
             "type": "boolean",
             "description": "Для роли обязателен второй шаг, а он не подключён — до подключения доступны только «кто я», выход, смена пароля и /auth/second-factor/*"
+          }
+        }
+      },
+      "LoginChallenge": {
+        "type": "object",
+        "required": [
+          "challenge",
+          "expiresAt",
+          "methods",
+          "number"
+        ],
+        "properties": {
+          "challenge": {
+            "type": "string",
+            "description": "Ключ ожидания подтверждения (только для этого входа, 2 минуты)"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^[0-9]{2}$",
+            "description": "Число для сверки — панель показывает крупно «На телефоне нажмите 47»"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "methods": {
+            "type": "array",
+            "description": "app — подтвердить в приложении Urbelyx; code — ввести 6 цифр из приложения Urbelyx (или из приложения-аутентификатора, если подключено)",
+            "items": {
+              "type": "string",
+              "enum": [
+                "app",
+                "code"
+              ]
+            }
           }
         }
       },
@@ -4496,6 +4932,232 @@
           }
         }
       },
+      "ChallengeAnswer": {
+        "type": "object",
+        "required": [
+          "challenge"
+        ],
+        "properties": {
+          "challenge": {
+            "type": "string",
+            "minLength": 20,
+            "maxLength": 100
+          },
+          "code": {
+            "$ref": "#/components/schemas/Code"
+          }
+        }
+      },
+      "ChallengePending": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending"
+            ]
+          }
+        }
+      },
+      "TrustedDeviceState": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "description": "not_required — подтверждение телефона не нужно; pending — ждёт подтверждения начальника или администратора;\napproved — телефон доверенный; none — приложение не передало deviceId при входе (нужна новая версия)\n",
+            "enum": [
+              "not_required",
+              "pending",
+              "approved",
+              "none"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "waitingFor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Кто может подтвердить (должность и имя), например «Начальник участка ЖЭУ-1: Иванов И. И.»"
+          },
+          "message": {
+            "type": "string",
+            "description": "Готовая строка для экрана (что происходит и что делать)"
+          },
+          "secret": {
+            "type": "string",
+            "description": "Секрет для кодов входа в панель (base32, TOTP 6 цифр / 30 с). Отдаётся один раз — в первом ответе\nпосле подтверждения; приложение хранит его в защищённом хранилище и само показывает код\n"
+          }
+        }
+      },
+      "LoginRequestInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "client",
+          "createdAt",
+          "expiresAt",
+          "where",
+          "choices"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "client": {
+            "type": "string",
+            "enum": [
+              "web"
+            ]
+          },
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "where": {
+            "type": "string",
+            "description": "Готовая строка, откуда вход, например «Панель, Chrome, Windows»"
+          },
+          "choices": {
+            "type": "array",
+            "description": "Три числа, одно из них показано в панели; человек нажимает его",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "LoginRequestList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoginRequestInfo"
+            }
+          }
+        }
+      },
+      "LoginDecision": {
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "deny"
+            ]
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^[0-9]{2}$",
+            "description": "Для approve обязательно — нажатое число. Не то число — вход отклоняется (как deny)"
+          }
+        }
+      },
+      "DeviceInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "state",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Название телефона (как его передало приложение)"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approvedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "lastSeenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "DeviceList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceInfo"
+            }
+          }
+        }
+      },
+      "deviceId": {
+        "type": "string",
+        "minLength": 16,
+        "maxLength": 100,
+        "description": "Приложение — случайный номер установки (хранится в защищённом хранилище телефона)"
+      },
+      "deviceName": {
+        "type": "string",
+        "maxLength": 100,
+        "description": "Название телефона для начальника, например «Samsung A52»"
+      },
       "CodeLogin": {
         "type": "object",
         "required": [
@@ -4514,6 +5176,12 @@
             "enum": [
               "android"
             ]
+          },
+          "deviceId": {
+            "$ref": "#/components/schemas/deviceId"
+          },
+          "deviceName": {
+            "$ref": "#/components/schemas/deviceName"
           }
         }
       },
@@ -7847,8 +8515,8 @@
           }
         }
       },
-      "Locked": {
-        "description": "Вход временно закрыт: после неверных попыток по логину (`locked`) или слишком часто\nс этого адреса (`too_many_requests`, заголовок Retry-After)\n",
+      "Forbidden": {
+        "description": "Нет права на действие",
         "content": {
           "application/json": {
             "schema": {
@@ -7857,8 +8525,8 @@
           }
         }
       },
-      "Forbidden": {
-        "description": "Нет права на действие",
+      "Locked": {
+        "description": "Вход временно закрыт: после неверных попыток по логину (`locked`) или слишком часто\nс этого адреса (`too_many_requests`, заголовок Retry-After)\n",
         "content": {
           "application/json": {
             "schema": {

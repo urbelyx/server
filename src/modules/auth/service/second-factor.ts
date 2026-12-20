@@ -20,13 +20,6 @@ export async function requiredFor(db: Queryable, roles: string[]): Promise<boole
   return roles.some((r) => required.includes(r));
 }
 
-/** Должен подключить второй шаг, прежде чем работать: обязателен для роли, а не подключён. */
-export async function mustSetUp(db: Queryable, personId: string, roles: string[]): Promise<boolean> {
-  if (!(await requiredFor(db, roles))) return false;
-  const row = await repo.secondFactorOf(db, personId);
-  return row !== null && row.enabledAt === null;
-}
-
 export async function stateOf(db: Queryable, personId: string, roles: string[]) {
   const row = await repo.secondFactorOf(db, personId);
   return { enabled: Boolean(row?.enabledAt), required: await requiredFor(db, roles) };
@@ -64,17 +57,4 @@ export async function disableOwn(db: PoolClient, me: Actor & { roles: string[] }
 export async function resetFor(db: PoolClient, me: Actor, personId: string): Promise<void> {
   if (!(await repo.clear(db, personId))) throw notFound();
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'auth.second_factor_reset', objectType: 'person', objectId: personId, details: {} });
-}
-
-export type CodeCheck = 'ok' | 'missing' | 'wrong' | 'off';
-
-/** Проверка кода при входе. off — второй шаг не подключён. Принятый код второй раз не пройдёт. */
-export async function checkAtLogin(db: Queryable, personId: string, code: string | undefined): Promise<CodeCheck> {
-  const row = await repo.secondFactorOf(db, personId);
-  if (!row?.secret || !row.enabledAt) return 'off';
-  if (!code) return 'missing';
-  const step = verifyCode(openSecret(row.secret), code, row.lastStep);
-  if (step === null) return 'wrong';
-  await repo.markUsed(db, personId, step);
-  return 'ok';
 }
