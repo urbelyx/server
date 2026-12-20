@@ -16,12 +16,12 @@ describe('ограничение частоты по адресу', () => {
   });
 
   it('пределы из окружения; неверные значения — по умолчанию', () => {
-    expect(limitsFromEnv({})).toEqual({ perMinute: 1200, loginPerMinute: 10 });
-    expect(limitsFromEnv({ RATE_LIMIT_PER_MINUTE: '0', RATE_LIMIT_LOGIN_PER_MINUTE: 'x' })).toEqual({ perMinute: 0, loginPerMinute: 10 });
+    expect(limitsFromEnv({})).toEqual({ perMinute: 1200, loginPerMinute: 10, loginPerAddressMinute: 60 });
+    expect(limitsFromEnv({ RATE_LIMIT_PER_MINUTE: '0', RATE_LIMIT_LOGIN_PER_MINUTE: 'x' })).toEqual({ perMinute: 0, loginPerMinute: 10, loginPerAddressMinute: 60 });
   });
 
   it('вход: сверх предела — 429 с Retry-After; проверка здоровья не ограничена', async () => {
-    const app = buildApp({ rateLimits: { perMinute: 5, loginPerMinute: 2 }, authenticate: async () => null });
+    const app = buildApp({ rateLimits: { perMinute: 5, loginPerMinute: 2, loginPerAddressMinute: 10 }, authenticate: async () => null });
     const login = () => app.inject({ method: 'POST', url: '/auth/login', payload: { login: 'x.y', password: 'p', client: 'web' } });
     await login();
     await login();
@@ -35,6 +35,21 @@ describe('ограничение частоты по адресу', () => {
     expect((await app.inject('/me')).statusCode).toBe(401);
     expect((await app.inject('/me')).statusCode).toBe(401);
     expect((await app.inject('/me')).statusCode).toBe(429);
+    await app.close();
+  });
+
+});
+
+describe('ограничение частоты: вход и прокси', () => {
+  it('вход: предел на логин с адреса, другой логин с того же адреса входит; по адресу — общий мягкий предел', async () => {
+    const app = buildApp({ rateLimits: { perMinute: 100, loginPerMinute: 2, loginPerAddressMinute: 5 }, authenticate: async () => null });
+    const login = (name: string) => app.inject({ method: 'POST', url: '/auth/login', payload: { login: name, password: 'p', client: 'web' } });
+    await login('a.a');
+    await login('A.a ');
+    expect((await login('a.a')).statusCode).toBe(429);
+    expect((await login('b.b')).statusCode).not.toBe(429);
+    await login('c.c');
+    expect((await login('d.d')).statusCode).toBe(429);
     await app.close();
   });
 
