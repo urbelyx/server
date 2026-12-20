@@ -23,7 +23,8 @@
     "test:db": "vitest run db.test --no-file-parallelism",
     "contract:sync": "node scripts/sync-contract.mjs",
     "check": "npm run rules && npm run lint && npm run typecheck && npm test",
-    "org": "node dist/cli/org.js"
+    "org": "node dist/cli/org.js",
+    "people": "node dist/cli/people.js"
   },
   "dependencies": {
     "ajv": "8.20.0",
