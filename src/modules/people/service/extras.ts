@@ -1,6 +1,7 @@
 // Сотрудник глазами начальника: «не на связи», специальности, проверка уведомлений (договор 0.21.0).
 import type { PoolClient } from 'pg';
 import { badRequest } from '../../../http/errors.ts';
+import { unlinkMessenger } from '../../auth/index.ts';
 import { record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import * as repo from '../repo/people.ts';
@@ -37,4 +38,10 @@ export async function pushTest(db: PoolClient, me: Principal, id: string) {
   const devices = Number(rows[0]!.n);
   if (devices > 0) await record(db, { orgId: me.orgId, actorId: me.userId, action: 'people.push_test', objectType: 'person', objectId: id, details: {} });
   return { devices };
+}
+
+/** Отвязать MAX сотрудника (people.manage). */
+export async function unlinkPersonMessenger(db: PoolClient, me: Principal, id: string, channel: 'max') {
+  await manageable(db, me, id);
+  await unlinkMessenger(db, me, id, channel);
 }

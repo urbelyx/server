@@ -1,6 +1,7 @@
 // Приём событий бота и разбор диалогов. Текст разбирается после паузы (житель часто пишет по частям),
 // кнопки и контакт — сразу; предупреждение об опасности — сразу, не дожидаясь паузы.
 import type { PoolClient } from 'pg';
+import { staffStart } from '../../auth/index.ts';
 import { addPending, dueDialogs, lockDialog, saveDialog, seenEvent, type DialogRow } from '../repo/dialogs.ts';
 import { enqueue } from '../repo/outbox.ts';
 import { getResident, updateResident, upsertResident } from '../repo/residents.ts';
@@ -70,6 +71,12 @@ export async function acceptEvent(db: PoolClient, orgId: string, actorId: string
   if (await seenEvent(db, orgId, e.channel, e.eventId)) return { accepted: true, duplicate: true };
   // Домовые чаты пока не разбираем: бот в них молчит.
   if (e.chat.kind === 'group') return { accepted: true, duplicate: false };
+  // Сотрудник открыл ссылку входа или привязки MAX из приложения — это не житель.
+  const staff = await staffStart(db, { orgId, channel: e.channel, senderId: e.sender.id, text: e.text });
+  if (staff) {
+    await enqueue(db, orgId, e.channel, e.chat.id, [{ text: staff, buttons: [] }]);
+    return { accepted: true, duplicate: false };
+  }
   const resident = await upsertResident(db, orgId, e.channel, e.sender.id, e.sender.name ?? null);
   if (e.contact) await updateResident(db, resident.id, { phone: e.contact.phone, verified: e.contact.verified });
   const row = await lockDialog(db, orgId, e.channel, e.chat.id, resident.id);

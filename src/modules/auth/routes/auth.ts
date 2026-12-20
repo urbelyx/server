@@ -5,6 +5,7 @@ import { changePassword, logout } from '../service/account.ts';
 import { loginByCode } from '../service/login-code.ts';
 import { login, type LoginInput } from '../service/login.ts';
 import { endSession, sessionsOf } from '../service/sessions.ts';
+import { messengerRoutes } from './messenger.ts';
 import { secondFactorRoutes } from './second-factor.ts';
 import { trustedDeviceRoutes } from './trusted-device.ts';
 
@@ -25,6 +26,7 @@ export async function authRoutes(app: FastifyInstance, ctx: ModuleContext): Prom
     return reply.code(204).send();
   });
   secondFactorRoutes(app, ctx);
+  messengerRoutes(app, ctx);
   trustedDeviceRoutes(app, ctx);
   app.get('/me/sessions', opts('listMySessions'), async (req) =>
     inOrg(ctx, req, (db, me) => sessionsOf(db, me.userId, me.sessionId)),
