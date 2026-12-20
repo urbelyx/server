@@ -1,5 +1,5 @@
 {
-  "contract": "0.16.0",
+  "contract": "0.17.0",
   "permissions": [
     {
       "code": "self.view",
@@ -1059,6 +1059,20 @@
       "method": "POST",
       "path": "/channel/outbox/{messageId}/result",
       "permission": "channel.exchange",
+      "public": false
+    },
+    {
+      "operationId": "getDebtSummary",
+      "method": "GET",
+      "path": "/debts/summary",
+      "permission": "debts.view",
+      "public": false
+    },
+    {
+      "operationId": "listDebtHouses",
+      "method": "GET",
+      "path": "/debts/houses",
+      "permission": "debts.view",
       "public": false
     },
     {
