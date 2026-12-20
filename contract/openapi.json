@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.16.0",
+    "version": "0.17.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -58,6 +58,10 @@
     {
       "name": "channel",
       "description": "Канал жителей (мессенджер MAX). Бот входит ключом организации (роль `messenger`), передаёт\nсобытия жителей и забирает из очереди ответы. Диалог, справку и создание заявки ведёт ядро.\n"
+    },
+    {
+      "name": "debts",
+      "description": "Долги жителей из учётной системы — сводки по домам и участкам, без личных данных"
     },
     {
       "name": "reference",
@@ -4363,6 +4367,133 @@
         }
       }
     },
+    "/debts/summary": {
+      "get": {
+        "operationId": "getDebtSummary",
+        "summary": "Сводка долгов",
+        "description": "По последнему действующему снимку долгов. Переплата считается отдельно и не уменьшает долг.\nДолжник — счёт с долгом больше нуля и просрочкой не меньше `minMonths` (по умолчанию 1:\nначисление текущего месяца ещё не долг).\n",
+        "tags": [
+          "debts"
+        ],
+        "x-permission": "debts.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MinMonths"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Сводка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebtSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/debts/houses": {
+      "get": {
+        "operationId": "listDebtHouses",
+        "summary": "Долги по домам",
+        "description": "Дома с должниками, страницами. Без квартир и номеров счетов.",
+        "tags": [
+          "debts"
+        ],
+        "x-permission": "debts.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MinMonths"
+          },
+          {
+            "name": "serviceId",
+            "in": "query",
+            "description": "Только дома участка",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "noService",
+            "in": "query",
+            "description": "Только дома без участка",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Слова адреса",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "amount",
+                "debtors",
+                "address"
+              ],
+              "default": "amount"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Дома",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseDebtPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/reference/topics": {
       "get": {
         "operationId": "listReferenceTopics",
@@ -4571,6 +4702,17 @@
           "minimum": 1,
           "maximum": 200,
           "default": 50
+        }
+      },
+      "MinMonths": {
+        "name": "minMonths",
+        "in": "query",
+        "description": "С какой просрочки (месяцев) считать должником",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 120,
+          "default": 1
         }
       }
     },
@@ -8380,6 +8522,238 @@
             "type": "boolean",
             "default": false,
             "description": "Отказ временный — ядро выдаст сообщение ещё раз"
+          }
+        }
+      },
+      "Money": {
+        "type": "number",
+        "description": "Рубли, два знака после запятой"
+      },
+      "Total": {
+        "type": "object",
+        "required": [
+          "accounts",
+          "amount"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "integer",
+            "description": "Сколько лицевых счетов"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
+      "MonthsBucket": {
+        "type": "object",
+        "required": [
+          "fromMonths",
+          "accounts",
+          "amount"
+        ],
+        "properties": {
+          "fromMonths": {
+            "type": "integer",
+            "description": "С какого числа месяцев просрочки"
+          },
+          "toMonths": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "По какое включительно; null — и больше"
+          },
+          "accounts": {
+            "type": "integer"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
+      "ServiceDebt": {
+        "type": "object",
+        "required": [
+          "serviceId",
+          "serviceName",
+          "houses",
+          "accounts",
+          "amount"
+        ],
+        "properties": {
+          "serviceId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Участок дома; null — дом не закреплён за участком"
+          },
+          "serviceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "houses": {
+            "type": "integer"
+          },
+          "accounts": {
+            "type": "integer"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          }
+        }
+      },
+      "DebtSummary": {
+        "type": "object",
+        "required": [
+          "period",
+          "readAt",
+          "minMonths",
+          "debtors",
+          "allDebt",
+          "overpaid",
+          "byMonths",
+          "byService",
+          "withoutHouse"
+        ],
+        "properties": {
+          "period": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Месяц снимка (ГГГГ-ММ); null — долгов ещё не присылали",
+            "example": "2026-12"
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда снимок прочитан из учётной системы"
+          },
+          "minMonths": {
+            "type": "integer",
+            "description": "С какой просрочки считается должник (из запроса)"
+          },
+          "debtors": {
+            "$ref": "#/components/schemas/Total",
+            "description": "Должники — долг больше нуля и просрочка не меньше minMonths"
+          },
+          "allDebt": {
+            "$ref": "#/components/schemas/Total",
+            "description": "Все счета с долгом больше нуля, включая текущий месяц"
+          },
+          "overpaid": {
+            "$ref": "#/components/schemas/Total",
+            "description": "Переплата — сумма положительная (сколько жители заплатили вперёд)"
+          },
+          "byMonths": {
+            "type": "array",
+            "description": "Счета с долгом по месяцам просрочки (0, 1, 2, 3–5, 6–11, 12 и больше)",
+            "items": {
+              "$ref": "#/components/schemas/MonthsBucket"
+            }
+          },
+          "byService": {
+            "type": "array",
+            "description": "Должники по участкам, по убыванию суммы",
+            "items": {
+              "$ref": "#/components/schemas/ServiceDebt"
+            }
+          },
+          "withoutHouse": {
+            "$ref": "#/components/schemas/Total",
+            "description": "Должники, чей дом не найден в реестре домов"
+          }
+        }
+      },
+      "HouseDebt": {
+        "type": "object",
+        "required": [
+          "houseId",
+          "address",
+          "serviceId",
+          "serviceName",
+          "debtors",
+          "amount",
+          "maxMonths",
+          "longDebtors"
+        ],
+        "properties": {
+          "houseId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "address": {
+            "type": "string"
+          },
+          "serviceId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serviceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "debtors": {
+            "type": "integer",
+            "description": "Сколько счетов-должников в доме"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "maxMonths": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Самая долгая просрочка в доме"
+          },
+          "longDebtors": {
+            "type": "integer",
+            "description": "Из них с просрочкой 12 месяцев и больше"
+          }
+        }
+      },
+      "HouseDebtPage": {
+        "type": "object",
+        "required": [
+          "period",
+          "items",
+          "total"
+        ],
+        "properties": {
+          "period": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HouseDebt"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Сколько домов подходит под отбор"
           }
         }
       },

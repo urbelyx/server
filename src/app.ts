@@ -16,6 +16,7 @@ import { appVersionRoutes, policyFromEnv, updateRequired, type AppVersion } from
 import { channelRoutes } from './modules/channel/index.ts';
 import { integrationRoutes } from './modules/integration/index.ts';
 import { journalRoutes } from './modules/journal/index.ts';
+import { debtsRoutes } from './modules/debts/index.ts';
 import { healthRoutes } from './modules/health/index.ts';
 import { peopleRoutes } from './modules/people/index.ts';
 import { pushRoutes } from './modules/push/index.ts';
@@ -108,6 +109,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(appVersionRoutes, { policy });
   app.register(pushRoutes, ctx);
   app.register(journalRoutes, ctx);
+  app.register(debtsRoutes, ctx);
   app.register(authRoutes, ctx);
   app.register(peopleRoutes, ctx);
   app.register(servicesRoutes, ctx);
