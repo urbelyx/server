@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupDb, url, type TestDb } from '../../../testing/db.ts';
+import { issueTestSession } from '../../auth/index.ts';
 import { addPerson, bootstrapOrganization, resetPassword } from '../index.ts';
 
 let t: TestDb;
@@ -37,5 +38,19 @@ describe.skipIf(!url)('сотрудник с сервера (people add)', () =>
     expect((await signIn(first.temporaryPassword)).status).toBe(401);
     expect((await signIn(r.temporaryPassword)).status).toBe(200);
     await expect(resetPassword(t.appPool, '00000000-0000-4000-8000-000000000000', login)).rejects.toThrow(/не найден/);
+  });
+});
+
+describe.skipIf(!url)('ключ проверочной учётке (people session)', () => {
+  it('выдаёт рабочий ключ test.* без пароля; временный пароль заменяется; прочие логины — отказ', async () => {
+    const login = `test.${t.api.prefix}`;
+    const r = await addPerson(t.appPool, { orgId, name: 'Тест Проверка', login, roles: ['dispatcher'] });
+    const s = await issueTestSession(t.appPool, { login, client: 'web', hours: 2 });
+    expect(s.passwordReplaced).toBe(true);
+    const me = await t.api.raw('GET', '/me', undefined, s.token);
+    expect(me.status).toBe(200);
+    expect((await t.api.raw('POST', '/auth/login', { login, password: r.temporaryPassword, client: 'web' })).status).toBe(401);
+    await expect(issueTestSession(t.appPool, { login: `${t.api.prefix}.boss`, client: 'web', hours: 2 })).rejects.toThrow(/test/);
+    await expect(issueTestSession(t.appPool, { login, client: 'web', hours: 48 })).rejects.toThrow(/Срок/);
   });
 });
