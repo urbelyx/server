@@ -1,5 +1,6 @@
-// Бот: «Начать» по ссылке входа или привязки (`/start login_12345678`, `/start link_12345678`).
+// Бот: «Начать» по ссылке входа или привязки (`/start login_12345678`, `/start link_12345678`) и выбор числа при входе.
 // Это сотрудник, а не житель: такое сообщение в разбор заявок не попадает.
+import { randomInt } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { record } from '../../journal/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
@@ -7,43 +8,78 @@ import * as repo from '../repo/messenger.ts';
 import { codeHash } from './messenger.ts';
 
 const START = /^\/start\s+(login|link)_(\d{8})$/i;
+const PICK = /^mlogin:(\d{8}):(\d{2})$/;
 const STALE = 'Ссылка устарела. Откройте её заново в приложении Urbelyx';
 
-export interface StaffStart { orgId: string; channel: 'max'; senderId: string; text: string | null | undefined }
+export interface StaffStart { orgId: string; channel: 'max'; senderId: string; chatId: string; text: string | null | undefined }
+export interface StaffReply { text: string; buttons: { text: string; kind: 'action'; action: string }[][] }
 
-/** Ответ бота или null, если это не ссылка сотрудника. */
-export async function staffStart(db: PoolClient, s: StaffStart): Promise<string | null> {
-  const m = START.exec((s.text ?? '').trim());
+const say = (text: string): StaffReply => ({ text, buttons: [] });
+
+/** Ответ бота или null, если это не ссылка и не кнопка сотрудника. */
+export async function staffStart(db: PoolClient, s: StaffStart): Promise<StaffReply | null> {
+  const raw = (s.text ?? '').trim();
+  const pick = PICK.exec(raw);
+  if (pick) return picked(db, s, pick[1]!, pick[2]!);
+  const m = START.exec(raw);
   if (!m) return null;
   return m[1]!.toLowerCase() === 'link' ? link(db, s, m[2]!) : login(db, s, m[2]!);
 }
 
-async function link(db: PoolClient, s: StaffStart, code: string): Promise<string> {
+async function link(db: PoolClient, s: StaffStart, code: string): Promise<StaffReply> {
   const who = await repo.takeLinkCode(db, s.channel, codeHash('link', code));
-  if (!who) return STALE;
-  await repo.saveLink(db, s.orgId, who.personId, s.channel, s.senderId);
+  if (!who) return say(STALE);
+  await repo.saveLink(db, s.orgId, who.personId, s.channel, s.senderId, s.chatId);
   await record(db, { orgId: s.orgId, actorId: who.personId, action: 'people.messenger_linked', objectType: 'person', objectId: who.personId, details: { channel: s.channel } });
   const on = (await getOrgSettings(db)).messengerLogin;
-  return on
+  return say(on
     ? `MAX привязан: ${who.name}. Теперь в приложение можно входить кнопкой «Войти через MAX»`
-    : `MAX привязан: ${who.name}. Вход через MAX заработает, когда организация его включит`;
+    : `MAX привязан: ${who.name}. Вход через MAX заработает, когда организация его включит`);
 }
 
-async function login(db: PoolClient, s: StaffStart, code: string): Promise<string> {
-  const hash = codeHash('login', code);
-  const decide = (personId: string | null, state: 'approved' | 'denied', reason: string | null) =>
-    repo.decideLogin(db, { code: hash, channel: s.channel, orgId: s.orgId, personId, state, reason });
+/** Можно ли этому MAX входить: галочка организации и привязка. Нет — вход отклонён, ответ сотруднику. */
+async function gate(db: PoolClient, s: StaffStart, hash: Buffer): Promise<{ id: string; name: string } | StaffReply> {
+  const deny = async (reason: string, text: string) =>
+    say((await repo.decideLogin(db, { code: hash, channel: s.channel, orgId: s.orgId, personId: null, state: 'denied', reason })) ? text : STALE);
   if (!(await getOrgSettings(db)).messengerLogin) {
-    return (await decide(null, 'denied', 'messenger_login_disabled'))
-      ? 'Вход через MAX в вашей организации выключен. Войдите в приложение по логину и паролю' : STALE;
+    return deny('messenger_login_disabled', 'Вход через MAX в вашей организации выключен. Войдите в приложение по логину и паролю');
   }
   const person = await repo.personBySender(db, s.channel, s.senderId);
-  if (!person) {
-    return (await decide(null, 'denied', 'messenger_not_linked'))
-      ? 'Этот MAX не привязан к сотруднику. Войдите в приложение по логину и паролю и привяжите MAX в профиле' : STALE;
+  return person ?? deny('messenger_not_linked', 'Этот MAX не привязан к сотруднику. Войдите в приложение по логину и паролю и привяжите MAX в профиле');
+}
+
+/** Три числа на выбор: верное и два других, в случайном порядке. */
+function options(match: string): string[] {
+  const set = new Set([match]);
+  while (set.size < 3) set.add(String(randomInt(10, 100)));
+  return [...set].sort(() => randomInt(0, 3) - 1);
+}
+
+async function login(db: PoolClient, s: StaffStart, code: string): Promise<StaffReply> {
+  const hash = codeHash('login', code);
+  const person = await gate(db, s, hash);
+  if ('text' in person) return person;
+  const pending = await repo.matchOf(db, hash, s.channel);
+  if (!pending?.match) return say(STALE);
+  const where = pending.deviceName ? ` на телефоне «${pending.deviceName}»` : '';
+  return {
+    text: `${person.name}, вход в приложение Urbelyx${where}. Нажмите число, которое видите на экране телефона. Если вход начинали не вы — ничего не нажимайте`,
+    buttons: [options(pending.match).map((n) => ({ text: n, kind: 'action' as const, action: `mlogin:${code}:${n}` }))],
+  };
+}
+
+async function picked(db: PoolClient, s: StaffStart, code: string, number: string): Promise<StaffReply> {
+  const hash = codeHash('login', code);
+  const person = await gate(db, s, hash);
+  if ('text' in person) return person;
+  const pending = await repo.matchOf(db, hash, s.channel);
+  if (!pending?.match) return say(STALE);
+  const decide = (state: 'approved' | 'denied', reason: string | null) =>
+    repo.decideLogin(db, { code: hash, channel: s.channel, orgId: s.orgId, personId: state === 'approved' ? person.id : null, state, reason });
+  if (number !== pending.match) {
+    await decide('denied', 'messenger_wrong_match');
+    return say('Число не то. Вход отменён. Если входили вы — начните вход в приложении заново');
   }
-  const done = await decide(person.id, 'approved', null);
-  if (!done) return STALE;
-  const where = done.deviceName ? ` (${done.deviceName})` : '';
-  return `Вход подтверждён: ${person.name}${where}. Вернитесь в приложение Urbelyx. Если входили не вы — сообщите начальнику`;
+  if (!(await decide('approved', null))) return say(STALE);
+  return say(`Вход подтверждён: ${person.name}. Вернитесь в приложение Urbelyx. Если входили не вы — сообщите начальнику`);
 }

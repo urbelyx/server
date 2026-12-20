@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.24.0",
+    "version": "0.25.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -1228,6 +1228,93 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/people/{personId}/messenger": {
+      "get": {
+        "operationId": "listPersonMessengers",
+        "summary": "Привязанные мессенджеры сотрудника",
+        "tags": [
+          "people"
+        ],
+        "x-permission": "people.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PersonId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Привязки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonMessengerList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/people/{personId}/messenger/{channel}/test": {
+      "post": {
+        "operationId": "testPersonMessenger",
+        "summary": "Проверить MAX сотрудника",
+        "description": "Бот пишет сотруднику проверочное сообщение в его MAX. Не привязан — 404; бота нет — сообщение ждёт в очереди.",
+        "tags": [
+          "people"
+        ],
+        "x-permission": "people.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PersonId"
+          },
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MessengerChannel"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Поставлено в очередь бота",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResidentReplyQueued"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -6106,6 +6193,13 @@
           "name": {
             "type": "string"
           },
+          "login": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Логин для входа (показывать людям вместо внутреннего номера); null — входа по паролю нет"
+          },
           "roles": {
             "type": "array",
             "items": {
@@ -6116,6 +6210,26 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Grant"
+            }
+          },
+          "features": {
+            "type": "object",
+            "description": "Включённые функции организации (галочки настроек) — чтобы показывать кнопки без права менять настройки",
+            "required": [
+              "messengerLogin",
+              "aiSuggestions",
+              "residentReplies"
+            ],
+            "properties": {
+              "messengerLogin": {
+                "type": "boolean"
+              },
+              "aiSuggestions": {
+                "type": "boolean"
+              },
+              "residentReplies": {
+                "type": "boolean"
+              }
             }
           },
           "memberships": {
@@ -6174,6 +6288,11 @@
             "type": "string",
             "format": "uri",
             "description": "Где скачать последнюю версию (только https)"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Размер файла установки в байтах — приложение показывает его и проверяет скачанный файл"
           },
           "sha256": {
             "type": "string",
@@ -6826,6 +6945,7 @@
           "requestToken",
           "start",
           "link",
+          "matchCode",
           "expiresAt"
         ],
         "properties": {
@@ -6840,6 +6960,11 @@
           "link": {
             "type": "string",
             "description": "Готовая ссылка на бота"
+          },
+          "matchCode": {
+            "type": "string",
+            "pattern": "^\\\\d{2}$",
+            "description": "Число, которое приложение показывает; в боте сотрудник нажимает это же число из трёх (защита от чужой ссылки)"
           },
           "expiresAt": {
             "type": "string",
@@ -6918,6 +7043,40 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "PersonMessengerList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "channel",
+                "linkedAt"
+              ],
+              "properties": {
+                "channel": {
+                  "$ref": "#/components/schemas/MessengerChannel"
+                },
+                "linkedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "lastTestAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
           }
         }
       },
@@ -7448,6 +7607,14 @@
           "isDefault": {
             "type": "boolean"
           },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32,
+            "description": "Телефон службы для исполнителей («Позвонить в ЖЭУ»)"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -7489,6 +7656,14 @@
           },
           "escalation": {
             "$ref": "#/components/schemas/Escalation"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32,
+            "description": "Телефон службы для исполнителей («Позвонить в ЖЭУ»)"
           }
         }
       },
@@ -7509,6 +7684,14 @@
           },
           "escalation": {
             "$ref": "#/components/schemas/Escalation"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32,
+            "description": "Телефон службы для исполнителей («Позвонить в ЖЭУ»)"
           }
         }
       },
@@ -8420,6 +8603,13 @@
             "maxLength": 32,
             "description": "Видят только те, кому нужен для связи"
           },
+          "servicePhone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Телефон службы задачи («Позвонить в ЖЭУ»)"
+          },
           "serviceId": {
             "$ref": "#/components/schemas/Id"
           }
@@ -8522,6 +8712,22 @@
                 },
                 "inProgress": {
                   "type": "integer"
+                },
+                "overdue": {
+                  "type": "integer",
+                  "description": "Открытые задачи сотрудника с прошедшим сроком"
+                },
+                "review": {
+                  "type": "integer",
+                  "description": "Выполненные, ждут проверки начальником"
+                },
+                "absentUntil": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "До какого времени отсутствует (null — не отсутствует или «не на связи» без срока)"
                 }
               }
             }
@@ -8803,6 +9009,26 @@
           "sizeBytes": {
             "type": "integer",
             "minimum": 1
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "noteId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Отчёт о выполнении, к которому относится фото (фото без отчёта — null). Уменьшенная копия есть у каждого фото (?size=small)"
           },
           "createdAt": {
             "type": "string",

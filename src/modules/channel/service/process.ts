@@ -72,9 +72,10 @@ export async function acceptEvent(db: PoolClient, orgId: string, actorId: string
   // Домовые чаты пока не разбираем: бот в них молчит.
   if (e.chat.kind === 'group') return { accepted: true, duplicate: false };
   // Сотрудник открыл ссылку входа или привязки MAX из приложения — это не житель.
-  const staff = await staffStart(db, { orgId, channel: e.channel, senderId: e.sender.id, text: e.text });
+  const text = e.kind === 'button' ? e.button : e.text;
+  const staff = await staffStart(db, { orgId, channel: e.channel, senderId: e.sender.id, chatId: e.chat.id, text });
   if (staff) {
-    await enqueue(db, orgId, e.channel, e.chat.id, [{ text: staff, buttons: [] }]);
+    await enqueue(db, orgId, e.channel, e.chat.id, [staff]);
     return { accepted: true, duplicate: false };
   }
   const resident = await upsertResident(db, orgId, e.channel, e.sender.id, e.sender.name ?? null);

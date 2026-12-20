@@ -39,16 +39,18 @@ export async function startLogin(pool: pg.Pool, input: { channel: Channel; devic
   if (!url) throw notConfigured();
   const requestToken = randomBytes(32).toString('base64url');
   const code = newCode();
+  const matchCode = String(randomInt(10, 100));
   const expiresAt = new Date(Date.now() + LOGIN_TTL_MS).toISOString();
   await repo.startLogin(pool, { request: requestHash(requestToken), code: codeHash('login', code), channel: input.channel,
-    deviceId: input.deviceId, deviceName: input.deviceName, until: expiresAt });
+    deviceId: input.deviceId, deviceName: input.deviceName, until: expiresAt, match: matchCode });
   const start = `login_${code}`;
-  return { requestToken, start, link: linkTo(url, start), expiresAt };
+  return { requestToken, start, link: linkTo(url, start), matchCode, expiresAt };
 }
 
 const DENIED: Record<string, string> = {
   messenger_login_disabled: 'Вход через MAX в вашей организации выключен. Войдите по логину и паролю',
   messenger_not_linked: 'Этот MAX не привязан к сотруднику. Войдите по логину и паролю и привяжите MAX в профиле',
+  messenger_wrong_match: 'В MAX выбрали другое число. Вход отменён — начните заново',
 };
 
 export async function pollLogin(pool: pg.Pool, requestToken: string, ip: string | null): Promise<SessionOut | { state: 'pending' }> {
@@ -78,6 +80,8 @@ export async function issueLink(db: PoolClient, me: Principal) {
   const start = `link_${code}`;
   return { start, link: linkTo(url, start), expiresAt };
 }
+
+export const personLinks = async (db: PoolClient, personId: string) => ({ items: await repo.linksOf(db, personId) });
 
 export const myLinks = async (db: PoolClient, personId: string) => ({ items: await repo.linksOf(db, personId) });
 

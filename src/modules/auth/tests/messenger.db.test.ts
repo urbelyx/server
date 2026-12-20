@@ -13,10 +13,27 @@ const started = (sender: string, payload: string) => t.api.raw('POST', '/channel
   eventId: `m-${run}-${++n}`, channel: 'max', kind: 'started', chat: { id: `c-${run}-${sender}`, kind: 'dialog' }, sender: { id: `${run}-${sender}` },
   text: `/start ${payload}`, sentAt: new Date().toISOString(),
 }, bot);
-async function botSaid(): Promise<string[]> {
+const press = (sender: string, action: string) => t.api.raw('POST', '/channel/events', {
+  eventId: `m-${run}-${++n}`, channel: 'max', kind: 'button', chat: { id: `c-${run}-${sender}`, kind: 'dialog' }, sender: { id: `${run}-${sender}` },
+  button: action, sentAt: new Date().toISOString(),
+}, bot);
+type Said = { text: string; buttons: { text: string; action: string }[][] };
+async function botFull(): Promise<Said[]> {
   const out = await t.api.raw('GET', '/channel/outbox?wait=0', undefined, bot);
   for (const m of out.body.items) await t.api.raw('POST', `/channel/outbox/${m.id}/result`, { ok: true }, bot);
-  return out.body.items.map((m: { text: string }) => m.text);
+  return out.body.items;
+}
+const botSaid = async () => (await botFull()).map((m) => m.text);
+/** Сотрудник открыл ссылку и нажал число (верное или нет). */
+async function confirm(startParam: string, match: string, right = true): Promise<string> {
+  await started('u-w', startParam);
+  const [ask] = await botFull();
+  const nums = ask!.buttons[0]!.map((b) => b.text);
+  expect(nums).toHaveLength(3);
+  expect(nums).toContain(match);
+  const pick = ask!.buttons[0]!.find((b) => (b.text === match) === right)!;
+  await press('u-w', pick.action);
+  return (await botSaid())[0]!;
 }
 const start = () => t.api.raw('POST', '/auth/messenger/start', { channel: 'max', deviceId: 'dev-messenger-000001', deviceName: 'Тест телефон' });
 const poll = (requestToken: string) => t.api.raw('POST', '/auth/messenger/poll', { requestToken });
@@ -65,12 +82,18 @@ describe.skipIf(!url)('вход через MAX', () => {
     await started('u-w', link.body.start);
     expect((await botSaid())[0]).toContain('MAX привязан: Тест Работник');
     expect((await t.api.raw('GET', '/me/messenger', undefined, worker.body.token)).body.items).toHaveLength(1);
+    expect((await admin('POST', `/people/${ids.w}/messenger/max/test`)).status).toBe(202);
+    expect((await botSaid())[0]).toContain('Проверка связи');
+    expect((await admin('GET', `/people/${ids.w}/messenger`)).body.items[0].lastTestAt).toBeTruthy();
     await started('u-w', link.body.start);
     expect((await botSaid())[0]).toContain('устарела');
 
     const s = (await start()).body;
-    await started('u-w', s.start);
-    expect((await botSaid())[0]).toContain('Вход подтверждён: Тест Работник (Тест телефон)');
+    expect(s.matchCode).toMatch(/^\d{2}$/);
+    const wrong = (await start()).body;
+    expect(await confirm(wrong.start, wrong.matchCode, false)).toContain('Число не то');
+    expect((await poll(wrong.requestToken)).body.code).toBe('messenger_wrong_match');
+    expect(await confirm(s.start, s.matchCode)).toContain('Вход подтверждён: Тест Работник');
     const ok = await poll(s.requestToken);
     expect(ok.status).toBe(200);
     expect((await t.api.raw('GET', '/me', undefined, ok.body.token)).body.userId).toBe(ids.w);
@@ -97,8 +120,7 @@ describe.skipIf(!url)('вход через MAX: отказы', () => {
     expect((await botSaid())[0]).toContain('устарела');
     expect((await poll(old.requestToken)).status).toBe(401);
     const s = (await start()).body;
-    await started('u-w', s.start);
-    await botSaid();
+    await confirm(s.start, s.matchCode);
     await admin('PATCH', `/people/${ids.w}`, { active: false });
     expect((await poll(s.requestToken)).status).toBe(403);
     await admin('PATCH', `/people/${ids.w}`, { active: true });

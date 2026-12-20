@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { attachToNote } from '../repo/photos.ts';
 import { conflict, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { namesOf } from '../../people/index.ts';
@@ -35,5 +36,7 @@ export async function addProgress(db: PoolClient, me: Principal, taskId: string,
 
 /** Отчёт о выполнении и причина возврата хранятся каждой попыткой отдельно. */
 export async function keepNote(db: PoolClient, me: Principal, taskId: string, kind: 'complete' | 'return', text: string | null | undefined) {
-  if (text && text.trim()) await insertNote(db, { orgId: me.orgId, taskId, authorId: me.userId, kind, text });
+  if (!text || !text.trim()) return;
+  const note = await insertNote(db, { orgId: me.orgId, taskId, authorId: me.userId, kind, text });
+  if (kind === 'complete') await attachToNote(db, taskId, note.id);
 }

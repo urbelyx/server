@@ -7,6 +7,7 @@ export interface AppVersion {
   minBuild: number;
   downloadUrl?: string;
   sha256?: string;
+  sizeBytes?: number;
   notes?: string;
 }
 
@@ -27,6 +28,7 @@ export function policyFromEnv(env: NodeJS.ProcessEnv = process.env): AppVersion 
     ...(env.APP_ANDROID_LATEST_VERSION ? { latestVersion: env.APP_ANDROID_LATEST_VERSION.trim().slice(0, 40) } : {}),
     ...(url && /^https:\/\/[^\s]+$/.test(url) ? { downloadUrl: url } : {}),
     ...(sha && /^[a-f0-9]{64}$/.test(sha) ? { sha256: sha } : {}),
+    ...(int(env.APP_ANDROID_SIZE_BYTES) > 0 ? { sizeBytes: int(env.APP_ANDROID_SIZE_BYTES) } : {}),
     ...(env.APP_ANDROID_NOTES ? { notes: env.APP_ANDROID_NOTES.slice(0, 2000) } : {}),
   };
 }

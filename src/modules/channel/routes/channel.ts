@@ -6,6 +6,7 @@ import { settle } from '../repo/outbox.ts';
 import { pollOutbox } from '../service/outbox.ts';
 import { acceptEvent, type ChannelEvent } from '../service/process.ts';
 import { replyToResident } from '../service/reply.ts';
+import { testStaffMessenger } from '../service/staff-test.ts';
 import { acting } from '../../tasks/index.ts';
 
 const opts = (operationId: string) => ({ config: { operationId }, schema: schemaFor(operationId) });
@@ -33,4 +34,7 @@ export async function channelRoutes(app: FastifyInstance, ctx: ModuleContext): P
     const out = await acting(ctx, req, `resident-reply:${req.params.taskId}`, (db, me) => replyToResident(db, me, req.params.taskId, req.body.text));
     return reply.code(202).send(out);
   });
+  app.post<{ Params: { personId: string; channel: 'max' } }>('/people/:personId/messenger/:channel/test', opts('testPersonMessenger'), async (req, reply) =>
+    reply.code(202).send(await inOrg(ctx, req, (db, me) => testStaffMessenger(db, me, req.params.personId, req.params.channel))),
+  );
 }

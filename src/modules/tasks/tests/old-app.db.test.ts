@@ -1,0 +1,90 @@
+// Что просят экраны старого приложения (договор 0.25.0): логин и функции в /me, телефон службы, нагрузка
+// с просрочкой и «на проверке», фото у своего отчёта и размеры, номера при передаче задач.
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
+
+process.env.PHOTOS_DIR = mkdtempSync(join(tmpdir(), 'photos-'));
+let t: TestDb;
+const ids: Record<string, string> = {};
+const call = (who: string, method: string, path: string, body?: unknown) => t.api.call(who, method, path, body);
+
+async function person(name: string, roles: string[], memberships: object[]) {
+  const id = (await call('admin', 'POST', '/people', { name: `Тест ${name}`, roles, memberships })).body.id as string;
+  await t.api.enroll('admin', id, name);
+  return id;
+}
+async function upload(who: string, taskId: string, bytes: Buffer) {
+  await call(who, 'GET', '/me');
+  const token = (t.api as unknown as { tokens: Map<string, string> }).tokens.get(who)!;
+  const res = await t.api.app.inject({ method: 'POST', url: `/tasks/${taskId}/photos`, payload: bytes, headers: { authorization: `Bearer ${token}`, 'content-type': 'image/jpeg' } });
+  return res.json();
+}
+const picture = (w: number, h: number) => sharp({ create: { width: w, height: h, channels: 3, background: '#808080' } }).jpeg().toBuffer();
+
+beforeAll(async () => {
+  if (!url) return;
+  t = await setupDb();
+  await seedOrg(t, 'Тест старого приложения');
+  ids.svc = (await call('admin', 'POST', '/services', { title: 'ЖЭУ 1', deliveryMode: 'manual', phone: '8 (34775) 0-00-00' })).body.id;
+  ids.w = await person('ow', ['worker'], [{ serviceId: ids.svc, position: 'worker' }]);
+  ids.w2 = await person('ow2', ['worker'], [{ serviceId: ids.svc, position: 'worker' }]);
+  await person('oc', ['chief'], [{ serviceId: ids.svc, position: 'chief' }]);
+  await person('od', ['dispatcher'], []);
+  ids.wt = (await call('admin', 'POST', '/work-types', { code: 'oa', title: 'Течь', dueMinutes: 120, serviceId: ids.svc })).body.id;
+});
+afterAll(async () => t?.close());
+
+const newTask = async () => (await call('od', 'POST', '/tasks', { workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Первая, 1' } })).body;
+
+describe.skipIf(!url)('экраны старого приложения', () => {
+  it('/me: логин и включённые функции', async () => {
+    const me = (await call('ow', 'GET', '/me')).body;
+    expect(me.login).toMatch(/ow/);
+    expect(me.features).toEqual({ messengerLogin: false, aiSuggestions: false, residentReplies: false });
+    await call('admin', 'PATCH', '/settings', { residentReplies: true });
+    expect((await call('od', 'GET', '/me')).body.features.residentReplies).toBe(true);
+  });
+
+  it('телефон службы в службе и в задаче; убрать пустой строкой', async () => {
+    const task = await newTask();
+    expect(task.servicePhone).toBe('8 (34775) 0-00-00');
+    expect((await call('admin', 'PATCH', `/services/${ids.svc}`, { phone: '' })).body.phone).toBeNull();
+    await call('admin', 'PATCH', `/services/${ids.svc}`, { phone: '0-00-01' });
+    expect((await call('od', 'GET', `/tasks/${task.id}`)).body.servicePhone).toBe('0-00-01');
+  });
+
+  it('фото с размерами относятся к своему отчёту о выполнении', async () => {
+    const task = await newTask();
+    await call('oc', 'POST', `/tasks/${task.id}/assign`, { assigneeId: ids.w });
+    await call('ow', 'POST', `/tasks/${task.id}/start`, {});
+    const first = await upload('ow', task.id, await picture(40, 30));
+    expect(first).toMatchObject({ width: 40, height: 30, noteId: null });
+    await call('ow', 'POST', `/tasks/${task.id}/complete`, { note: 'Заменил вентиль' });
+    await call('oc', 'POST', `/tasks/${task.id}/return`, { reason: 'Течёт снова' });
+    await call('ow', 'POST', `/tasks/${task.id}/start`, {});
+    await upload('ow', task.id, await picture(20, 50));
+    await call('ow', 'POST', `/tasks/${task.id}/complete`, { note: 'Подтянул' });
+    const notes = (await call('oc', 'GET', `/tasks/${task.id}/notes`)).body.items.filter((n: { kind: string }) => n.kind === 'complete');
+    const photos = (await call('oc', 'GET', `/tasks/${task.id}/photos`)).body.items;
+    expect(photos.map((p: { noteId: string }) => p.noteId)).toEqual(notes.map((n: { id: string }) => n.id));
+    ids.done = task.id;
+  });
+
+  it('нагрузка: просрочено, на проверке, до когда отсутствует; передача — с номерами', async () => {
+    const late = await newTask();
+    await call('oc', 'POST', `/tasks/${late.id}/assign`, { assigneeId: ids.w });
+    await t.admin.query(`update core.tasks set due_at = now() - interval '1 hour' where id = $1`, [late.id]);
+    const until = new Date(Date.now() + 3 * 86400_000).toISOString();
+    await call('oc', 'POST', '/absences', { personId: ids.w2, kind: 'vacation', startsAt: new Date(Date.now() - 3600_000).toISOString(), endsAt: until });
+    const items = (await call('oc', 'GET', `/tasks/workload?serviceId=${ids.svc}`)).body.items;
+    const w = items.find((i: { personId: string }) => i.personId === ids.w);
+    expect(w).toMatchObject({ overdue: 1, review: 1, absentUntil: null });
+    expect(items.find((i: { personId: string }) => i.personId === ids.w2).absentUntil).toBe(until);
+    const moved = (await call('oc', 'POST', `/people/${ids.w}/tasks/reassign`, { targetId: ids.w2 })).body;
+    for (const m of [...moved.moved, ...moved.skipped]) expect(typeof m.number).toBe('number');
+  });
+});

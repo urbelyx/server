@@ -6,6 +6,7 @@ import type { Principal } from '../../rights/index.ts';
 import * as repo from '../repo/photos.ts';
 import { getTask, getTaskForUpdate, type Task } from '../repo/tasks.ts';
 import { allows, canView } from './access.ts';
+import sharp from 'sharp';
 import { cleanPhoto } from './image.ts';
 import { photoPath, saveFile } from './storage.ts';
 
@@ -56,7 +57,8 @@ export async function add(db: PoolClient, me: Principal, taskId: string, photoId
   if (!photo) throw new HttpError(415, 'unsupported_media_type', 'Нужен снимок JPEG или PNG; файл не того вида или повреждён');
   const sha256 = createHash('sha256').update(photo.bytes).digest('hex');
   await saveFile(photoPath(me.orgId, taskId, photoId, photo.type), photo.bytes);
-  await repo.insertPhoto(db, { id: photoId, orgId: me.orgId, taskId, authorId: me.userId, contentType: photo.type, sizeBytes: photo.bytes.length, sha256 });
+  const size = await dimensions(photo.bytes);
+  await repo.insertPhoto(db, { id: photoId, orgId: me.orgId, taskId, authorId: me.userId, contentType: photo.type, sizeBytes: photo.bytes.length, sha256, ...size });
   const details = { photoId, sizeBytes: photo.bytes.length, status: task.status };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.photo_added', objectType: 'task', objectId: taskId, details });
   return (await repo.getPhoto(db, taskId, photoId))!;
@@ -71,6 +73,19 @@ export async function remove(db: PoolClient, me: Principal, taskId: string, phot
   await repo.markDeleted(db, photoId);
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.photo_removed', objectType: 'task', objectId: taskId, details: { photoId } });
   return photoPath(me.orgId, taskId, photoId, photo.contentType);
+}
+
+/** Ширина и высота с учётом поворота снимка; не разобрать — null. */
+async function dimensions(bytes: Buffer): Promise<{ width: number | null; height: number | null }> {
+  try {
+    const m = await sharp(bytes).metadata();
+    const turned = (m.orientation ?? 1) >= 5;
+    const w = m.width ?? null;
+    const h = m.height ?? null;
+    return turned ? { width: h, height: w } : { width: w, height: h };
+  } catch {
+    return { width: null, height: null };
+  }
 }
 
 export const newPhotoId = (): string => randomUUID();
