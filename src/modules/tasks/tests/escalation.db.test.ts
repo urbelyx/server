@@ -47,7 +47,7 @@ describe.skipIf(!url)('подъём задачи на настоящей баз�
   it('фильтр «поднятые» показывает задачу, после отмены — нет', async () => {
     const before = (await call('director', 'GET', '/tasks?escalated=true')).body.items.map((x: { id: string }) => x.id);
     expect(before).toContain(ids.task);
-    await call('director', 'POST', `/tasks/${ids.task}/cancel`, { reason: 'Тест' });
+    expect((await call('dispatcher', 'POST', `/tasks/${ids.task}/cancel`, { reason: 'Тест' })).status).toBe(200);
     const after = (await call('director', 'GET', '/tasks?escalated=true')).body.items;
     expect(after).toEqual([]);
   });

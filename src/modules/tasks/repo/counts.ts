@@ -1,0 +1,37 @@
+import type { Queryable } from '../../../db/pool.ts';
+import { scopeWhere, Where, type ListScope } from './list.ts';
+
+export interface TaskCounts {
+  open: number;
+  needsAttention: number;
+  unassigned: number;
+  overdue: number;
+  inProgress: number;
+  awaitingConfirm: number;
+  emergency: number;
+  mine: number;
+}
+
+const OPEN = `status in ('new', 'assigned', 'in_progress')`;
+
+/** Счётчики вкладок одним проходом, без «тихих» задач. */
+export async function countTasks(db: Queryable, scope: ListScope, me: string, serviceId?: string): Promise<TaskCounts> {
+  const w = new Where();
+  scopeWhere(w, scope);
+  w.add(() => 'not quiet');
+  if (serviceId) w.add((n) => `service_id = ${n(serviceId)}`);
+  const meParam = `$${w.values.push(me)}`;
+  const { rows } = await db.query<TaskCounts>(
+    `select count(*) filter (where ${OPEN})::int as open,
+       count(*) filter (where ${OPEN} and needs_attention)::int as "needsAttention",
+       count(*) filter (where status = 'new' and assignee_id is null)::int as unassigned,
+       count(*) filter (where ${OPEN} and due_at < now())::int as overdue,
+       count(*) filter (where status = 'in_progress')::int as "inProgress",
+       count(*) filter (where status = 'done')::int as "awaitingConfirm",
+       count(*) filter (where ${OPEN} and emergency_group is not null)::int as emergency,
+       count(*) filter (where ${OPEN} and assignee_id = ${meParam})::int as mine
+     from core.tasks ${w.sql}`,
+    w.values,
+  );
+  return rows[0]!;
+}

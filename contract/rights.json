@@ -1,5 +1,5 @@
 {
-  "contract": "0.8.0",
+  "contract": "0.9.0",
   "permissions": [
     {
       "code": "self.view",
@@ -44,6 +44,14 @@
     {
       "code": "tasks.confirm",
       "title": "Подтверждать выполнение и закрывать",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "tasks.resolve",
+      "title": "Закрывать без выезда (консультация, решено по телефону)",
       "scopes": [
         "service",
         "org"
@@ -170,6 +178,10 @@
           "scope": "org"
         },
         {
+          "permission": "tasks.resolve",
+          "scope": "org"
+        },
+        {
           "permission": "tasks.cancel",
           "scope": "org"
         },
@@ -250,6 +262,10 @@
           "scope": "service"
         },
         {
+          "permission": "tasks.resolve",
+          "scope": "service"
+        },
+        {
           "permission": "tasks.cancel",
           "scope": "service"
         },
@@ -285,14 +301,6 @@
         },
         {
           "permission": "tasks.view",
-          "scope": "org"
-        },
-        {
-          "permission": "tasks.confirm",
-          "scope": "org"
-        },
-        {
-          "permission": "tasks.cancel",
           "scope": "org"
         },
         {
@@ -542,10 +550,52 @@
       "public": false
     },
     {
+      "operationId": "countTasks",
+      "method": "GET",
+      "path": "/tasks/counts",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
       "operationId": "getTask",
       "method": "GET",
       "path": "/tasks/{taskId}",
       "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "getTaskHistory",
+      "method": "GET",
+      "path": "/tasks/{taskId}/history",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "resolveTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/resolve",
+      "permission": "tasks.resolve",
+      "public": false
+    },
+    {
+      "operationId": "transferTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/transfer",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "returnTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/return",
+      "permission": "tasks.confirm",
+      "public": false
+    },
+    {
+      "operationId": "takeTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/take",
+      "permission": "tasks.complete",
       "public": false
     },
     {

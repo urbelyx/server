@@ -1,0 +1,35 @@
+import type { FastifyInstance } from 'fastify';
+import { inOrg, type ModuleContext } from '../../../http/context.ts';
+import type { ResolutionKind } from '../repo/tasks.ts';
+import * as actions from '../service/actions.ts';
+import { history } from '../service/history.ts';
+import * as tasks from '../service/tasks.ts';
+import { transfer, type TransferInput } from '../service/transfer.ts';
+import { acting, opts } from './common.ts';
+
+type Tid = { taskId: string };
+type V = { expectedVersion?: number };
+
+/** Ход задачи: счётчики, история, закрыть без выезда, передать, вернуть, взять себе. */
+export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
+  app.get<{ Querystring: { serviceId?: string } }>('/tasks/counts', opts('countTasks'), async (req) =>
+    inOrg(ctx, req, (db, me) => tasks.counts(db, me, req.query.serviceId)),
+  );
+  app.get<{ Params: Tid }>('/tasks/:taskId/history', opts('getTaskHistory'), async (req) =>
+    inOrg(ctx, req, (db, me) => history(db, me, req.params.taskId)),
+  );
+  app.post<{ Params: Tid; Body: { kind: ResolutionKind; note: string } & V }>('/tasks/:taskId/resolve', opts('resolveTask'), async (req) =>
+    acting(ctx, req, `resolve:${req.params.taskId}`, (db, me) =>
+      actions.resolve(db, me, req.params.taskId, req.body.kind, req.body.note, req.body.expectedVersion)),
+  );
+  app.post<{ Params: Tid; Body: TransferInput }>('/tasks/:taskId/transfer', opts('transferTask'), async (req) =>
+    acting(ctx, req, `transfer:${req.params.taskId}`, (db, me) => transfer(db, me, req.params.taskId, req.body)),
+  );
+  app.post<{ Params: Tid; Body: { reason: string } & V }>('/tasks/:taskId/return', opts('returnTask'), async (req) =>
+    acting(ctx, req, `return:${req.params.taskId}`, (db, me) =>
+      actions.returnTask(db, me, req.params.taskId, req.body.reason, req.body.expectedVersion)),
+  );
+  app.post<{ Params: Tid; Body?: V }>('/tasks/:taskId/take', opts('takeTask'), async (req) =>
+    acting(ctx, req, `take:${req.params.taskId}`, (db, me) => actions.take(db, me, req.params.taskId, req.body?.expectedVersion)),
+  );
+}

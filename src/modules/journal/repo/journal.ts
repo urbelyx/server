@@ -18,3 +18,20 @@ export async function insertEntry(db: Queryable, e: JournalEntry): Promise<strin
   );
   return rows[0]!.id;
 }
+
+export interface JournalRow {
+  at: string;
+  actorId: string | null;
+  action: string;
+  details: Record<string, unknown>;
+}
+
+/** Записи по одной записи (например, задаче), старые сверху. */
+export async function entriesFor(db: Queryable, objectType: string, objectId: string, limit = 500): Promise<JournalRow[]> {
+  const { rows } = await db.query<JournalRow>(
+    `select created_at as at, actor_id as "actorId", action, details from audit.journal
+     where object_type = $1 and object_id = $2 order by created_at, id limit $3`,
+    [objectType, objectId, limit],
+  );
+  return rows;
+}

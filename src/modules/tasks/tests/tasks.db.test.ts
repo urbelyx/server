@@ -21,6 +21,7 @@ async function seed() {
   ids.m = await person('admin', 'master', ['master'], [{ serviceId: ids.zheu, position: 'master' }]);
   await person('admin', 'dispatcher', ['dispatcher'], []);
   await person('admin', 'director', ['director'], []);
+  await person('admin', 'chief-e', ['chief'], [{ serviceId: ids.emergency, position: 'chief' }]);
   const hour = 3600_000;
   const shift = { personId: ids.a, startsAt: new Date(Date.now() - hour).toISOString(), endsAt: new Date(Date.now() + hour).toISOString() };
   expect((await call('admin', 'POST', `/services/${ids.emergency}/duty`, shift)).status).toBe(201);
@@ -41,7 +42,7 @@ beforeAll(async () => {
 afterAll(async () => t?.close());
 
 describe.skipIf(!url)('задачи на настоящей базе', () => {
-  it('аварийная: сразу дежурному, он выполняет, директор закрывает', async () => {
+  it('аварийная: сразу дежурному, он выполняет, начальник закрывает (директор только смотрит)', async () => {
     const created = await call('dispatcher', 'POST', '/tasks', newTask(ids.leak));
     expect(created.status).toBe(201);
     expect(created.body).toMatchObject({ serviceId: ids.emergency, status: 'assigned', assigneeId: ids.a });
@@ -49,7 +50,8 @@ describe.skipIf(!url)('задачи на настоящей базе', () => {
     expect((await call('worker-a', 'POST', `/tasks/${id}/start`)).body.status).toBe('in_progress');
     expect((await call('worker-a', 'POST', `/tasks/${id}/complete`, { note: 'Заменил' })).body.status).toBe('done');
     expect((await call('worker-a', 'POST', `/tasks/${id}/confirm`)).status).toBe(403);
-    const closed = await call('director', 'POST', `/tasks/${id}/confirm`);
+    expect((await call('director', 'POST', `/tasks/${id}/confirm`)).status).toBe(403);
+    const closed = await call('chief-e', 'POST', `/tasks/${id}/confirm`);
     expect(closed.body).toMatchObject({ status: 'closed', resultNote: 'Заменил' });
     expect(closed.body.closedAt).toBeTruthy();
   });

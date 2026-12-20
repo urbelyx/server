@@ -22,9 +22,9 @@ describe('переходы задачи', () => {
     expect(nextStatus('assign', 'new')).toBe('assigned');
   });
   it('запрещённые — конфликт', () => {
-    expect(() => nextStatus('confirm', 'in_progress')).toThrow(/невозможно/);
-    expect(() => nextStatus('cancel', 'closed')).toThrow(/невозможно/);
-    expect(() => nextStatus('start', 'new')).toThrow(/невозможно/);
+    expect(() => nextStatus('confirm', 'in_progress')).toThrow(/нельзя/);
+    expect(() => nextStatus('cancel', 'closed')).toThrow(/нельзя/);
+    expect(() => nextStatus('start', 'new')).toThrow(/нельзя/);
   });
   it('срок по виду работ', () => {
     expect(dueAt(new Date('2026-01-01T00:00:00Z'), 90)).toBe('2026-01-01T01:30:00.000Z');

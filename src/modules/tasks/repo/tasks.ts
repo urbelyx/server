@@ -8,10 +8,17 @@ export interface TaskAddress {
   entrance?: string | null;
 }
 
+export type ResolutionKind = 'consultation' | 'solved_by_phone';
+
 export interface Task {
   id: string;
+  number: number;
+  version: number;
   orgId: string;
   workTypeId: string | null;
+  workTypeTitle: string | null;
+  serviceName: string;
+  assigneeName: string | null;
   title: string;
   description: string | null;
   address: TaskAddress;
@@ -32,23 +39,35 @@ export interface Task {
   externalDueAt: string | null;
   externalState: string | null;
   resultNote: string | null;
+  resolution: ResolutionKind | null;
+  cancelReason: string | null;
+  returnReason: string | null;
+  transferReason: string | null;
   createdAt: string;
   closedAt: string | null;
 }
 
-export const SELECT = `select id, org_id as "orgId", work_type_id as "workTypeId", title, description, address,
+// Имена — подзапросами, а не соединением: так строка блокируется только в core.tasks, а отборы списка не двусмысленны.
+export const SELECT = `select id, number::int as number, version, org_id as "orgId", work_type_id as "workTypeId",
+  (select w.title from core.work_types w where w.id = core.tasks.work_type_id) as "workTypeTitle",
+  (select s.title from core.services s where s.id = core.tasks.service_id) as "serviceName",
+  (select p.name from core.people p where p.id = core.tasks.assignee_id) as "assigneeName",
+  title, description, address,
   applicant_phone as "applicantPhone", service_id as "serviceId", status,
   json_build_object('kind', source_kind, 'externalId', source_external_id) as source,
   assignee_id as "assigneeId", needs_attention as "needsAttention", attention_reason as "attentionReason", quiet,
   escalation_level as "escalationLevel", escalated_at as "escalatedAt", started_at as "startedAt",
   due_at as "dueAt", received_at as "receivedAt", emergency_group as "emergencyGroup", external_due_at as "externalDueAt",
-  external_state as "externalState", result_note as "resultNote",
+  external_state as "externalState", result_note as "resultNote", resolution_kind as resolution,
+  cancel_reason as "cancelReason", return_reason as "returnReason", transfer_reason as "transferReason",
   created_at as "createdAt", closed_at as "closedAt"
   from core.tasks`;
 
 export type NewTask = Omit<
   Task,
-  'id' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt' | 'emergencyGroup' | 'quiet'
+  | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
+  | 'emergencyGroup' | 'quiet' | 'workTypeTitle' | 'serviceName' | 'assigneeName' | 'resolution' | 'cancelReason'
+  | 'returnReason' | 'transferReason'
 > & {
   createdAt: string;
   /** Задача создаётся уже закрытой (например, консультация, закрытая диспетчером). */
@@ -88,6 +107,8 @@ export interface TaskChange {
   cancelReason?: string;
   closed?: boolean;
   started?: boolean;
+  resolution?: ResolutionKind;
+  returnReason?: string;
 }
 
 export async function updateTask(db: Queryable, id: string, c: TaskChange): Promise<void> {
@@ -100,10 +121,12 @@ export async function updateTask(db: Queryable, id: string, c: TaskChange): Prom
        cancel_reason = coalesce($7, cancel_reason),
        closed_at = case when $8 then now() else closed_at end,
        started_at = case when $9 then now() else started_at end,
+       resolution_kind = coalesce($10, resolution_kind),
+       return_reason = coalesce($11, return_reason),
        updated_at = now()
      where id = $1`,
     [id, c.status, 'assigneeId' in c, c.assigneeId ?? null, c.needsAttention ?? null, c.resultNote ?? null,
-      c.cancelReason ?? null, c.closed ?? false, c.started ?? false],
+      c.cancelReason ?? null, c.closed ?? false, c.started ?? false, c.resolution ?? null, c.returnReason ?? null],
   );
 }
 
@@ -145,4 +168,27 @@ export async function setExternal(
     [id, e.externalDueAt, e.externalState],
   );
   return (rowCount ?? 0) > 0;
+}
+
+export interface Transfer {
+  serviceId: string;
+  workTypeId: string | null;
+  title: string;
+  dueAt: string;
+  status: TaskStatus;
+  assigneeId: string | null;
+  needsAttention: boolean;
+  attentionReason: string | null;
+  reason: string;
+}
+
+/** Передать задачу в другую службу: исполнитель и подъём заново, причина остаётся у задачи. */
+export async function setTransfer(db: Queryable, id: string, t: Transfer): Promise<void> {
+  await db.query(
+    `update core.tasks set service_id = $2, work_type_id = $3, title = $4, due_at = $5, status = $6, assignee_id = $7,
+       needs_attention = $8, attention_reason = $9, transfer_reason = $10, escalation_level = 0, escalated_at = null,
+       started_at = null, updated_at = now()
+     where id = $1`,
+    [id, t.serviceId, t.workTypeId, t.title, t.dueAt, t.status, t.assigneeId, t.needsAttention, t.attentionReason, t.reason],
+  );
 }

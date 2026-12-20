@@ -3,46 +3,131 @@ import { badRequest } from '../../../http/errors.ts';
 import type { TaskStatus } from '../service/rules.ts';
 import { SELECT, type Task } from './tasks.ts';
 
-export interface TaskListQuery {
+/** Охват по правам: службы (null — все) и/или «только назначенные мне»; очередь своих служб для «взять себе». */
+export interface ListScope {
   serviceIds: string[] | null;
   assigneeId: string | null;
-  status?: TaskStatus;
+}
+
+export interface TaskFilters {
+  status?: TaskStatus[];
+  q?: string;
+  serviceId?: string;
+  assigneeId?: string;
+  unassigned?: boolean;
+  houseId?: string;
+  source?: 'manual' | 'call' | 'messenger';
+  from?: string;
+  to?: string;
+  overdue?: boolean;
+  quiet?: boolean;
   needsAttention?: boolean;
   escalated?: boolean;
   emergency?: boolean;
+}
+
+export interface TaskListQuery extends TaskFilters {
+  scope: ListScope;
+  sort?: 'created' | 'due';
   limit: number;
   cursor?: string;
 }
 
-function decodeCursor(cursor: string | undefined): [string, string] | [null, null] {
-  if (!cursor) return [null, null];
+const OPEN = `status in ('new', 'assigned', 'in_progress')`;
+
+/** Сборщик условий: значения только параметрами. */
+class Where {
+  readonly parts: string[] = [];
+  readonly values: unknown[] = [];
+  add(sql: (n: (v: unknown) => string) => string): void {
+    this.parts.push(sql((v) => `$${this.values.push(v)}`));
+  }
+  get sql(): string {
+    return this.parts.length ? `where ${this.parts.join(' and ')}` : '';
+  }
+}
+
+/** Поиск: номер («1495», «№1495»), последние цифры телефона, часть адреса, заголовка или текста. */
+function search(w: Where, raw: string): void {
+  const q = raw.trim();
+  const number = /^№?\s*(\d{1,9})$/.exec(q);
+  const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const digits = q.replace(/\D/g, '');
+  w.add((n) => {
+    const any = [`address->>'text' ilike ${n(like)}`, `title ilike ${n(like)}`, `description ilike ${n(like)}`];
+    if (number) any.push(`number = ${n(Number(number[1]))}`);
+    if (digits.length >= 4) any.push(`regexp_replace(coalesce(applicant_phone, ''), '\\D', '', 'g') like ${n(`%${digits}`)}`);
+    return `(${any.join(' or ')})`;
+  });
+}
+
+function scope(w: Where, s: ListScope): void {
+  if (s.serviceIds) w.add((n) => `service_id = any(${n(s.serviceIds)}::uuid[])`);
+  if (s.assigneeId) w.add((n) => `assignee_id = ${n(s.assigneeId)}`);
+}
+
+/** Отборы списка (и счётчиков): всё, что пришло в запросе, через И. */
+export function filters(w: Where, f: TaskFilters): void {
+  if (f.status?.length) w.add((n) => `status = any(${n(f.status)}::text[])`);
+  if (f.q) search(w, f.q);
+  if (f.serviceId) w.add((n) => `service_id = ${n(f.serviceId)}`);
+  if (f.assigneeId) w.add((n) => `assignee_id = ${n(f.assigneeId)}`);
+  if (f.unassigned !== undefined) w.add(() => `assignee_id is ${f.unassigned ? '' : 'not '}null`);
+  if (f.houseId) w.add((n) => `address->>'houseId' = ${n(f.houseId)}`);
+  if (f.source) w.add((n) => `source_kind = ${n(f.source)}`);
+  if (f.from) w.add((n) => `received_at >= ${n(f.from)}`);
+  if (f.to) w.add((n) => `received_at < ${n(f.to)}`);
+  w.add((n) => `quiet = ${n(f.quiet ?? false)}`);
+  if (f.needsAttention !== undefined) w.add((n) => `needs_attention = ${n(f.needsAttention)}`);
+  if (f.overdue !== undefined) w.add(() => `${f.overdue ? '' : 'not '}(${OPEN} and due_at < now())`);
+  if (f.escalated !== undefined) w.add(() => `${f.escalated ? '' : 'not '}(escalation_level > 0 and ${OPEN})`);
+  if (f.emergency !== undefined) w.add(() => `${f.emergency ? '' : 'not '}(emergency_group is not null and not quiet and ${OPEN})`);
+}
+
+type Cursor = [string, string, number?];
+
+function decodeCursor(cursor: string | undefined): Cursor | null {
+  if (!cursor) return null;
   try {
-    const [at, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as [string, string];
-    return [at, id];
+    const c = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as Cursor;
+    if (!Array.isArray(c) || typeof c[0] !== 'string' || typeof c[1] !== 'string') throw new Error();
+    return c;
   } catch {
     throw badRequest('Неверная метка продолжения списка');
   }
 }
 
-const encodeCursor = (t: Task) =>
-  Buffer.from(JSON.stringify([new Date(t.createdAt).toISOString(), t.id])).toString('base64url');
+const iso = (v: string) => new Date(v).toISOString();
+const encode = (c: Cursor) => Buffer.from(JSON.stringify(c)).toString('base64url');
 
-/** Страница задач, новые сверху. Метка продолжения — время и номер последней задачи страницы. */
-export async function listTasks(db: Queryable, q: TaskListQuery): Promise<{ items: Task[]; nextCursor: string | null }> {
-  const [afterAt, afterId] = decodeCursor(q.cursor);
-  const { rows } = await db.query<Task>(
-    `${SELECT}
-     where ($1::uuid[] is null or service_id = any($1))
-       and ($2::uuid is null or assignee_id = $2)
-       and ($3::text is null or status = $3)
-       and ($4::boolean is null or needs_attention = $4)
-       and ($5::timestamptz is null or (created_at, id) < ($5, $6::uuid))
-       and ($8::boolean is null or ($8 = (escalation_level > 0 and status in ('new', 'assigned', 'in_progress'))))
-       and ($9::boolean is null or ($9 = (emergency_group is not null and not quiet and status in ('new', 'assigned', 'in_progress'))))
-     order by created_at desc, id desc limit $7`,
-    [q.serviceIds, q.assigneeId, q.status ?? null, q.needsAttention ?? null, afterAt, afterId, q.limit + 1,
-      q.escalated ?? null, q.emergency ?? null],
-  );
+/** Порядок: новые сверху, либо срочные сверху (сначала «возможная авария», потом по сроку). */
+const ORDER = {
+  created: {
+    by: 'created_at desc, id desc',
+    after: (n: (v: unknown) => string, c: Cursor) => `(created_at, id) < (${n(c[0])}::timestamptz, ${n(c[1])}::uuid)`,
+    cursor: (t: Task): Cursor => [iso(t.createdAt), t.id],
+  },
+  due: {
+    by: `(case when emergency_group is not null and ${OPEN} then 0 else 1 end), due_at, id`,
+    after: (n: (v: unknown) => string, c: Cursor) =>
+      `((case when emergency_group is not null and ${OPEN} then 0 else 1 end), due_at, id) > (${n(c[2] ?? 1)}::int, ${n(c[0])}::timestamptz, ${n(c[1])}::uuid)`,
+    cursor: (t: Task): Cursor => [iso(t.dueAt), t.id, t.emergencyGroup && ['new', 'assigned', 'in_progress'].includes(t.status) ? 0 : 1],
+  },
+};
+
+/** Страница задач и общее число по тем же отборам. */
+export async function listTasks(db: Queryable, q: TaskListQuery): Promise<{ items: Task[]; nextCursor: string | null; total: number }> {
+  const order = ORDER[q.sort ?? 'created'];
+  const w = new Where();
+  scope(w, q.scope);
+  filters(w, q);
+  const { rows: count } = await db.query<{ n: number }>(`select count(*)::int as n from core.tasks ${w.sql}`, w.values);
+  const after = decodeCursor(q.cursor);
+  if (after) w.add((n) => order.after(n, after));
+  const { rows } = await db.query<Task>(`${SELECT} ${w.sql} order by ${order.by} limit ${Number(q.limit) + 1}`, w.values);
   const items = rows.slice(0, q.limit);
-  return { items, nextCursor: rows.length > q.limit ? encodeCursor(items[items.length - 1]!) : null };
+  const nextCursor = rows.length > q.limit ? encode(order.cursor(items[items.length - 1]!)) : null;
+  return { items, nextCursor, total: count[0]!.n };
 }
+
+export { Where, scope as scopeWhere };
