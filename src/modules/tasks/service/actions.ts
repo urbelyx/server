@@ -1,10 +1,11 @@
 import type { PoolClient } from 'pg';
-import { conflict, forbidden, notFound } from '../../../http/errors.ts';
+import { conflict, forbidden } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { membershipOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { canTake, canView, ensure } from './access.ts';
+import { notVisible } from './moved.ts';
 import { keepNote } from './notes.ts';
 import { fieldWorkOf, saveResult } from '../repo/field-work.ts';
 import { checkResult, type FieldResult } from './field-rules.ts';
@@ -33,7 +34,7 @@ export function checkVersion(task: repo.Task, expected: number | undefined): voi
 /** Найти задачу под блокировкой: не видна — «не найдено»; версия не та — отказ. */
 export async function lockVisible(db: PoolClient, me: Principal, id: string, expected?: number): Promise<repo.Task> {
   const task = await repo.getTaskForUpdate(db, id);
-  if (!task || !canView(me, task)) throw notFound();
+  if (!task || !canView(me, task)) throw await notVisible(db, me, task);
   checkVersion(task, expected);
   return task;
 }
@@ -41,7 +42,7 @@ export async function lockVisible(db: PoolClient, me: Principal, id: string, exp
 /** «Взять себе»: задача своей службы. Если её уже взяли — понятный отказ, а не «не найдено». */
 async function lockForTake(db: PoolClient, me: Principal, id: string, expected?: number): Promise<repo.Task> {
   const task = await repo.getTaskForUpdate(db, id);
-  if (!task || !me.memberships.some((m) => m.serviceId === task.serviceId)) throw notFound();
+  if (!task || !me.memberships.some((m) => m.serviceId === task.serviceId)) throw await notVisible(db, me, task);
   if (task.assigneeId && task.assigneeId !== me.userId) throw conflict('Задачу уже взял или назначили другому', 'already_taken');
   checkVersion(task, expected);
   if (!canTake(me, task) && task.assigneeId !== me.userId) throw forbidden();

@@ -120,3 +120,20 @@ describe.skipIf(!url)('замечания панели', () => {
     expect((await call('oc', 'POST', `/people/${ids.w2}/messenger/max/test`)).body.code).toBe('messenger_relink_required');
   });
 });
+
+describe.skipIf(!url)('задачу передали другому', () => {
+  it('прежнему исполнителю — 404 task_transferred с понятным текстом; чужому — обычное «не найдено»', async () => {
+    const task = await newTask();
+    await call('oc', 'POST', `/tasks/${task.id}/assign`, { assigneeId: ids.w });
+    expect((await call('ow', 'GET', `/tasks/${task.id}`)).status).toBe(200);
+    await call('oc', 'POST', `/tasks/${task.id}/assign`, { assigneeId: ids.w2 });
+    const res = await call('ow', 'GET', `/tasks/${task.id}`);
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe('task_transferred');
+    expect(res.body.message).toBe(`Заявку № ${task.number} передали: Тест ow2 (решил Тест oc)`);
+    expect((await call('ow', 'POST', `/tasks/${task.id}/start`, {})).body.code).toBe('task_transferred');
+    const other = await newTask();
+    await call('oc', 'POST', `/tasks/${other.id}/assign`, { assigneeId: ids.w2 });
+    expect((await call('ow', 'GET', `/tasks/${other.id}`)).body.code).toBe('not_found');
+  });
+});

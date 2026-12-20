@@ -1,11 +1,11 @@
 import type { PoolClient } from 'pg';
-import { notFound } from '../../../http/errors.ts';
 import { entriesFor, type JournalRow } from '../../journal/index.ts';
 import { namesOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { titlesOf } from '../../services/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { canView } from './access.ts';
+import { notVisible } from './moved.ts';
 import type { TaskStatus } from './rules.ts';
 
 export interface HistoryItem {
@@ -48,7 +48,7 @@ function toItem(r: JournalRow, people: Map<string, string>, services: Map<string
 /** История задачи из журнала: кто, что и когда. Без текстов и телефонов — их в журнале нет. */
 export async function history(db: PoolClient, me: Principal, id: string): Promise<{ items: HistoryItem[] }> {
   const task = await repo.getTask(db, id);
-  if (!task || !canView(me, task)) throw notFound();
+  if (!task || !canView(me, task)) throw await notVisible(db, me, task);
   const rows = await entriesFor(db, 'task', id);
   const ids = (k: string[]) => [...new Set(rows.flatMap((r) => k.map((x) => str(r.details[x]))).filter((v): v is string => !!v))];
   const people = await namesOf(db, [...new Set([...rows.map((r) => r.actorId).filter((v): v is string => !!v), ...ids(['assigneeId'])])]);
