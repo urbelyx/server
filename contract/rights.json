@@ -1,5 +1,5 @@
 {
-  "contract": "0.18.0",
+  "contract": "0.19.0",
   "permissions": [
     {
       "code": "self.view",
@@ -786,6 +786,20 @@
       "method": "GET",
       "path": "/tasks/{taskId}/history",
       "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "listTaskNotes",
+      "method": "GET",
+      "path": "/tasks/{taskId}/notes",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "addTaskNote",
+      "method": "POST",
+      "path": "/tasks/{taskId}/notes",
+      "permission": "tasks.complete",
       "public": false
     },
     {

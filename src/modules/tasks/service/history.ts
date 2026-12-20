@@ -31,7 +31,7 @@ function toItem(r: JournalRow, people: Map<string, string>, services: Map<string
   const assignee = str(d.assigneeId);
   const service = str(d.serviceId) ?? str(d.toServiceId);
   const created = short === 'created';
-  const statusChange = !['created', 'escalated', 'classify', 'possible_emergency'].includes(short);
+  const statusChange = !['created', 'escalated', 'classify', 'possible_emergency', 'note'].includes(short);
   return {
     at: new Date(r.at).toISOString(),
     action: ACTION[short] ?? short,

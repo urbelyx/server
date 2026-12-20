@@ -5,6 +5,7 @@ import { membershipOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { canTake, canView, ensure } from './access.ts';
+import { keepNote } from './notes.ts';
 import { nextStatus, type Action } from './rules.ts';
 
 const PERMISSION: Record<Exclude<Action, 'take'>, string> = {
@@ -90,14 +91,20 @@ export const start = (db: PoolClient, me: Principal, id: string, v?: V) =>
   act(db, me, id, 'start', v, async () => ({ started: true }));
 
 export const complete = (db: PoolClient, me: Principal, id: string, note?: string, v?: V) =>
-  act(db, me, id, 'complete', v, async () => ({ resultNote: note ?? null }));
+  act(db, me, id, 'complete', v, async () => {
+    await keepNote(db, me, id, 'complete', note);
+    return { resultNote: note ?? null };
+  });
 
 export const confirm = (db: PoolClient, me: Principal, id: string, v?: V) =>
   act(db, me, id, 'confirm', v, async () => ({ closed: true }));
 
 /** Вернуть выполненную задачу тому же исполнителю с причиной. */
 export const returnTask = (db: PoolClient, me: Principal, id: string, reason: string, v?: V) =>
-  act(db, me, id, 'return', v, async () => ({ returnReason: reason }));
+  act(db, me, id, 'return', v, async () => {
+    await keepNote(db, me, id, 'return', reason);
+    return { returnReason: reason };
+  });
 
 /** Закрыть без выезда: консультация или решено по телефону. */
 export const resolve = (db: PoolClient, me: Principal, id: string, kind: repo.ResolutionKind, note: string, v?: V) =>
