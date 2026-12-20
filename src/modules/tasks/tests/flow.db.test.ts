@@ -61,6 +61,7 @@ describe.skipIf(!url)('номер, версия, поиск, счётчики', 
       workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Длинная, 12', premise: 'кв. 54' } })).body;
     expect((await q('длинная 54')).items.map((x: { id: string }) => x.id)).toEqual([flat.id]);
     expect((await q('54 длинная')).items.map((x: { id: string }) => x.id)).toEqual([flat.id]);
+    expect((await call('dispatcher', 'GET', `/tasks?q=${encodeURIComponent('. ;')}`)).body).toMatchObject({ items: [], total: 0 });
     const all = (await call('dispatcher', 'GET', '/tasks?limit=1')).body;
     expect(all.total).toBeGreaterThanOrEqual(3);
     expect(all.items).toHaveLength(1);
