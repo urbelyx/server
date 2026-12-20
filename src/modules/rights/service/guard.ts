@@ -14,14 +14,15 @@ export interface Principal {
   sessionId: string | null;
   /** Пароль временный: до смены доступны только смена пароля, выход и «кто я». */
   mustChangePassword: boolean;
-  /** Второй шаг обязателен для роли, а не подключён: доступны только «кто я», выход, пароль и /auth/second-factor/*. */
-  mustSetUpSecondFactor?: boolean;
+  /** Приложение: телефон ждёт подтверждения начальника (второй шаг обязателен для роли). */
+  waitDevice?: boolean;
+  /** Панель: вход без второго шага, а для роли он обязателен — войти заново. */
+  unverifiedLogin?: boolean;
 }
 
 const WHILE_TEMPORARY = new Set(['changePassword', 'logout', 'getMe']);
-const WHILE_NO_SECOND_FACTOR = new Set([
-  ...WHILE_TEMPORARY, 'getSecondFactor', 'startSecondFactorSetup', 'confirmSecondFactorSetup', 'getAppVersion',
-]);
+const WHILE_DEVICE_PENDING = new Set([...WHILE_TEMPORARY, 'getTrustedDevice', 'resetTrustedDevice', 'getAppVersion']);
+const WHILE_UNVERIFIED = new Set(['logout', 'getMe']);
 
 export type Decision =
   | { ok: true }
@@ -37,8 +38,11 @@ export function authorize(principal: Principal | null, operation: Operation | un
   if (principal.mustChangePassword && !WHILE_TEMPORARY.has(operation.operationId)) {
     return { ok: false, status: 403, code: 'password_change_required', message: 'Сначала смените временный пароль' };
   }
-  if (principal.mustSetUpSecondFactor && !WHILE_NO_SECOND_FACTOR.has(operation.operationId)) {
-    return { ok: false, status: 403, code: 'second_factor_setup_required', message: 'Сначала подключите второй шаг входа' };
+  if (principal.waitDevice && !WHILE_DEVICE_PENDING.has(operation.operationId)) {
+    return { ok: false, status: 403, code: 'device_approval_required', message: 'Телефон ждёт подтверждения начальника' };
+  }
+  if (principal.unverifiedLogin && !WHILE_UNVERIFIED.has(operation.operationId)) {
+    return { ok: false, status: 403, code: 'second_factor_required', message: 'Войдите заново с подтверждением на телефоне' };
   }
   if (!operation.permission || !hasPermission(principal.roles, operation.permission)) {
     return { ok: false, status: 403, code: 'forbidden', message: 'Нет права на действие' };

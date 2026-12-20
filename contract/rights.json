@@ -1,5 +1,5 @@
 {
-  "contract": "0.15.0",
+  "contract": "0.16.0",
   "permissions": [
     {
       "code": "self.view",
@@ -425,6 +425,48 @@
       "public": false
     },
     {
+      "operationId": "confirmLogin",
+      "method": "POST",
+      "path": "/auth/login/confirm",
+      "permission": null,
+      "public": true
+    },
+    {
+      "operationId": "getTrustedDevice",
+      "method": "GET",
+      "path": "/me/trusted-device",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "resetTrustedDevice",
+      "method": "POST",
+      "path": "/me/trusted-device/reset",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "listLoginRequests",
+      "method": "GET",
+      "path": "/me/login-requests",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "decideLoginRequest",
+      "method": "POST",
+      "path": "/me/login-requests/{requestId}",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "listDevices",
+      "method": "GET",
+      "path": "/people/devices",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
       "operationId": "loginByCode",
       "method": "POST",
       "path": "/auth/code",
@@ -554,6 +596,27 @@
       "operationId": "listPersonLogins",
       "method": "GET",
       "path": "/people/{personId}/logins",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "listPersonDevices",
+      "method": "GET",
+      "path": "/people/{personId}/devices",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "removePersonDevice",
+      "method": "DELETE",
+      "path": "/people/{personId}/devices/{deviceId}",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "approvePersonDevice",
+      "method": "POST",
+      "path": "/people/{personId}/devices/{deviceId}/approve",
       "permission": "people.manage",
       "public": false
     },

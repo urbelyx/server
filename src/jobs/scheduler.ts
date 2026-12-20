@@ -13,7 +13,7 @@ export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) =
   const jobs: Job[] = [
     { name: 'escalation', everyMs: 60_000, run: (p) => runEscalation(p) },
     { name: 'auth-cleanup', everyMs: 3_600_000, run: (p) => runAuthCleanup(p) },
-    ...(sender ? [{ name: 'push', everyMs: 10_000, run: (p: pg.Pool) => runPush(p, sender, log) }] : []),
+    ...(sender ? [{ name: 'push', everyMs: 5_000, run: (p: pg.Pool) => runPush(p, sender, log) }] : []),
   ];
   process.stdout.write(sender ? 'Уведомления на телефон включены\n' : 'Уведомления на телефон выключены\n');
   const busy = new Set<string>();

@@ -52,11 +52,21 @@ export async function get(db: PoolClient, me: Principal, id: string): Promise<Pe
 }
 
 /** Сотрудник, которым можно управлять: виден и все его службы в охвате people.manage. */
-async function manageable(db: PoolClient, me: Principal, id: string): Promise<repo.Person> {
+export async function manageable(db: PoolClient, me: Principal, id: string): Promise<repo.Person> {
   const p = await repo.getPerson(db, id);
   if (!p || !visible(me, p)) throw notFound();
   checkServices(me, 'people.manage', p.memberships.map((m) => m.serviceId));
   return p;
+}
+
+/** Может ли управлять сотрудником (без исключения). */
+export async function canManage(db: PoolClient, me: Principal, id: string): Promise<boolean> {
+  try {
+    await manageable(db, me, id);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function credentials(db: PoolClient, me: Principal, id: string, login: string, temp: string) {

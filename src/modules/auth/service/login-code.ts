@@ -6,10 +6,9 @@ import type { PoolClient } from 'pg';
 import { withOrg } from '../../../db/pool.ts';
 import { HttpError } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
-import { insertLoginEvent, setCreatedIp } from '../repo/security.ts';
-import { insertSession } from '../repo/sessions.ts';
-import type { SessionOut } from './login.ts';
-import { expiresAt, newToken } from './token.ts';
+import { insertLoginEvent } from '../repo/security.ts';
+import { deviceAtLogin } from './devices.ts';
+import { openSession, type SessionOut } from './login.ts';
 
 export const CODE_TTL_MS = 10 * 60 * 1000;
 const DIGITS = 8;
@@ -45,19 +44,23 @@ export async function issueCode(db: PoolClient, me: Actor, personId: string) {
 const invalid = () => new HttpError(401, 'invalid_code', 'Код не подходит или устарел. Попросите у мастера новый');
 
 /** Войти по коду: код гасится атомарно функцией базы, дальше — обычный вход приложения. */
-export async function loginByCode(pool: pg.Pool, raw: string, ip: string | null): Promise<SessionOut> {
-  const code = normalizeCode(raw);
+export async function loginByCode(
+  pool: pg.Pool, input: { code: string; deviceId?: string; deviceName?: string }, ip: string | null,
+): Promise<SessionOut> {
+  const code = normalizeCode(input.code);
   if (!code) throw invalid();
   const { rows } = await pool.query<{ org_id: string; person_id: string }>(`select * from auth.take_login_code($1)`, [hashCode(code)]);
-  const who = rows[0];
+  const who = rows[0] ? { orgId: rows[0].org_id, personId: rows[0].person_id } : null;
   if (!who) throw invalid();
-  return withOrg(pool, who.org_id, async (db) => {
-    const { token, hash } = newToken();
-    const until = expiresAt('android');
-    await insertSession(db, { orgId: who.org_id, personId: who.person_id, hash, client: 'android', expiresAt: until });
-    await setCreatedIp(db, hash, ip);
-    await insertLoginEvent(db, { orgId: who.org_id, personId: who.person_id, result: 'success', client: 'android', ip });
-    await record(db, { orgId: who.org_id, actorId: who.person_id, action: 'auth.login', details: { client: 'android', by: 'code' }, objectType: 'person', objectId: who.person_id });
-    return { token, expiresAt: until, mustChangePassword: false, mustSetUpSecondFactor: false };
+  return withOrg(pool, who.orgId, async (db) => {
+    const issuer = await db.query<{ by: string | null; roles: string[] }>(
+      `select c.created_by as by, p.roles from auth.login_codes c join core.people p on p.id = c.person_id
+       where c.code_hash = $1`, [hashCode(code)]);
+    const meta = issuer.rows[0];
+    // Код выдал мастер лично — телефон сразу доверенный.
+    const dev = await deviceAtLogin(db, { ...who, roles: meta?.roles ?? [] }, { id: input.deviceId, name: input.deviceName }, meta?.by ?? who.personId);
+    await insertLoginEvent(db, { ...who, result: 'success', client: 'android', ip });
+    const session = await openSession(db, who, 'android', ip, { deviceId: dev.deviceId, by: 'code' });
+    return { ...session, mustChangePassword: false, mustSetUpSecondFactor: false, deviceApproval: dev.approval };
   });
 }

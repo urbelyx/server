@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { schemaFor } from '../../../http/schema.ts';
+import * as devices from '../service/devices.ts';
 import * as people from '../service/people.ts';
 
 type Id = { personId: string };
@@ -32,6 +33,7 @@ export async function peopleRoutes(app: FastifyInstance, ctx: ModuleContext): Pr
   );
 
   sessionRoutes(app, ctx, opts);
+  deviceRoutes(app, ctx, opts);
 
   app.patch<{ Params: Id; Body: people.PersonInput }>('/people/:personId', opts('updatePerson'), async (req) =>
     inOrg(ctx, req, (db, me) => people.update(db, me, req.params.personId, req.body)),
@@ -63,4 +65,24 @@ function sessionRoutes(app: FastifyInstance, ctx: ModuleContext, opts: Opts): vo
   app.get<{ Params: Id; Querystring: { limit?: number } }>('/people/:personId/logins', opts('listPersonLogins'), async (req) =>
     inOrg(ctx, req, (db, me) => people.logins(db, me, req.params.personId, req.query.limit ?? 50)),
   );
+}
+
+type DeviceParams = { Params: Id & { deviceId: string } };
+
+/** Телефоны сотрудников: ждущие подтверждения, подтвердить, отвязать. */
+function deviceRoutes(app: FastifyInstance, ctx: ModuleContext, opts: Opts): void {
+  app.get<{ Querystring: { state?: 'pending' | 'approved' | 'all' } }>('/people/devices', opts('listDevices'), async (req) =>
+    inOrg(ctx, req, (db, me) => devices.devices(db, me, req.query.state)),
+  );
+  app.get<{ Params: Id }>('/people/:personId/devices', opts('listPersonDevices'), async (req) =>
+    inOrg(ctx, req, (db, me) => devices.personDevices(db, me, req.params.personId)),
+  );
+  app.post<DeviceParams>('/people/:personId/devices/:deviceId/approve', opts('approvePersonDevice'), async (req, reply) => {
+    await inOrg(ctx, req, (db, me) => devices.approve(db, me, req.params.personId, req.params.deviceId));
+    return reply.code(204).send();
+  });
+  app.delete<DeviceParams>('/people/:personId/devices/:deviceId', opts('removePersonDevice'), async (req, reply) => {
+    await inOrg(ctx, req, (db, me) => devices.remove(db, me, req.params.personId, req.params.deviceId));
+    return reply.code(204).send();
+  });
 }

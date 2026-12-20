@@ -6,23 +6,26 @@ import { loginByCode } from '../service/login-code.ts';
 import { login, type LoginInput } from '../service/login.ts';
 import { endSession, sessionsOf } from '../service/sessions.ts';
 import { secondFactorRoutes } from './second-factor.ts';
+import { trustedDeviceRoutes } from './trusted-device.ts';
 
 const opts = (operationId: string) => ({ config: { operationId }, schema: schemaFor(operationId) });
 
 export async function authRoutes(app: FastifyInstance, ctx: ModuleContext): Promise<void> {
-  app.post<{ Body: LoginInput }>('/auth/login', opts('login'), async (req) => {
+  app.post<{ Body: LoginInput }>('/auth/login', opts('login'), async (req, reply) => {
     if (!ctx.pool) throw new Error('База не подключена');
-    return login(ctx.pool, req.body, req.ip ?? null);
+    const out = await login(ctx.pool, req.body, { ip: req.ip ?? null, userAgent: req.headers['user-agent'] });
+    return 'challenge' in out ? reply.code(202).send(out) : out;
   });
-  app.post<{ Body: { code: string } }>('/auth/code', opts('loginByCode'), async (req) => {
+  app.post<{ Body: { code: string; deviceId?: string; deviceName?: string } }>('/auth/code', opts('loginByCode'), async (req) => {
     if (!ctx.pool) throw new Error('База не подключена');
-    return loginByCode(ctx.pool, req.body.code, req.ip ?? null);
+    return loginByCode(ctx.pool, req.body, req.ip ?? null);
   });
   app.post('/auth/logout', opts('logout'), async (req, reply) => {
     await inOrg(ctx, req, (db, me) => logout(db, me));
     return reply.code(204).send();
   });
   secondFactorRoutes(app, ctx);
+  trustedDeviceRoutes(app, ctx);
   app.get('/me/sessions', opts('listMySessions'), async (req) =>
     inOrg(ctx, req, (db, me) => sessionsOf(db, me.userId, me.sessionId)),
   );
