@@ -1,11 +1,12 @@
 import type { PoolClient } from 'pg';
-import { badRequest, conflict, notFound } from '../../../http/errors.ts';
+import { badRequest, conflict } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { onDutyNow, type Service } from '../../services/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, ensure } from './access.ts';
+import { notVisible } from './moved.ts';
 import { resolveService } from './insert.ts';
 import { decideDelivery, dueAt, titleWithHint, type Delivery } from './rules.ts';
 
@@ -44,7 +45,7 @@ export async function classify(
   input: { workTypeId: string; serviceId?: string; expectedVersion?: number },
 ): Promise<repo.Task> {
   const task = await repo.getTaskForUpdate(db, id);
-  if (!task || !allows(me, 'tasks.view', task)) throw notFound();
+  if (!task || !allows(me, 'tasks.view', task)) throw await notVisible(db, me, task);
   if (input.expectedVersion !== undefined && input.expectedVersion !== task.version) {
     throw conflict('Задачу уже изменили, пока вы её смотрели. Обновите карточку и повторите', 'stale_version');
   }

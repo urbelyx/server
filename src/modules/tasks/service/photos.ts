@@ -6,6 +6,7 @@ import type { Principal } from '../../rights/index.ts';
 import * as repo from '../repo/photos.ts';
 import { getTask, getTaskForUpdate, type Task } from '../repo/tasks.ts';
 import { allows, canView } from './access.ts';
+import { notVisible } from './moved.ts';
 import sharp from 'sharp';
 import { cleanPhoto } from './image.ts';
 import { photoPath, saveFile } from './storage.ts';
@@ -17,7 +18,7 @@ const OPEN_FOR_PHOTOS = ['assigned', 'in_progress'];
 
 async function visibleTask(db: PoolClient, me: Principal, taskId: string, lock: boolean): Promise<Task> {
   const task = lock ? await getTaskForUpdate(db, taskId) : await getTask(db, taskId);
-  if (!task || !canView(me, task)) throw notFound();
+  if (!task || !canView(me, task)) throw await notVisible(db, me, task);
   return task;
 }
 

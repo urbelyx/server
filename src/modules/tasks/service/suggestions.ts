@@ -10,6 +10,7 @@ import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/suggestions.ts';
 import { getTask } from '../repo/tasks.ts';
 import { allows, ensure } from './access.ts';
+import { notVisible } from './moved.ts';
 import { classify } from './classify.ts';
 
 const view = (r: repo.SuggestionRow) => ({
@@ -24,7 +25,7 @@ const enabled = async (db: PoolClient) => (await getOrgSettings(db)).aiSuggestio
 export async function listOpen(db: PoolClient, me: Principal, taskId: string | null = null) {
   if (taskId) {
     const task = await getTask(db, taskId);
-    if (!task || !allows(me, 'tasks.view', task)) throw notFound();
+    if (!task || !allows(me, 'tasks.view', task)) throw await notVisible(db, me, task);
   }
   if (!(await enabled(db))) return { items: [] };
   const rows = await repo.openSuggestions(db, taskId);

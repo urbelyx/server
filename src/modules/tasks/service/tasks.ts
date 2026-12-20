@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import { badRequest, forbidden, notFound } from '../../../http/errors.ts';
+import { badRequest, forbidden } from '../../../http/errors.ts';
 import type { Principal } from '../../rights/index.ts';
 import { houseExists } from '../../houses/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
@@ -7,6 +7,7 @@ import { countTasks } from '../repo/counts.ts';
 import { listTasks, type TaskFilters } from '../repo/list.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, canView, listScope, queueScope } from './access.ts';
+import { notVisible } from './moved.ts';
 import { insertPlanned, resolveService } from './insert.ts';
 import { dueAt } from './rules.ts';
 
@@ -35,7 +36,7 @@ export async function create(db: PoolClient, me: Principal, input: TaskInput): P
 
 export async function get(db: PoolClient, me: Principal, id: string): Promise<repo.Task> {
   const task = await repo.getTask(db, id);
-  if (!task || !canView(me, task)) throw notFound();
+  if (!task || !canView(me, task)) throw await notVisible(db, me, task);
   return task;
 }
 

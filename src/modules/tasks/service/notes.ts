@@ -1,12 +1,13 @@
 import type { PoolClient } from 'pg';
 import { attachToNote } from '../repo/photos.ts';
-import { conflict, forbidden, notFound } from '../../../http/errors.ts';
+import { conflict, forbidden } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { namesOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { insertNote, notesOf, type NoteRow } from '../repo/notes.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, canView } from './access.ts';
+import { notVisible } from './moved.ts';
 
 const iso = (v: string | Date) => new Date(v).toISOString();
 
@@ -17,14 +18,14 @@ async function named(db: PoolClient, rows: NoteRow[]) {
 
 export async function listNotes(db: PoolClient, me: Principal, taskId: string) {
   const task = await repo.getTask(db, taskId);
-  if (!task || !canView(me, task)) throw notFound();
+  if (!task || !canView(me, task)) throw await notVisible(db, me, task);
   return { items: await named(db, await notesOf(db, taskId)) };
 }
 
 /** Промежуточный отчёт: статус и версия задачи не меняются, в журнал — только номер записи. */
 export async function addProgress(db: PoolClient, me: Principal, taskId: string, text: string) {
   const task = await repo.getTaskForUpdate(db, taskId);
-  if (!task || !canView(me, task)) throw notFound();
+  if (!task || !canView(me, task)) throw await notVisible(db, me, task);
   // Пишет исполнитель (tasks.complete) или проверяющий — мастер, начальник участка (tasks.confirm).
   if (!allows(me, 'tasks.complete', task) && !allows(me, 'tasks.confirm', task)) throw forbidden();
   if (!['assigned', 'in_progress'].includes(task.status)) {
