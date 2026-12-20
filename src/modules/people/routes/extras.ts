@@ -18,6 +18,9 @@ export function extraRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   app.post<{ Params: Id }>('/people/:personId/push-test', opts('testPersonPush'), async (req, reply) =>
     reply.code(202).send(await inOrg(ctx, req, (db, me) => extras.pushTest(db, me, req.params.personId))),
   );
+  app.get<{ Params: Id }>('/people/:personId/messenger', opts('listPersonMessengers'), async (req) =>
+    inOrg(ctx, req, (db, me) => extras.personMessengers(db, me, req.params.personId)),
+  );
   app.delete<{ Params: Id & { channel: 'max' } }>('/people/:personId/messenger/:channel', opts('unlinkPersonMessenger'), async (req, reply) => {
     await inOrg(ctx, req, (db, me) => extras.unlinkPersonMessenger(db, me, req.params.personId, req.params.channel));
     return reply.code(204).send();

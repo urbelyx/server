@@ -1,5 +1,5 @@
 {
-  "contract": "0.24.0",
+  "contract": "0.25.0",
   "permissions": [
     {
       "code": "self.view",
@@ -633,6 +633,20 @@
       "method": "DELETE",
       "path": "/me/messenger/{channel}",
       "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "listPersonMessengers",
+      "method": "GET",
+      "path": "/people/{personId}/messenger",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "testPersonMessenger",
+      "method": "POST",
+      "path": "/people/{personId}/messenger/{channel}/test",
+      "permission": "people.manage",
       "public": false
     },
     {

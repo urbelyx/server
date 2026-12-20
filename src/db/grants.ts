@@ -19,5 +19,6 @@ export async function grantApp(db: Queryable, role: string): Promise<void> {
     grant execute on function auth.credential_for_login(text), auth.session_for_token(bytea),
       auth.agent_for_token(bytea), auth.connector_for_token(bytea), auth.take_login_code(bytea), auth.challenge_for(bytea),
       auth.start_messenger_login(bytea, bytea, text, text, text, timestamptz),
-      auth.decide_messenger_login(bytea, text, uuid, uuid, text, text), auth.poll_messenger_login(bytea) to ${role};`);
+      auth.decide_messenger_login(bytea, text, uuid, uuid, text, text), auth.poll_messenger_login(bytea),
+      auth.start_messenger_login_match(bytea, bytea, text, text, text, timestamptz, text), auth.messenger_login_match(bytea, text) to ${role};`);
 }

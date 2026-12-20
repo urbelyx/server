@@ -21,7 +21,7 @@ import { healthRoutes } from './modules/health/index.ts';
 import { peopleRoutes } from './modules/people/index.ts';
 import { pushRoutes } from './modules/push/index.ts';
 import { authorize, rightsRoutes, type Principal } from './modules/rights/index.ts';
-import { settingsRoutes } from './modules/settings/index.ts';
+import { getOrgSettings, settingsRoutes } from './modules/settings/index.ts';
 import { housesRoutes } from './modules/houses/index.ts';
 import { referenceRoutes } from './modules/reference/index.ts';
 import { noticesRoutes } from './modules/notices/index.ts';
@@ -105,7 +105,10 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   addAccessHooks(app, opts.authenticate ?? createAuthenticator(ctx.pool, identity));
   addErrorHandlers(app);
   app.register(healthRoutes, { version: opts.version ?? 'dev', pingDb: opts.pingDb });
-  app.register(rightsRoutes);
+  app.register(rightsRoutes, { ...ctx, features: async (db) => {
+    const s = await getOrgSettings(db);
+    return { messengerLogin: s.messengerLogin, aiSuggestions: s.aiSuggestions, residentReplies: s.residentReplies };
+  } });
   app.register(appVersionRoutes, { policy });
   app.register(pushRoutes, ctx);
   app.register(journalRoutes, ctx);

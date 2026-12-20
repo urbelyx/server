@@ -10,6 +10,8 @@ export interface Principal {
   name: string;
   roles: string[];
   memberships: { serviceId: string; serviceName?: string; position: Position }[];
+  /** Логин входа по паролю (для «кто я»). */
+  login?: string | null;
   /** Номер входа — чтобы выход закрывал именно его. */
   sessionId: string | null;
   /** Пароль временный: до смены доступны только смена пароля, выход и «кто я». */
