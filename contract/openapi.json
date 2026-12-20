@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.9.0",
+    "version": "0.10.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n"
   },
   "security": [
@@ -1248,6 +1248,51 @@
         }
       }
     },
+    "/tasks/workload": {
+      "get": {
+        "operationId": "getTaskWorkload",
+        "summary": "Нагрузка исполнителей службы: кому назначить",
+        "description": "Сотрудники службы с числом открытых задач и отметкой «на смене сейчас». Дежурные первыми, затем по нагрузке.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "name": "serviceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Нагрузка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Workload"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/tasks/{taskId}": {
       "get": {
         "operationId": "getTask",
@@ -2211,6 +2256,38 @@
         }
       }
     },
+    "/integration/status": {
+      "get": {
+        "operationId": "getIntegrationStatus",
+        "summary": "Свежесть данных подключений",
+        "description": "Когда агент последний раз выходил на связь и читал каждый поток. Без меток продолжения и текстов ошибок.\n`stale` — агент молчит дольше 15 минут или не достаёт до источника.\n",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "self.view",
+        "responses": {
+          "200": {
+            "description": "Подключения организации",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationStatusList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/integration/topic-codes": {
       "get": {
         "operationId": "listTopicCodes",
@@ -2638,7 +2715,7 @@
         "tags": [
           "houses"
         ],
-        "x-permission": "tasks.view",
+        "x-permission": "services.view",
         "parameters": [
           {
             "name": "q",
@@ -4101,7 +4178,7 @@
               "string",
               "null"
             ],
-            "description": "Код причины, например no_one_on_duty"
+            "description": "Код причины: unknown_topic — тема не распознана; no_one_on_duty — нет дежурного;\nno_area — дом не закреплён за участком (или не найден), задача у диспетчера\n"
           },
           "quiet": {
             "type": "boolean",
@@ -4320,6 +4397,50 @@
           "mine": {
             "type": "integer",
             "description": "Открытые, назначенные мне"
+          }
+        }
+      },
+      "Workload": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "personId",
+                "name",
+                "position",
+                "onDuty",
+                "open",
+                "inProgress"
+              ],
+              "properties": {
+                "personId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "position": {
+                  "$ref": "#/components/schemas/Position"
+                },
+                "onDuty": {
+                  "type": "boolean",
+                  "description": "На смене по графику сейчас"
+                },
+                "open": {
+                  "type": "integer",
+                  "description": "Открытые задачи (назначена и в работе)"
+                },
+                "inProgress": {
+                  "type": "integer"
+                }
+              }
+            }
           }
         }
       },
@@ -5238,6 +5359,67 @@
                   ],
                   "format": "date-time",
                   "description": "Когда последний раз пришёл полный список"
+                }
+              }
+            }
+          }
+        }
+      },
+      "IntegrationStatusList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "connector",
+                "stale",
+                "streams"
+              ],
+              "properties": {
+                "connector": {
+                  "$ref": "#/components/schemas/Connector"
+                },
+                "lastHeartbeatAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "sourceReachable": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "stale": {
+                  "type": "boolean"
+                },
+                "streams": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "stream"
+                    ],
+                    "properties": {
+                      "stream": {
+                        "$ref": "#/components/schemas/Stream"
+                      },
+                      "lastReadAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      }
+                    }
+                  }
                 }
               }
             }
