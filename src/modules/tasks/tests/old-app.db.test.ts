@@ -101,6 +101,14 @@ describe.skipIf(!url)('замечания панели', () => {
     const wt = (await call('admin', 'POST', '/work-types', { code: 'byhouse', title: 'По дому', dueMinutes: 60 })).body.id;
     const task = (await call('od', 'POST', '/tasks', { workTypeId: wt, title: 'Течь', address: { text: 'ул. Домовая, 1', houseId: rows[0].house_id } })).body;
     expect(task.serviceId).toBe(ids.svc);
+    // Служба вида работ без галочки уступает участку дома, с галочкой «важнее участка» — нет.
+    const emergency = (await call('admin', 'POST', '/services', { title: 'Аварийная', deliveryMode: 'manual' })).body.id;
+    const leak = (await call('admin', 'POST', '/work-types', { code: 'leak', title: 'Течь', dueMinutes: 60, serviceId: emergency })).body;
+    const gas = (await call('admin', 'POST', '/work-types', { code: 'gas', title: 'Запах газа', dueMinutes: 60, serviceId: emergency, overHouse: true })).body;
+    expect([leak.overHouse, gas.overHouse]).toEqual([false, true]);
+    const address = { text: 'ул. Домовая, 1', houseId: rows[0].house_id };
+    expect((await call('od', 'POST', '/tasks', { workTypeId: leak.id, title: 'Течь', address })).body.serviceId).toBe(ids.svc);
+    expect((await call('od', 'POST', '/tasks', { workTypeId: gas.id, title: 'Газ', address })).body.serviceId).toBe(emergency);
   });
 
   it('начальник участка пишет ход работы; MAX без чата — «свяжите заново»', async () => {

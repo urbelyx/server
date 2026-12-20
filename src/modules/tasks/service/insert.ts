@@ -9,11 +9,14 @@ import * as repo from '../repo/tasks.ts';
 import { checkEmergency } from './emergency.ts';
 import { decideDelivery, type Delivery } from './rules.ts';
 
-/** Служба задачи: указанная, иначе служба вида работ, иначе служба по умолчанию. */
-/** Служба задачи: указанная → участок дома (как у звонков) → служба вида работ → служба по умолчанию. */
+/**
+ * Служба задачи: указанная → служба вида работ с галочкой «важнее участка» → участок дома (как у звонков)
+ * → служба вида работ → служба по умолчанию.
+ */
 export async function resolveService(db: PoolClient, wt: WorkType | null, serviceId?: string | null, houseId?: string | null): Promise<Service> {
-  const house = !serviceId && houseId ? await serviceOfHouse(db, houseId) : null;
-  const id = serviceId ?? house ?? wt?.serviceId ?? null;
+  const strong = wt?.overHouse ? wt.serviceId : null;
+  const house = !serviceId && !strong && houseId ? await serviceOfHouse(db, houseId) : null;
+  const id = serviceId ?? strong ?? house ?? wt?.serviceId ?? null;
   const service = id ? await getService(db, id) : await getDefaultService(db);
   if (!service) throw badRequest(id ? 'Служба не найдена' : 'Не указана служба и нет службы по умолчанию');
   return service;

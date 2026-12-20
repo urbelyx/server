@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { houseByExternal, resolveHouse } from '../../houses/index.ts';
 import { noticeFromSource } from '../../notices/index.ts';
 import { taskFromCall, type CallState } from '../../tasks/index.ts';
-import { getWorkType } from '../../worktypes/index.ts';
+import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import { findCall, lockDispatch, saveCall } from '../repo/calls.ts';
 import { workTypeForTopic } from '../repo/mappings.ts';
 import { saveStream } from '../repo/state.ts';
@@ -48,12 +48,12 @@ async function toNotice(db: PoolClient, w: Who, c: Call, title: string, houseId:
   return { taskId: null, noticeId: n.noticeId, result: n.result };
 }
 
-async function toTask(db: PoolClient, w: Who, c: Call, wtId: string | null, houseId: string | null, taskId: string | null): Promise<Target> {
+async function toTask(db: PoolClient, w: Who, c: Call, wt: WorkType | null, houseId: string | null, taskId: string | null): Promise<Target> {
   // Дом нужен до выбора службы: участок дома — одно из правил распределения.
   const house = houseId ?? (taskId ? null : await resolveHouse(db, c.address.text));
   const t = await taskFromCall(db, w.orgId, w.actorId, {
-    sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, workTypeId: wtId,
-    serviceId: taskId ? null : await serviceFor(db, w.connector, c.routedTo, house),
+    sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, workTypeId: wt?.id ?? null,
+    serviceId: taskId ? null : await serviceFor(db, w.connector, c.routedTo, house, wt),
     topicLabel: c.topicText ?? c.topicCode, hint: w.hints.get(c) ?? null, text: c.text ?? null,
     address: { houseId: house, text: c.address.text, premise: c.address.premise ?? null, entrance: c.address.entrance ?? null },
     applicantPhone: c.applicantPhone ?? null, externalDueAt: c.externalDueAt ?? null, state: c.state,
@@ -71,7 +71,7 @@ async function acceptCall(db: PoolClient, w: Who, c: Call): Promise<Outcome> {
   const asNotice = existing ? existing.noticeId !== null : Boolean(wt?.notification);
   const target = asNotice
     ? await toNotice(db, w, c, wt?.title ?? c.topicText ?? c.topicCode, houseId)
-    : await toTask(db, w, c, wtId, houseId, existing?.taskId ?? null);
+    : await toTask(db, w, c, wt, houseId, existing?.taskId ?? null);
   const changed = await saveCall(db, {
     orgId: w.orgId, connector: w.connector, externalId: c.externalId, receivedAt: c.receivedAt, topicCode: c.topicCode,
     state: c.state, externalStateCode: c.externalStateCode ?? null, routedTo: c.routedTo ?? null,
