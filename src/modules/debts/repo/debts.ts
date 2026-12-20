@@ -7,7 +7,7 @@ const ROWS = `with cur as (
     where status = 'current' order by period desc, read_at desc limit 1
   ), r as (
     select d.amount, coalesce(d.overdue_months, 0) as m, h.id as house_id, h.service_id,
-      h.address->>'text' as address, h.address_norm,
+      h.address->>'text' as address, h.address_norm, a.premise,
       (d.amount > 0 and coalesce(d.overdue_months, 0) >= $1) as debtor
     from integration.debts d join cur on d.snapshot_id = cur.id
     left join integration.accounts a on a.connector = cur.connector and a.external_id = d.account_external_id
@@ -103,6 +103,42 @@ export async function houses(db: Queryable, q: HouseQuery) {
     houseId: x.houseId, address: x.address ?? '', serviceId: x.serviceId, serviceName: x.serviceName,
     debtors: Number(x.n), amount: money(x.amount), maxMonths: x.maxMonths === null ? null : Number(x.maxMonths),
     longDebtors: Number(x.longDebtors),
+  }));
+  return { items, total: rows[0] ? Number(rows[0].total) : 0 };
+}
+
+export interface PremiseQuery {
+  minMonths: number;
+  houseId?: string;
+  serviceId?: string;
+  words: string[];
+  premise?: string;
+  sort: 'amount' | 'months' | 'address';
+  limit: number;
+  offset: number;
+}
+
+const PREMISE_ORDER = {
+  amount: 'r.amount desc, r.address, r.premise',
+  months: 'r.m desc, r.amount desc',
+  address: "r.address, lpad(coalesce(r.premise, ''), 10, '0')",
+} as const;
+
+export async function premises(db: Queryable, q: PremiseQuery) {
+  const patterns = q.words.map((w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+  const { rows } = await db.query(
+    `${ROWS} select r.house_id as "houseId", coalesce(r.address, '') as address, r.premise, s.title as "serviceName",
+       r.amount, r.m as months, count(*) over () as total
+     from r left join core.services s on s.id = r.service_id
+     where r.debtor and ($2::uuid is null or r.house_id = $2) and ($3::uuid is null or r.service_id = $3)
+       and (cardinality($4::text[]) = 0 or r.address_norm like all ($4::text[]))
+       and ($5::text is null or lower(r.premise) = lower($5))
+     order by ${PREMISE_ORDER[q.sort]} limit $6 offset $7`,
+    [q.minMonths, q.houseId ?? null, q.serviceId ?? null, patterns, q.premise ?? null, q.limit, q.offset],
+  );
+  const items = rows.map((x) => ({
+    houseId: x.houseId, address: x.address, premise: x.premise, serviceName: x.serviceName,
+    amount: money(x.amount), months: Number(x.months),
   }));
   return { items, total: rows[0] ? Number(rows[0].total) : 0 };
 }

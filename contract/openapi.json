@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.17.0",
+    "version": "0.18.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -4494,6 +4494,95 @@
         }
       }
     },
+    "/debts/premises": {
+      "get": {
+        "operationId": "listDebtPremises",
+        "summary": "Должники по квартирам",
+        "description": "Помещения с долгом из последнего снимка, страницами — как раздел «Должники» старого приложения.\nБез ФИО и номеров лицевых счетов. По умолчанию самые большие долги сверху.\n",
+        "tags": [
+          "debts"
+        ],
+        "x-permission": "debts.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MinMonths"
+          },
+          {
+            "name": "houseId",
+            "in": "query",
+            "description": "Только один дом",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "serviceId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Слова адреса; номер квартиры через «кв» (`ленина 5 кв 12`)",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "amount",
+                "months",
+                "address"
+              ],
+              "default": "amount"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Помещения",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PremiseDebtPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/reference/topics": {
       "get": {
         "operationId": "listReferenceTopics",
@@ -8754,6 +8843,79 @@
           "total": {
             "type": "integer",
             "description": "Сколько домов подходит под отбор"
+          }
+        }
+      },
+      "PremiseDebt": {
+        "type": "object",
+        "description": "Долг одного помещения. Без ФИО и номера лицевого счёта.",
+        "required": [
+          "houseId",
+          "address",
+          "premise",
+          "serviceName",
+          "amount",
+          "months"
+        ],
+        "properties": {
+          "houseId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "type": "string",
+            "description": "Адрес дома; пусто — дом не найден в реестре"
+          },
+          "premise": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Квартира или помещение"
+          },
+          "serviceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "months": {
+            "type": "integer",
+            "description": "Месяцев просрочки"
+          }
+        }
+      },
+      "PremiseDebtPage": {
+        "type": "object",
+        "required": [
+          "period",
+          "items",
+          "total"
+        ],
+        "properties": {
+          "period": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PremiseDebt"
+            }
+          },
+          "total": {
+            "type": "integer"
           }
         }
       },
