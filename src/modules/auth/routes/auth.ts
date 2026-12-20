@@ -3,16 +3,24 @@ import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import { changePassword, logout } from '../service/account.ts';
 import { login, type LoginInput } from '../service/login.ts';
+import { endSession, sessionsOf } from '../service/sessions.ts';
 
 const opts = (operationId: string) => ({ config: { operationId }, schema: schemaFor(operationId) });
 
 export async function authRoutes(app: FastifyInstance, ctx: ModuleContext): Promise<void> {
   app.post<{ Body: LoginInput }>('/auth/login', opts('login'), async (req) => {
     if (!ctx.pool) throw new Error('База не подключена');
-    return login(ctx.pool, req.body);
+    return login(ctx.pool, req.body, req.ip ?? null);
   });
   app.post('/auth/logout', opts('logout'), async (req, reply) => {
     await inOrg(ctx, req, (db, me) => logout(db, me));
+    return reply.code(204).send();
+  });
+  app.get('/me/sessions', opts('listMySessions'), async (req) =>
+    inOrg(ctx, req, (db, me) => sessionsOf(db, me.userId, me.sessionId)),
+  );
+  app.delete<{ Params: { sessionId: string } }>('/me/sessions/:sessionId', opts('endMySession'), async (req, reply) => {
+    await inOrg(ctx, req, (db, me) => endSession(db, me, me.userId, req.params.sessionId));
     return reply.code(204).send();
   });
   app.post<{ Body: { currentPassword: string; newPassword: string } }>(

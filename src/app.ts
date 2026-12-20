@@ -5,6 +5,7 @@ import type { ModuleContext } from './http/context.ts';
 import { HttpError } from './http/errors.ts';
 import { contractSchema } from './http/schema.ts';
 import { createAuthenticator } from './http/authenticate.ts';
+import { addRateLimit, limitsFromEnv, type RateLimits } from './http/ratelimit.ts';
 import {
   authRoutes,
   defaultIdentityProvider,
@@ -46,6 +47,10 @@ export interface AppOptions {
   pingDb?: () => Promise<void>;
   /** Версии приложения (обязательное обновление). По умолчанию — из окружения. */
   appVersion?: AppVersion;
+  /** Пределы частоты по адресу. По умолчанию — из окружения. */
+  rateLimits?: RateLimits;
+  /** Каким прокси верить в X-Forwarded-For (TRUST_PROXY: адреса или сети через запятую). */
+  trustProxy?: string | boolean;
 }
 
 const errorBody = (code: string, message: string, requestId: string) => ({ code, message, requestId });
@@ -89,11 +94,12 @@ function addErrorHandlers(app: FastifyInstance) {
 }
 
 export function buildApp(opts: AppOptions = {}): FastifyInstance {
-  const app = Fastify({ logger: false, ajv: { customOptions: { strict: false } } });
+  const app = Fastify({ logger: false, ajv: { customOptions: { strict: false } }, trustProxy: opts.trustProxy ?? false });
   const ctx: ModuleContext = { pool: opts.pool ?? null };
   app.addSchema(contractSchema());
   const policy = opts.appVersion ?? policyFromEnv();
   addVersionHook(app, policy);
+  addRateLimit(app, opts.rateLimits ?? limitsFromEnv());
   const identity = opts.identity ?? (ctx.pool ? defaultIdentityProvider(ctx.pool) : noIdentityProvider);
   addAccessHooks(app, opts.authenticate ?? createAuthenticator(ctx.pool, identity));
   addErrorHandlers(app);

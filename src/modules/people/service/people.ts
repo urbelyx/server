@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { loadContract } from '../../../contract/index.ts';
 import { badRequest, conflict, forbidden, fromDbError, notFound } from '../../../http/errors.ts';
-import { peopleWithLogin, revokeAllFor, setCredentials } from '../../auth/index.ts';
+import { endAllSessions, endSession, loginsOf, peopleWithLogin, revokeAllFor, sessionsOf, setCredentials } from '../../auth/index.ts';
 import { record } from '../../journal/index.ts';
 import { allowsService, serviceFilter, type Principal } from '../../rights/index.ts';
 import * as repo from '../repo/people.ts';
@@ -60,6 +60,24 @@ async function manageable(db: PoolClient, me: Principal, id: string): Promise<re
 export async function credentials(db: PoolClient, me: Principal, id: string, login: string, temp: string) {
   await manageable(db, me, id);
   await setCredentials(db, me, id, login, temp);
+}
+
+/** Входы сотрудника и их завершение (потерян телефон), попытки входа — тому, кто им управляет. */
+export async function sessions(db: PoolClient, me: Principal, id: string) {
+  await manageable(db, me, id);
+  return sessionsOf(db, id, me.sessionId);
+}
+export async function endOne(db: PoolClient, me: Principal, id: string, sessionId: string) {
+  await manageable(db, me, id);
+  await endSession(db, me, id, sessionId);
+}
+export async function endAll(db: PoolClient, me: Principal, id: string) {
+  await manageable(db, me, id);
+  await endAllSessions(db, me, id);
+}
+export async function logins(db: PoolClient, me: Principal, id: string, limit: number) {
+  await manageable(db, me, id);
+  return loginsOf(db, id, limit);
 }
 
 async function saveMemberships(db: PoolClient, me: Principal, personId: string, list: repo.Membership[]) {

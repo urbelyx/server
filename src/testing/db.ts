@@ -81,7 +81,7 @@ export async function setupDb(): Promise<TestDb> {
   appUrl.username = APP_ROLE;
   appUrl.password = APP_PASSWORD;
   const appPool = new pg.Pool({ connectionString: appUrl.toString() });
-  const app = buildApp({ pool: appPool });
+  const app = buildApp({ pool: appPool, rateLimits: { perMinute: 0, loginPerMinute: 0 } });
   await app.ready();
   const close = async () => {
     await app.close();
