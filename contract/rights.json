@@ -1,5 +1,5 @@
 {
-  "contract": "0.25.1",
+  "contract": "0.25.2",
   "permissions": [
     {
       "code": "self.view",
@@ -961,7 +961,7 @@
       "operationId": "addTaskNote",
       "method": "POST",
       "path": "/tasks/{taskId}/notes",
-      "permission": "tasks.complete",
+      "permission": "tasks.view",
       "public": false
     },
     {

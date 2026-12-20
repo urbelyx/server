@@ -22,7 +22,8 @@ export interface MessengerTaskInput {
 /** Создать задачу. Вид работ не определён — задача в очереди службы по умолчанию с пометкой unknown_topic. */
 export async function taskFromMessenger(db: PoolClient, orgId: string, actorId: string, m: MessengerTaskInput): Promise<string> {
   const wt = m.workTypeId ? await getWorkType(db, m.workTypeId) : null;
-  const service = await resolveService(db, wt);
+  // Тема не распознана — к диспетчеру (служба по умолчанию); распознана — участок дома, как у звонков.
+  const service = await resolveService(db, wt, null, wt ? m.address.houseId : null);
   const received = new Date(m.receivedAt);
   return insertPlanned(db, orgId, actorId, {
     workTypeId: wt?.id ?? null, service, title: wt?.title ?? m.fallbackTitle, description: m.text, address: m.address,

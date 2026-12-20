@@ -33,7 +33,8 @@ export async function issue(db: PoolClient, me: Principal, input: PowerJobInput)
   if (!a) throw notFound();
   const cutoff = input.kind === 'cutoff';
   if (cutoff) checkNotice(input.noticeDeliveredOn, input.noticeMethod);
-  const address = a.premise ? `${a.address}, кв. ${a.premise}` : a.address;
+  const flat = a.premise && /^кв/i.test(a.premise.trim()) ? a.premise.trim() : a.premise ? `кв. ${a.premise}` : null;
+  const address = flat ? `${a.address}, ${flat}` : a.address;
   return createPowerTask(db, me, {
     kind: input.kind, accountId: a.id, houseId: a.houseId, address, serviceId: a.serviceId, debt: a.amount, months: a.months,
     powerOffSince: a.powerOffSince, noticeDeliveredOn: cutoff ? input.noticeDeliveredOn! : null,

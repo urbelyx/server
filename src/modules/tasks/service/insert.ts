@@ -1,7 +1,7 @@
 // Общее создание задачи для всех источников: ручная, из звонка внешней системы, позже из MAX.
 import type { PoolClient } from 'pg';
 import { badRequest, fromDbError } from '../../../http/errors.ts';
-import { resolveHouse } from '../../houses/index.ts';
+import { resolveHouse, serviceOfHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { getDefaultService, getService, onDutyNow, type Service } from '../../services/index.ts';
 import type { WorkType } from '../../worktypes/index.ts';
@@ -10,8 +10,10 @@ import { checkEmergency } from './emergency.ts';
 import { decideDelivery, type Delivery } from './rules.ts';
 
 /** Служба задачи: указанная, иначе служба вида работ, иначе служба по умолчанию. */
-export async function resolveService(db: PoolClient, wt: WorkType | null, serviceId?: string | null): Promise<Service> {
-  const id = serviceId ?? wt?.serviceId ?? null;
+/** Служба задачи: указанная → участок дома (как у звонков) → служба вида работ → служба по умолчанию. */
+export async function resolveService(db: PoolClient, wt: WorkType | null, serviceId?: string | null, houseId?: string | null): Promise<Service> {
+  const house = !serviceId && houseId ? await serviceOfHouse(db, houseId) : null;
+  const id = serviceId ?? house ?? wt?.serviceId ?? null;
   const service = id ? await getService(db, id) : await getDefaultService(db);
   if (!service) throw badRequest(id ? 'Служба не найдена' : 'Не указана служба и нет службы по умолчанию');
   return service;

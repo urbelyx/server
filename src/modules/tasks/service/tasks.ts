@@ -23,7 +23,7 @@ export async function create(db: PoolClient, me: Principal, input: TaskInput): P
   const wt = await getWorkType(db, input.workTypeId);
   if (!wt) throw badRequest('Вид работ не найден');
   if (input.address.houseId && !(await houseExists(db, input.address.houseId))) throw badRequest('Дом не найден');
-  const service = await resolveService(db, wt, input.serviceId);
+  const service = await resolveService(db, wt, input.serviceId, input.address.houseId);
   if (!allows(me, 'tasks.create', { serviceId: service.id, assigneeId: null })) throw forbidden();
   const id = await insertPlanned(db, me.orgId, me.userId, {
     workTypeId: wt.id, service, title: input.title, description: input.description ?? null, address: input.address,

@@ -52,7 +52,7 @@ export async function classify(
   if (task.status !== 'new') throw conflict('Вид работ меняется только у задачи в очереди', 'bad_status');
   const wt = await getWorkType(db, input.workTypeId);
   if (!wt) throw badRequest('Вид работ не найден');
-  const service = await resolveService(db, wt, input.serviceId);
+  const service = await resolveService(db, wt, input.serviceId, task.address.houseId);
   ensure(me, 'tasks.assign', { serviceId: service.id, assigneeId: null });
   // «Тихая» задача из прошлого остаётся тихой: иначе срок от старой даты сразу поднял бы её к начальству.
   await apply(db, me.orgId, me.userId, task, wt, service, task.quiet ? { quiet: true } : undefined);
