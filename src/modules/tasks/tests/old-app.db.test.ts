@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { issueAgentKey } from '../../auth/index.ts';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 
 process.env.PHOTOS_DIR = mkdtempSync(join(tmpdir(), 'photos-'));
@@ -28,7 +29,8 @@ const picture = (w: number, h: number) => sharp({ create: { width: w, height: h,
 beforeAll(async () => {
   if (!url) return;
   t = await setupDb();
-  await seedOrg(t, 'Тест старого приложения');
+  const orgId = await seedOrg(t, 'Тест старого приложения');
+  ids.org = orgId;
   ids.svc = (await call('admin', 'POST', '/services', { title: 'ЖЭУ 1', deliveryMode: 'manual', phone: '8 (34775) 0-00-00' })).body.id;
   ids.w = await person('ow', ['worker'], [{ serviceId: ids.svc, position: 'worker' }]);
   ids.w2 = await person('ow2', ['worker'], [{ serviceId: ids.svc, position: 'worker' }]);
@@ -86,5 +88,27 @@ describe.skipIf(!url)('экраны старого приложения', () => 
     expect(items.find((i: { personId: string }) => i.personId === ids.w2).absentUntil).toBe(until);
     const moved = (await call('oc', 'POST', `/people/${ids.w}/tasks/reassign`, { targetId: ids.w2 })).body;
     for (const m of [...moved.moved, ...moved.skipped]) expect(typeof m.number).toBe('number');
+  });
+});
+
+describe.skipIf(!url)('замечания панели', () => {
+  it('ручная заявка по дому участка уходит в службу дома; вид работ без службы', async () => {
+    const agent = (await issueAgentKey(t.appPool, ids.org!, 'агент')).token;
+    const house = { externalId: 'oh1', address: { text: 'ул. Домовая, 1' }, active: true };
+    await t.api.raw('POST', '/integration/houses', { connector: 'accounting', readAt: new Date().toISOString(), items: [house] }, agent);
+    const { rows } = await t.admin.query(`select house_id from core.house_links where org_id = $1 and external_id = 'oh1'`, [ids.org]);
+    await call('admin', 'PUT', '/houses/services', { items: [{ houseId: rows[0].house_id, serviceId: ids.svc }] });
+    const wt = (await call('admin', 'POST', '/work-types', { code: 'byhouse', title: 'По дому', dueMinutes: 60 })).body.id;
+    const task = (await call('od', 'POST', '/tasks', { workTypeId: wt, title: 'Течь', address: { text: 'ул. Домовая, 1', houseId: rows[0].house_id } })).body;
+    expect(task.serviceId).toBe(ids.svc);
+  });
+
+  it('начальник участка пишет ход работы; MAX без чата — «свяжите заново»', async () => {
+    const task = await newTask();
+    await call('oc', 'POST', `/tasks/${task.id}/assign`, { assigneeId: ids.w });
+    expect((await call('oc', 'POST', `/tasks/${task.id}/notes`, { text: 'Созвонился, будет к 15:00' })).status).toBe(201);
+    expect((await call('od', 'POST', `/tasks/${task.id}/notes`, { text: 'нельзя' })).status).toBe(403);
+    await t.admin.query(`insert into core.staff_messengers (org_id, person_id, channel, sender_id) values ($1, $2, 'max', 'old-sender')`, [ids.org, ids.w2]);
+    expect((await call('oc', 'POST', `/people/${ids.w2}/messenger/max/test`)).body.code).toBe('messenger_relink_required');
   });
 });
