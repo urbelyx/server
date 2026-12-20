@@ -79,3 +79,20 @@ describe.skipIf(!url)('долги по домам', () => {
     expect((await dir('/debts/houses?sort=debtors&limit=1')).body).toMatchObject({ total: 2, items: [{ houseId: ids.h2, debtors: 2 }] });
   });
 });
+
+describe.skipIf(!url)('должники по квартирам', () => {
+  it('квартира, долг и месяцы без номера счёта; отбор по дому, квартире, просрочке', async () => {
+    const r = await dir('/debts/premises');
+    expect(r.body.total).toBe(4);
+    expect(r.body.items[0]).toEqual({
+      houseId: ids.h1, address: 'ул. Выдуманная, 1', premise: '1', serviceName: 'ЖЭУ-1', amount: 1000.5, months: 14,
+    });
+    expect(r.body.items).toContainEqual(expect.objectContaining({ houseId: null, address: '', amount: 70 }));
+    expect(JSON.stringify(r.body)).not.toMatch(/00a\d/);
+    expect((await dir(`/debts/premises?houseId=${ids.h2}`)).body.total).toBe(2);
+    expect((await dir('/debts/premises?minMonths=3')).body.total).toBe(2);
+    expect((await dir('/debts/premises?q=придуманная кв 1')).body.total).toBe(2);
+    expect((await dir('/debts/premises?q=выдуманная кв 7')).body.total).toBe(0);
+    expect((await t.api.call('disp', 'GET', '/debts/premises')).status).toBe(403);
+  });
+});

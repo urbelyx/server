@@ -2,10 +2,20 @@ import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import { normalizeAddress } from '../../houses/index.ts';
-import { byMonths, byService, currentSnapshot, houses, totals, type HouseQuery } from '../repo/debts.ts';
+import { byMonths, byService, currentSnapshot, houses, premises, totals, type HouseQuery, type PremiseQuery } from '../repo/debts.ts';
 
 interface SummaryQuery { minMonths?: number }
 type HousesQuery = Partial<Omit<HouseQuery, 'words'>> & { q?: string };
+type PremisesQuery = Partial<Omit<PremiseQuery, 'words' | 'premise'>> & { q?: string };
+
+const words = (text: string) => normalizeAddress(text).split(' ').filter(Boolean).slice(0, 10);
+
+/** «ленина 5 кв 12» → слова адреса и квартира. */
+export function splitPremise(q: string | undefined): { words: string[]; premise?: string } {
+  if (!q) return { words: [] };
+  const m = /(?:^|\s)кв\.?\s*([0-9а-яa-z/-]+)\s*$/iu.exec(q);
+  return m ? { words: words(q.slice(0, m.index)), premise: m[1] } : { words: words(q) };
+}
 
 export async function debtsRoutes(app: FastifyInstance, ctx: ModuleContext): Promise<void> {
   app.get<{ Querystring: SummaryQuery }>(
@@ -24,9 +34,21 @@ export async function debtsRoutes(app: FastifyInstance, ctx: ModuleContext): Pro
     { config: { operationId: 'listDebtHouses' }, schema: schemaFor('listDebtHouses') },
     async (req) => inOrg(ctx, req, async (db) => {
       const q = req.query;
-      const words = q.q ? normalizeAddress(q.q).split(' ').filter(Boolean).slice(0, 10) : [];
       const page = await houses(db, {
-        minMonths: q.minMonths ?? 1, serviceId: q.serviceId, noService: q.noService, words,
+        minMonths: q.minMonths ?? 1, serviceId: q.serviceId, noService: q.noService, words: q.q ? words(q.q) : [],
+        sort: q.sort ?? 'amount', limit: q.limit ?? 50, offset: q.offset ?? 0,
+      });
+      return { period: (await currentSnapshot(db)).period, ...page };
+    }),
+  );
+
+  app.get<{ Querystring: PremisesQuery }>(
+    '/debts/premises',
+    { config: { operationId: 'listDebtPremises' }, schema: schemaFor('listDebtPremises') },
+    async (req) => inOrg(ctx, req, async (db) => {
+      const q = req.query;
+      const page = await premises(db, {
+        minMonths: q.minMonths ?? 1, houseId: q.houseId, serviceId: q.serviceId, ...splitPremise(q.q),
         sort: q.sort ?? 'amount', limit: q.limit ?? 50, offset: q.offset ?? 0,
       });
       return { period: (await currentSnapshot(db)).period, ...page };
