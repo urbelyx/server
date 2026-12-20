@@ -4,6 +4,7 @@ import { schemaFor } from '../../../http/schema.ts';
 import { changePassword, logout } from '../service/account.ts';
 import { login, type LoginInput } from '../service/login.ts';
 import { endSession, sessionsOf } from '../service/sessions.ts';
+import { secondFactorRoutes } from './second-factor.ts';
 
 const opts = (operationId: string) => ({ config: { operationId }, schema: schemaFor(operationId) });
 
@@ -16,6 +17,7 @@ export async function authRoutes(app: FastifyInstance, ctx: ModuleContext): Prom
     await inOrg(ctx, req, (db, me) => logout(db, me));
     return reply.code(204).send();
   });
+  secondFactorRoutes(app, ctx);
   app.get('/me/sessions', opts('listMySessions'), async (req) =>
     inOrg(ctx, req, (db, me) => sessionsOf(db, me.userId, me.sessionId)),
   );

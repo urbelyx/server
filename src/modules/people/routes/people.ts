@@ -53,6 +53,10 @@ function sessionRoutes(app: FastifyInstance, ctx: ModuleContext, opts: Opts): vo
     await inOrg(ctx, req, (db, me) => people.endOne(db, me, req.params.personId, req.params.sessionId));
     return reply.code(204).send();
   });
+  app.delete<{ Params: Id }>('/people/:personId/second-factor', opts('resetPersonSecondFactor'), async (req, reply) => {
+    await inOrg(ctx, req, (db, me) => people.resetTwoStep(db, me, req.params.personId));
+    return reply.code(204).send();
+  });
   app.get<{ Params: Id; Querystring: { limit?: number } }>('/people/:personId/logins', opts('listPersonLogins'), async (req) =>
     inOrg(ctx, req, (db, me) => people.logins(db, me, req.params.personId, req.query.limit ?? 50)),
   );
