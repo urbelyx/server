@@ -77,3 +77,10 @@ export async function updateService(db: Queryable, id: string, f: ServiceFields)
     [id, f.title ?? null, f.deliveryMode ?? null, f.isDefault ?? null, f.escalation !== undefined, ...escalationValues(f)],
   );
 }
+
+/** Названия служб по номерам (для подписей в истории). */
+export async function titlesOf(db: Queryable, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const { rows } = await db.query<{ id: string; title: string }>(`select id, title from core.services where id = any($1::uuid[])`, [ids]);
+  return new Map(rows.map((r) => [r.id, r.title]));
+}

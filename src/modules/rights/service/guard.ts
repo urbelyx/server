@@ -9,7 +9,7 @@ export interface Principal {
   orgId: string;
   name: string;
   roles: string[];
-  memberships: { serviceId: string; position: Position }[];
+  memberships: { serviceId: string; serviceName?: string; position: Position }[];
   /** Номер входа — чтобы выход закрывал именно его. */
   sessionId: string | null;
   /** Пароль временный: до смены доступны только смена пароля, выход и «кто я». */

@@ -99,3 +99,10 @@ export async function membershipOf(db: Queryable, personId: string, serviceId: s
   );
   return rows[0]?.position ?? null;
 }
+
+/** Имена сотрудников по номерам (для подписей в истории). */
+export async function namesOf(db: Queryable, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const { rows } = await db.query<{ id: string; name: string }>(`select id, name from core.people where id = any($1::uuid[])`, [ids]);
+  return new Map(rows.map((r) => [r.id, r.name]));
+}

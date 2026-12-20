@@ -41,12 +41,15 @@ export async function classify(
   db: PoolClient,
   me: Principal,
   id: string,
-  input: { workTypeId: string; serviceId?: string },
+  input: { workTypeId: string; serviceId?: string; expectedVersion?: number },
 ): Promise<repo.Task> {
   const task = await repo.getTaskForUpdate(db, id);
   if (!task || !allows(me, 'tasks.view', task)) throw notFound();
+  if (input.expectedVersion !== undefined && input.expectedVersion !== task.version) {
+    throw conflict('Задачу уже изменили, пока вы её смотрели. Обновите карточку и повторите', 'stale_version');
+  }
   ensure(me, 'tasks.assign', task);
-  if (task.status !== 'new') throw conflict('Вид работ меняется только у задачи в очереди');
+  if (task.status !== 'new') throw conflict('Вид работ меняется только у задачи в очереди', 'bad_status');
   const wt = await getWorkType(db, input.workTypeId);
   if (!wt) throw badRequest('Вид работ не найден');
   const service = await resolveService(db, wt, input.serviceId);

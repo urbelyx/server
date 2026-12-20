@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n"
   },
   "security": [
@@ -974,6 +974,7 @@
           "tasks"
         ],
         "x-permission": "tasks.view",
+        "description": "Метка продолжения (`nextCursor`) действует только с теми же отборами и тем же порядком.\n`total` — сколько всего задач по этим отборам.\n",
         "parameters": [
           {
             "$ref": "#/components/parameters/Cursor"
@@ -984,8 +985,124 @@
           {
             "name": "status",
             "in": "query",
+            "description": "Один или несколько статусов (`status=new&status=assigned`)",
+            "style": "form",
+            "explode": true,
             "schema": {
-              "$ref": "#/components/schemas/TaskStatus"
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "$ref": "#/components/schemas/TaskStatus"
+              }
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Поиск: короткий номер (`1495` или `№1495`), часть адреса, телефона (последние цифры), заголовка или текста обращения\n",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "serviceId",
+            "in": "query",
+            "description": "Только задачи этой службы (ЖЭУ, Аварийная, Электрослужба и т. п.)",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "assigneeId",
+            "in": "query",
+            "description": "Только задачи этого исполнителя («мои» — свой userId из `GET /me`)",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "unassigned",
+            "in": "query",
+            "description": "Только задачи без исполнителя",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "houseId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "manual",
+                "call",
+                "messenger"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Обращение поступило не раньше (receivedAt)",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Обращение поступило раньше этого времени (receivedAt)",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "overdue",
+            "in": "query",
+            "description": "Только открытые задачи с прошедшим сроком",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "quiet",
+            "in": "query",
+            "description": "«Тихие» задачи из прошлого (только учёт). По умолчанию false — их в списке нет; true — только они\n",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "available",
+            "in": "query",
+            "description": "Очередь своих служб, которую можно взять себе (`POST /tasks/{id}/take`): новые без исполнителя.\nДля работника с правом tasks.complete — даже если он видит только свои задачи\n",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "created — новые сверху (по умолчанию). due — срочные сверху: «возможная авария», затем по сроку\n",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created",
+                "due"
+              ],
+              "default": "created"
             }
           },
           {
@@ -1043,6 +1160,11 @@
           "tasks"
         ],
         "x-permission": "tasks.create",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1075,6 +1197,50 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/counts": {
+      "get": {
+        "operationId": "countTasks",
+        "summary": "Счётчики вкладок списка задач",
+        "description": "Числа по своим правам, без «тихих» задач. Отбор serviceId — только по одной службе.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.view",
+        "parameters": [
+          {
+            "name": "serviceId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ответ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCounts"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1121,6 +1287,282 @@
         }
       }
     },
+    "/tasks/{taskId}/history": {
+      "get": {
+        "operationId": "getTaskHistory",
+        "summary": "История задачи: кто, что и когда сделал",
+        "description": "Из журнала действий, старые сверху. Текстов обращения и телефонов в истории нет.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ответ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskHistory"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/resolve": {
+      "post": {
+        "operationId": "resolveTask",
+        "summary": "Закрыть без выезда",
+        "description": "Когда работа не нужна: консультация или решено по телефону. Из статусов new и assigned.\nПовтор или ошибка — это отмена (`cancel`), устная передача аварийной — передача (`transfer`).\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.resolve",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskResolve"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Задача закрыта без выезда",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/transfer": {
+      "post": {
+        "operationId": "transferTask",
+        "summary": "Передать в другую службу",
+        "description": "Из new, assigned, in_progress. Исполнитель снимается, задача доставляется по порядку новой службы.\nПраво tasks.assign нужно над прежней и над новой службой. Срок прежний, если вид работ не меняется.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskTransfer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Задача передана",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/return": {
+      "post": {
+        "operationId": "returnTask",
+        "summary": "Вернуть на доработку",
+        "description": "Из done обратно тому же исполнителю (статус assigned) с причиной. Срок не продлевается.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.confirm",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskReturn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Задача возвращена исполнителю",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/take": {
+      "post": {
+        "operationId": "takeTask",
+        "summary": "Взять задачу себе",
+        "description": "Новая задача без исполнителя из очереди службы, в которой состоит сотрудник. Становится назначенной ему.\nЕсли её уже взял или назначили другому — 409.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.complete",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskVersionCheck"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Задача назначена мне",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/tasks/{taskId}/assign": {
       "post": {
         "operationId": "assignTask",
@@ -1132,6 +1574,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -1187,8 +1632,21 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskVersionCheck"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Задача в работе",
@@ -1229,6 +1687,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -1284,8 +1745,21 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskVersionCheck"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Задача закрыта",
@@ -1327,6 +1801,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -1382,6 +1859,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -2576,6 +3056,16 @@
           "type": "string"
         }
       },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "description": "Ключ операции (8–100 знаков, например UUID), чтобы повтор после обрыва связи не выполнил действие дважды.\nПовтор с тем же ключом возвращает первый ответ. Тот же ключ для другого действия или от другого сотрудника — 409\n",
+        "schema": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 100
+        }
+      },
       "Limit": {
         "name": "limit",
         "in": "query",
@@ -2814,6 +3304,15 @@
           }
         }
       },
+      "Position": {
+        "type": "string",
+        "description": "Место в службе — worker (исполнитель), master (мастер), chief (начальник участка ЖЭУ или начальник службы)",
+        "enum": [
+          "worker",
+          "master",
+          "chief"
+        ]
+      },
       "Me": {
         "type": "object",
         "required": [
@@ -2843,6 +3342,28 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Grant"
+            }
+          },
+          "memberships": {
+            "type": "array",
+            "description": "Свои службы и должность в каждой (для отборов «моя служба»)",
+            "items": {
+              "type": "object",
+              "required": [
+                "serviceId",
+                "serviceName"
+              ],
+              "properties": {
+                "serviceId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "serviceName": {
+                  "type": "string"
+                },
+                "position": {
+                  "$ref": "#/components/schemas/Position"
+                }
+              }
             }
           }
         }
@@ -2911,15 +3432,6 @@
             }
           }
         }
-      },
-      "Position": {
-        "type": "string",
-        "description": "Место в службе — worker (исполнитель), master (мастер), chief (начальник участка ЖЭУ или начальник службы)",
-        "enum": [
-          "worker",
-          "master",
-          "chief"
-        ]
       },
       "Membership": {
         "type": "object",
@@ -3470,10 +3982,20 @@
           }
         }
       },
+      "TaskResolutionKind": {
+        "type": "string",
+        "description": "consultation — консультация, работа не нужна; solved_by_phone — решено по телефону.\nПередано аварийной или электрикам устно — это не закрытие, а передача (`transfer`)\n",
+        "enum": [
+          "consultation",
+          "solved_by_phone"
+        ]
+      },
       "Task": {
         "type": "object",
         "required": [
           "id",
+          "number",
+          "version",
           "orgId",
           "workTypeId",
           "title",
@@ -3490,6 +4012,34 @@
         "properties": {
           "id": {
             "$ref": "#/components/schemas/Id"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Короткий номер для людей, по порядку в организации («№1495»)"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Растёт при каждом изменении задачи. Передайте его в действии как `expectedVersion` —\nесли задачу уже изменил другой, ядро ответит 409 `stale_version`, ничего не меняя\n"
+          },
+          "workTypeTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Название вида работ"
+          },
+          "serviceName": {
+            "type": "string",
+            "description": "Название службы"
+          },
+          "assigneeName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Имя исполнителя"
           },
           "orgId": {
             "$ref": "#/components/schemas/Id"
@@ -3619,7 +4169,40 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Что сделано (при выполнении или при закрытии без выезда)"
+          },
+          "resolution": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskResolutionKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Как закрыта без выезда (`POST /tasks/{id}/resolve`); пусто — обычным порядком"
+          },
+          "cancelReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Причина отмены"
+          },
+          "returnReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Почему последний раз вернули на доработку"
+          },
+          "transferReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Почему последний раз передали в другую службу"
           },
           "createdAt": {
             "type": "string",
@@ -3651,6 +4234,11 @@
               "string",
               "null"
             ]
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Сколько всего задач по этим отборам"
           }
         }
       },
@@ -3688,6 +4276,218 @@
           }
         }
       },
+      "TaskCounts": {
+        "type": "object",
+        "description": "Счётчики вкладок по своим правам, без «тихих» задач",
+        "required": [
+          "open",
+          "needsAttention",
+          "unassigned",
+          "overdue",
+          "inProgress",
+          "awaitingConfirm",
+          "emergency",
+          "mine"
+        ],
+        "properties": {
+          "open": {
+            "type": "integer",
+            "description": "Открытые (new, assigned, in_progress)"
+          },
+          "needsAttention": {
+            "type": "integer",
+            "description": "Нужен человек (программа не смогла решить)"
+          },
+          "unassigned": {
+            "type": "integer",
+            "description": "Новые без исполнителя"
+          },
+          "overdue": {
+            "type": "integer",
+            "description": "Открытые с прошедшим сроком"
+          },
+          "inProgress": {
+            "type": "integer"
+          },
+          "awaitingConfirm": {
+            "type": "integer",
+            "description": "Выполнены, ждут подтверждения"
+          },
+          "emergency": {
+            "type": "integer",
+            "description": "Открытые с пометкой «возможная авария»"
+          },
+          "mine": {
+            "type": "integer",
+            "description": "Открытые, назначенные мне"
+          }
+        }
+      },
+      "TaskHistoryItem": {
+        "type": "object",
+        "required": [
+          "at",
+          "action"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "action": {
+            "type": "string",
+            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate\n"
+          },
+          "actorId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Кто сделал; пусто — программа (приём звонка, подъём по сроку)"
+          },
+          "actorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fromStatus": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "toStatus": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assigneeName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Кому назначена после действия"
+          },
+          "serviceName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Служба после передачи или указания вида работ"
+          },
+          "level": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Уровень подъёма (для escalate)"
+          }
+        }
+      },
+      "TaskHistory": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskHistoryItem"
+            }
+          }
+        }
+      },
+      "ExpectedVersion": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Версия задачи, которую видел человек (`Task.version`). Не совпала — 409 `stale_version`"
+      },
+      "TaskResolve": {
+        "type": "object",
+        "required": [
+          "kind",
+          "note"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TaskResolutionKind"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "Что ответили или что сделано"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
+          }
+        }
+      },
+      "TaskTransfer": {
+        "type": "object",
+        "required": [
+          "serviceId",
+          "reason"
+        ],
+        "properties": {
+          "serviceId": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Новая служба (другой ЖЭУ, Аварийная, Электрослужба)"
+          },
+          "workTypeId": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Новый вид работ, если тема другая. Срок тогда считается заново от поступления"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
+          }
+        }
+      },
+      "TaskReturn": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Что не так — увидит исполнитель"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
+          }
+        }
+      },
+      "TaskVersionCheck": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
+          }
+        }
+      },
       "TaskAssign": {
         "type": "object",
         "required": [
@@ -3696,6 +4496,9 @@
         "properties": {
           "assigneeId": {
             "$ref": "#/components/schemas/Id"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
           }
         }
       },
@@ -3706,6 +4509,9 @@
             "type": "string",
             "maxLength": 2000,
             "description": "Что сделано. Фото — отдельным запросом (позже)"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
           }
         }
       },
@@ -3721,6 +4527,9 @@
           "serviceId": {
             "$ref": "#/components/schemas/Id",
             "description": "Если не указана — служба вида работ, иначе служба по умолчанию"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
           }
         }
       },
@@ -3734,6 +4543,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
           }
         }
       },

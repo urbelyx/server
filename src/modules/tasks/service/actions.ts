@@ -1,60 +1,107 @@
 import type { PoolClient } from 'pg';
-import { conflict, notFound } from '../../../http/errors.ts';
+import { conflict, forbidden, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { membershipOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import * as repo from '../repo/tasks.ts';
-import { allows, ensure } from './access.ts';
+import { canTake, canView, ensure } from './access.ts';
 import { nextStatus, type Action } from './rules.ts';
 
-const PERMISSION: Record<Action, string> = {
+const PERMISSION: Record<Exclude<Action, 'take'>, string> = {
   assign: 'tasks.assign',
   start: 'tasks.complete',
   complete: 'tasks.complete',
   confirm: 'tasks.confirm',
+  return: 'tasks.confirm',
+  resolve: 'tasks.resolve',
   cancel: 'tasks.cancel',
 };
 
-/** Общий ход любого действия: найти под блокировкой, проверить право и статус, изменить, записать в журнал. */
 /** «Тихая» задача из прошлого — только учёт: в работу её не отдать, отменить можно. */
 const QUIET_ALLOWED: Action[] = ['cancel'];
 
+/** Задачу уже изменил другой: человек видел старую версию. */
+export function checkVersion(task: repo.Task, expected: number | undefined): void {
+  if (expected !== undefined && expected !== task.version) {
+    throw conflict('Задачу уже изменили, пока вы её смотрели. Обновите карточку и повторите', 'stale_version');
+  }
+}
+
+/** Найти задачу под блокировкой: не видна — «не найдено»; версия не та — отказ. */
+export async function lockVisible(db: PoolClient, me: Principal, id: string, expected?: number): Promise<repo.Task> {
+  const task = await repo.getTaskForUpdate(db, id);
+  if (!task || !canView(me, task)) throw notFound();
+  checkVersion(task, expected);
+  return task;
+}
+
+/** «Взять себе»: задача своей службы. Если её уже взяли — понятный отказ, а не «не найдено». */
+async function lockForTake(db: PoolClient, me: Principal, id: string, expected?: number): Promise<repo.Task> {
+  const task = await repo.getTaskForUpdate(db, id);
+  if (!task || !me.memberships.some((m) => m.serviceId === task.serviceId)) throw notFound();
+  if (task.assigneeId && task.assigneeId !== me.userId) throw conflict('Задачу уже взял или назначили другому', 'already_taken');
+  checkVersion(task, expected);
+  if (!canTake(me, task) && task.assigneeId !== me.userId) throw forbidden();
+  return task;
+}
+
+function ensureAction(me: Principal, action: Action, task: repo.Task): void {
+  if (action !== 'take') ensure(me, PERMISSION[action], task);
+}
+
+/** Общий ход любого действия: найти под блокировкой, проверить право, версию и статус, изменить, записать в журнал. */
 async function act(
   db: PoolClient,
   me: Principal,
   id: string,
   action: Action,
+  expected: number | undefined,
   change: (task: repo.Task) => Promise<Omit<repo.TaskChange, 'status'>>,
 ): Promise<repo.Task> {
-  const task = await repo.getTaskForUpdate(db, id);
-  if (!task || !allows(me, 'tasks.view', task)) throw notFound();
-  ensure(me, PERMISSION[action], task);
-  if (task.quiet && !QUIET_ALLOWED.includes(action)) throw conflict('Задача из прошлого — только учёт: её можно отменить, но не отдать в работу');
+  const task = action === 'take' ? await lockForTake(db, me, id, expected) : await lockVisible(db, me, id, expected);
+  ensureAction(me, action, task);
+  if (task.quiet && !QUIET_ALLOWED.includes(action)) {
+    throw conflict('Задача из прошлого — только учёт: её можно отменить, но не отдать в работу', 'quiet_task');
+  }
   const status = nextStatus(action, task.status);
   const extra = await change(task);
   await repo.updateTask(db, id, { status, ...extra });
-  const details = { from: task.status, to: status, assigneeId: extra.assigneeId ?? null };
+  const details = { from: task.status, to: status, assigneeId: extra.assigneeId ?? task.assigneeId, resolution: extra.resolution ?? null };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: `tasks.${action}`, objectType: 'task', objectId: id, details });
   return (await repo.getTask(db, id))!;
 }
 
-export function assign(db: PoolClient, me: Principal, id: string, assigneeId: string) {
-  return act(db, me, id, 'assign', async (task) => {
+type V = number | undefined;
+
+export function assign(db: PoolClient, me: Principal, id: string, assigneeId: string, v?: V) {
+  return act(db, me, id, 'assign', v, async (task) => {
     if (!(await membershipOf(db, assigneeId, task.serviceId))) {
-      throw conflict('Исполнитель не состоит в службе задачи или неактивен');
+      throw conflict('Исполнитель не состоит в службе задачи или неактивен', 'not_in_service');
     }
     return { assigneeId, needsAttention: false };
   });
 }
 
-export const start = (db: PoolClient, me: Principal, id: string) =>
-  act(db, me, id, 'start', async () => ({ started: true }));
+/** Взять себе задачу из очереди своей службы. */
+export const take = (db: PoolClient, me: Principal, id: string, v?: V) =>
+  act(db, me, id, 'take', v, async () => ({ assigneeId: me.userId, needsAttention: false }));
 
-export const complete = (db: PoolClient, me: Principal, id: string, note?: string) =>
-  act(db, me, id, 'complete', async () => ({ resultNote: note ?? null }));
+export const start = (db: PoolClient, me: Principal, id: string, v?: V) =>
+  act(db, me, id, 'start', v, async () => ({ started: true }));
 
-export const confirm = (db: PoolClient, me: Principal, id: string) =>
-  act(db, me, id, 'confirm', async () => ({ closed: true }));
+export const complete = (db: PoolClient, me: Principal, id: string, note?: string, v?: V) =>
+  act(db, me, id, 'complete', v, async () => ({ resultNote: note ?? null }));
 
-export const cancel = (db: PoolClient, me: Principal, id: string, reason: string) =>
-  act(db, me, id, 'cancel', async () => ({ cancelReason: reason, closed: true, needsAttention: false }));
+export const confirm = (db: PoolClient, me: Principal, id: string, v?: V) =>
+  act(db, me, id, 'confirm', v, async () => ({ closed: true }));
+
+/** Вернуть выполненную задачу тому же исполнителю с причиной. */
+export const returnTask = (db: PoolClient, me: Principal, id: string, reason: string, v?: V) =>
+  act(db, me, id, 'return', v, async () => ({ returnReason: reason }));
+
+/** Закрыть без выезда: консультация или решено по телефону. */
+export const resolve = (db: PoolClient, me: Principal, id: string, kind: repo.ResolutionKind, note: string, v?: V) =>
+  act(db, me, id, 'resolve', v, async () => ({ resolution: kind, resultNote: note, closed: true, needsAttention: false }));
+
+export const cancel = (db: PoolClient, me: Principal, id: string, reason: string, v?: V) =>
+  act(db, me, id, 'cancel', v, async () => ({ cancelReason: reason, closed: true, needsAttention: false }));

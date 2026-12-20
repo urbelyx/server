@@ -60,3 +60,9 @@ export function schemaFor(operationId: string): Json {
   if (query) out.querystring = query;
   return out;
 }
+
+/** Тело запроса в договоре необязательно — пустое тело проверяется как пустой объект. */
+export function bodyOptional(operationId: string): boolean {
+  const rb = findOp(operationId).requestBody as { required?: boolean } | undefined;
+  return rb !== undefined && rb.required !== true;
+}

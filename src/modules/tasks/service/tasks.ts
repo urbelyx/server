@@ -3,9 +3,10 @@ import { badRequest, forbidden, notFound } from '../../../http/errors.ts';
 import type { Principal } from '../../rights/index.ts';
 import { houseExists } from '../../houses/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
-import { listTasks, type TaskListQuery } from '../repo/list.ts';
+import { countTasks } from '../repo/counts.ts';
+import { listTasks, type TaskFilters } from '../repo/list.ts';
 import * as repo from '../repo/tasks.ts';
-import { allows, listScope } from './access.ts';
+import { allows, canView, listScope, queueScope } from './access.ts';
 import { insertPlanned, resolveService } from './insert.ts';
 import { dueAt } from './rules.ts';
 
@@ -34,10 +35,26 @@ export async function create(db: PoolClient, me: Principal, input: TaskInput): P
 
 export async function get(db: PoolClient, me: Principal, id: string): Promise<repo.Task> {
   const task = await repo.getTask(db, id);
-  if (!task || !allows(me, 'tasks.view', task)) throw notFound();
+  if (!task || !canView(me, task)) throw notFound();
   return task;
 }
 
-export async function list(db: PoolClient, me: Principal, q: Omit<TaskListQuery, 'serviceIds' | 'assigneeId'>) {
-  return listTasks(db, { ...q, ...listScope(me) });
+export interface ListInput extends TaskFilters {
+  available?: boolean;
+  sort?: 'created' | 'due';
+  limit: number;
+  cursor?: string;
+}
+
+/** Список по правам. «Можно взять себе» — новые без исполнителя в своих службах. */
+export async function list(db: PoolClient, me: Principal, q: ListInput) {
+  const { available, ...rest } = q;
+  if (!available) return listTasks(db, { ...rest, scope: listScope(me) });
+  const scope = queueScope(me);
+  if (!scope) throw forbidden();
+  return listTasks(db, { ...rest, status: ['new'], unassigned: true, quiet: false, scope });
+}
+
+export async function counts(db: PoolClient, me: Principal, serviceId?: string) {
+  return countTasks(db, listScope(me), me.userId, serviceId);
 }

@@ -12,7 +12,7 @@ export class HttpError extends Error {
 export const notFound = () => new HttpError(404, 'not_found', 'Не найдено');
 export const forbidden = () => new HttpError(403, 'forbidden', 'Нет права на действие');
 export const badRequest = (message: string) => new HttpError(400, 'bad_request', message);
-export const conflict = (message: string) => new HttpError(409, 'conflict', message);
+export const conflict = (message: string, code = 'conflict') => new HttpError(409, code, message);
 
 const PG: Record<string, () => HttpError> = {
   '23505': () => conflict('Такая запись уже есть'),

@@ -24,27 +24,46 @@ export function decideDelivery(mode: DeliveryMode, onDuty: string[]): Delivery {
   return { ...queue, status: 'assigned', assigneeId: first };
 }
 
-export type Action = 'assign' | 'start' | 'complete' | 'confirm' | 'cancel';
+export type Action = 'assign' | 'take' | 'start' | 'complete' | 'confirm' | 'return' | 'resolve' | 'cancel';
 
 const FROM: Record<Action, TaskStatus[]> = {
   assign: ['new', 'assigned', 'in_progress'],
+  take: ['new'],
   start: ['assigned'],
   complete: ['assigned', 'in_progress'],
   confirm: ['done'],
+  return: ['done'],
+  resolve: ['new', 'assigned'],
   cancel: ['new', 'assigned', 'in_progress'],
 };
 
 const TO: Record<Action, TaskStatus> = {
   assign: 'assigned',
+  take: 'assigned',
   start: 'in_progress',
   complete: 'done',
   confirm: 'closed',
+  return: 'assigned',
+  resolve: 'closed',
   cancel: 'cancelled',
 };
 
-/** Новый статус после действия или отказ, если из текущего статуса так нельзя. */
+const STATUS_RU: Record<TaskStatus, string> = {
+  new: 'новая', assigned: 'назначена', in_progress: 'в работе', done: 'выполнена', closed: 'закрыта', cancelled: 'отменена',
+};
+const ACTION_RU: Record<Action, string> = {
+  assign: 'назначить', take: 'взять себе', start: 'начать работу', complete: 'отметить выполнение',
+  confirm: 'подтвердить', return: 'вернуть на доработку', resolve: 'закрыть без выезда', cancel: 'отменить',
+};
+
+/** Статус словами для текста отказа. */
+export const statusRu = (s: TaskStatus) => STATUS_RU[s];
+
+/** Новый статус после действия или отказ (код bad_status), если из текущего статуса так нельзя. */
 export function nextStatus(action: Action, current: TaskStatus): TaskStatus {
-  if (!FROM[action].includes(current)) throw conflict(`Из статуса ${current} действие ${action} невозможно`);
+  if (!FROM[action].includes(current)) {
+    throw conflict(`Задача ${STATUS_RU[current]} — ${ACTION_RU[action]} нельзя`, 'bad_status');
+  }
   return TO[action];
 }
 
