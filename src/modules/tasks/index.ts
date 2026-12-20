@@ -9,3 +9,5 @@ export { organizationIds } from './repo/escalation.ts';
 export { createPowerTask, markPowerEntered, type PowerTaskInput } from './service/field-work.ts';
 export { checkNotice, ACTIONS as POWER_ACTIONS, type PowerKind } from './service/field-rules.ts';
 export { FIELD_WORK_JSON } from './repo/field-work.ts';
+export { taskForAction } from './service/lookup.ts';
+export { acting } from './routes/common.ts';

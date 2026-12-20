@@ -34,7 +34,7 @@ const POSITIONS: Position[] = ['worker', 'master', 'chief'];
 export async function addPerson(pool: pg.Pool, input: AddPersonInput): Promise<AddPersonResult> {
   if (!LOGIN.test(input.login)) throw new Error('Логин: строчная латиница, цифры, точка, _ и -, от 3 знаков');
   if (input.name.trim().length < 1 || input.name.trim().length > 200) throw new Error('Имя: от 1 до 200 знаков');
-  const known = loadContract().roles.map((r) => r.code).filter((c) => c !== 'agent' && c !== 'messenger');
+  const known = loadContract().roles.map((r) => r.code).filter((c) => c !== 'agent' && c !== 'messenger' && c !== 'assistant');
   if (input.roles.length === 0 || input.roles.some((r) => !known.includes(r))) throw new Error(`Роли из списка: ${known.join(', ')}`);
   if (input.service && !POSITIONS.includes(input.service.position)) throw new Error(`Должность: ${POSITIONS.join(', ')}`);
   const temporaryPassword = randomBytes(12).toString('base64url');

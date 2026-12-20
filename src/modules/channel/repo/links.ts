@@ -43,3 +43,10 @@ export async function openLinks(db: Queryable, limit: number): Promise<LinkRow[]
 export async function markNotified(db: Queryable, taskId: string, status: string): Promise<void> {
   await db.query(`update channel.task_links set notified_status = $2 where task_id = $1`, [taskId, status]);
 }
+
+export async function linkOf(db: Queryable, taskId: string): Promise<LinkRow | null> {
+  const { rows } = await db.query<LinkRow>(
+    `select task_id as "taskId", channel, chat_id as "chatId", number, notified_status as "notifiedStatus"
+     from channel.task_links where task_id = $1`, [taskId]);
+  return rows[0] ?? null;
+}

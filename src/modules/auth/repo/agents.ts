@@ -1,7 +1,7 @@
 import type { Queryable } from '../../../db/pool.ts';
 
 /** Роль ключа подключения: agent — агент учётной системы, messenger — бот мессенджера. */
-export type ConnectorRole = 'agent' | 'messenger';
+export type ConnectorRole = 'agent' | 'messenger' | 'assistant';
 
 export interface AgentRow {
   agent_id: string;

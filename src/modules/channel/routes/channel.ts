@@ -5,6 +5,8 @@ import { schemaFor } from '../../../http/schema.ts';
 import { settle } from '../repo/outbox.ts';
 import { pollOutbox } from '../service/outbox.ts';
 import { acceptEvent, type ChannelEvent } from '../service/process.ts';
+import { replyToResident } from '../service/reply.ts';
+import { acting } from '../../tasks/index.ts';
 
 const opts = (operationId: string) => ({ config: { operationId }, schema: schemaFor(operationId) });
 type Result = { ok: boolean; error?: string | null; retry?: boolean };
@@ -26,5 +28,9 @@ export async function channelRoutes(app: FastifyInstance, ctx: ModuleContext): P
     const done = await inOrg(ctx, req, (db) => settle(db, req.params.messageId, b.ok, b.error ?? null, b.retry ?? false));
     if (!done) throw notFound();
     return reply.code(204).send();
+  });
+  app.post<{ Params: { taskId: string }; Body: { text: string } }>('/tasks/:taskId/resident-reply', opts('replyToResident'), async (req, reply) => {
+    const out = await acting(ctx, req, `resident-reply:${req.params.taskId}`, (db, me) => replyToResident(db, me, req.params.taskId, req.body.text));
+    return reply.code(202).send(out);
   });
 }

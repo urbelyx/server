@@ -6,8 +6,8 @@ import { findPrincipal } from '../modules/people/index.ts';
 import type { Principal } from '../modules/rights/index.ts';
 
 /** Роли программ-подключений. У людей они не действуют. */
-const CONNECTOR_ROLES = new Set(['agent', 'messenger']);
-const CONNECTOR_NAMES: Record<string, string> = { agent: 'Агент подключений', messenger: 'Бот мессенджера' };
+const CONNECTOR_ROLES = new Set(['agent', 'messenger', 'assistant']);
+const CONNECTOR_NAMES: Record<string, string> = { agent: 'Агент подключений', messenger: 'Бот мессенджера', assistant: 'Помощник подсказок' };
 
 /** Подключение (агент, бот): только роль своего ключа, без служб и без входа сотрудника. */
 const connectorPrincipal = (orgId: string, agentId: string, role: string): Principal => ({
