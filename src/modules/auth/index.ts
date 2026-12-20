@@ -16,3 +16,4 @@ export { hashPassword } from './service/password.ts';
 export { issueAgentKey, revokeAgent } from './service/agents.ts';
 export type { ConnectorRole } from './repo/agents.ts';
 export { mustSetUp as mustSetUpSecondFactor, resetFor as resetSecondFactor } from './service/second-factor.ts';
+export { issueCode as issueLoginCode } from './service/login-code.ts';

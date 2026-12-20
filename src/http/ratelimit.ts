@@ -72,10 +72,11 @@ export function addRateLimit(app: FastifyInstance, limits: RateLimits): void {
     if (wait > 0) return tooMany(reply, request.id, wait);
   });
   app.addHook('preValidation', async (request, reply) => {
-    if (request.routeOptions.config.operationId !== 'login') return;
+    const op = request.routeOptions.config.operationId;
+    if (op !== 'login' && op !== 'loginByCode') return;
     const ip = request.ip ?? 'unknown';
     const body = request.body as { login?: unknown } | undefined;
-    const name = typeof body?.login === 'string' ? body.login.trim().toLowerCase() : '';
+    const name = op === 'login' && typeof body?.login === 'string' ? body.login.trim().toLowerCase() : `${op}`;
     const wait = loginAddress.take(ip) || login.take(`${ip}\n${name}`);
     if (wait > 0) return tooMany(reply, request.id, wait);
   });
