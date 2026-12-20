@@ -104,7 +104,7 @@ describe.skipIf(!url)('задачи из звонков', () => {
 
 describe.skipIf(!url)('когда задача из звонка сразу закрыта', () => {
   it('галочка «учитывать закрыто диспетчером»: такая задача создаётся уже закрытой', async () => {
-    expect((await admin('GET', '/settings')).body).toEqual({ honorDispatcherClosed: false, emergencyThreshold: 3, emergencyWindowMinutes: 60 });
+    expect((await admin('GET', '/settings')).body).toEqual({ honorDispatcherClosed: false, emergencyThreshold: 3, emergencyWindowMinutes: 60, secondFactorRoles: [] });
     expect((await disp('PATCH', '/settings', { honorDispatcherClosed: true })).status).toBe(403);
     expect((await admin('PATCH', '/settings', { honorDispatcherClosed: true })).body.honorDispatcherClosed).toBe(true);
     await pushCalls([call('c5', { address: { text: 'ул. Третья, 3' }, state: 'dispatcher_closed' })]);

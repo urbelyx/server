@@ -1,5 +1,5 @@
 {
-  "contract": "0.13.0",
+  "contract": "0.14.0",
   "permissions": [
     {
       "code": "self.view",
@@ -425,6 +425,34 @@
       "public": false
     },
     {
+      "operationId": "getSecondFactor",
+      "method": "GET",
+      "path": "/auth/second-factor",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "disableSecondFactor",
+      "method": "DELETE",
+      "path": "/auth/second-factor",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "startSecondFactorSetup",
+      "method": "POST",
+      "path": "/auth/second-factor/setup",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "confirmSecondFactorSetup",
+      "method": "POST",
+      "path": "/auth/second-factor/confirm",
+      "permission": "self.view",
+      "public": false
+    },
+    {
       "operationId": "listMySessions",
       "method": "GET",
       "path": "/me/sessions",
@@ -519,6 +547,13 @@
       "operationId": "listPersonLogins",
       "method": "GET",
       "path": "/people/{personId}/logins",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "resetPersonSecondFactor",
+      "method": "DELETE",
+      "path": "/people/{personId}/second-factor",
       "permission": "people.manage",
       "public": false
     },

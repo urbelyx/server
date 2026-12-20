@@ -1,7 +1,9 @@
 import type { PoolClient } from 'pg';
 import { loadContract } from '../../../contract/index.ts';
 import { badRequest, conflict, forbidden, fromDbError, notFound } from '../../../http/errors.ts';
-import { endAllSessions, endSession, loginsOf, peopleWithLogin, revokeAllFor, sessionsOf, setCredentials } from '../../auth/index.ts';
+import {
+  endAllSessions, endSession, loginsOf, peopleWithLogin, resetSecondFactor, revokeAllFor, sessionsOf, setCredentials,
+} from '../../auth/index.ts';
 import { record } from '../../journal/index.ts';
 import { allowsService, serviceFilter, type Principal } from '../../rights/index.ts';
 import * as repo from '../repo/people.ts';
@@ -78,6 +80,12 @@ export async function endAll(db: PoolClient, me: Principal, id: string) {
 export async function logins(db: PoolClient, me: Principal, id: string, limit: number) {
   await manageable(db, me, id);
   return loginsOf(db, id, limit);
+}
+
+/** Сбросить второй шаг сотрудника (потерян телефон). */
+export async function resetTwoStep(db: PoolClient, me: Principal, id: string) {
+  await manageable(db, me, id);
+  await resetSecondFactor(db, me, id);
 }
 
 async function saveMemberships(db: PoolClient, me: Principal, personId: string, list: repo.Membership[]) {

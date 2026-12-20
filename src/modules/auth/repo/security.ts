@@ -1,6 +1,6 @@
 import type { Queryable } from '../../../db/pool.ts';
 
-export type LoginResult = 'success' | 'wrong_password' | 'locked';
+export type LoginResult = 'success' | 'wrong_password' | 'wrong_code' | 'locked';
 
 export async function insertLoginEvent(
   db: Queryable, e: { orgId: string; personId: string; result: LoginResult; client: string; ip: string | null },
