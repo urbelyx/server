@@ -1,5 +1,5 @@
 {
-  "contract": "0.20.0",
+  "contract": "0.21.0",
   "permissions": [
     {
       "code": "self.view",
@@ -558,6 +558,13 @@
       "public": false
     },
     {
+      "operationId": "listSpecialties",
+      "method": "GET",
+      "path": "/people/specialties",
+      "permission": "people.view",
+      "public": false
+    },
+    {
       "operationId": "getPerson",
       "method": "GET",
       "path": "/people/{personId}",
@@ -568,6 +575,34 @@
       "operationId": "updatePerson",
       "method": "PATCH",
       "path": "/people/{personId}",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "setAvailability",
+      "method": "PUT",
+      "path": "/people/{personId}/availability",
+      "permission": "duty.manage",
+      "public": false
+    },
+    {
+      "operationId": "setSpecialties",
+      "method": "PUT",
+      "path": "/people/{personId}/specialties",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "reassignTasks",
+      "method": "POST",
+      "path": "/people/{personId}/tasks/reassign",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "testPersonPush",
+      "method": "POST",
+      "path": "/people/{personId}/push-test",
       "permission": "people.manage",
       "public": false
     },

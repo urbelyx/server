@@ -13,7 +13,8 @@ export async function workload(db: PoolClient, me: Principal, serviceId: string)
   const absent = await absentNow(db, rows.map((r) => r.personId));
   const items = rows.map((r) => {
     const kind = absent.get(r.personId);
-    return { ...r, onDuty: duty.has(r.personId), absent: kind !== undefined, ...(kind ? { absenceKind: kind } : {}) };
+    const offline = kind === 'offline';
+    return { ...r, onDuty: duty.has(r.personId), absent: kind !== undefined, offline, ...(kind && !offline ? { absenceKind: kind } : {}) };
   });
   items.sort((a, b) => Number(a.absent) - Number(b.absent) || Number(b.onDuty) - Number(a.onDuty) || a.open - b.open || a.name.localeCompare(b.name, 'ru'));
   return { items };

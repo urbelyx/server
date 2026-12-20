@@ -63,11 +63,16 @@ export async function deleteAbsence(db: Queryable, id: string): Promise<void> {
 }
 
 /** Кто из этих людей отсутствует в момент времени, и по какой причине. */
-export async function absentAt(db: Queryable, personIds: string[], at: string): Promise<Map<string, AbsenceKind>> {
+/** Кто сейчас не может принять задачу: отсутствие по календарю или отметка «не на связи» (kind 'offline'). */
+export async function absentAt(db: Queryable, personIds: string[], at: string): Promise<Map<string, AbsenceKind | 'offline'>> {
   if (personIds.length === 0) return new Map();
-  const { rows } = await db.query<{ personId: string; kind: AbsenceKind }>(
-    `select distinct on (person_id) person_id as "personId", kind from core.absences
-     where person_id = any($1::uuid[]) and starts_at <= $2 and ends_at > $2 order by person_id, starts_at`,
+  const { rows } = await db.query<{ personId: string; kind: AbsenceKind | 'offline' }>(
+    `select distinct on ("personId") "personId", kind from (
+       select person_id as "personId", kind, starts_at as o from core.absences
+       where person_id = any($1::uuid[]) and starts_at <= $2 and ends_at > $2
+       union all
+       select id, 'offline', 'infinity'::timestamptz from core.people where id = any($1::uuid[]) and availability = 'offline'
+     ) x order by "personId", o`,
     [personIds, at],
   );
   return new Map(rows.map((r) => [r.personId, r.kind]));
