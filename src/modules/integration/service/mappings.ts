@@ -5,6 +5,7 @@ import { record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { classifyByDictionary, lockHousesForRecheck, recheckEmergencyGroups } from '../../tasks/index.ts';
 import { lockDispatch } from '../repo/calls.ts';
+import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/mappings.ts';
 import { hintsFor, loadRules } from './hints.ts';
 import { serviceFor } from './route.ts';
@@ -38,7 +39,7 @@ async function applyToOpen(db: PoolClient, me: Principal, quietBefore?: string):
   const groups: string[] = [];
   let applied = 0;
   for (const [i, t] of list.entries()) {
-    const serviceId = await serviceFor(db, t.connector, t.routedTo, t.houseId);
+    const serviceId = await serviceFor(db, t.connector, t.routedTo, t.houseId, await getWorkType(db, t.workTypeId));
     const r = await classifyByDictionary(db, me.orgId, me.userId, t.taskId, t.workTypeId, serviceId, { hint: hints[i], quiet: t.quiet });
     if (r.applied) applied++;
     if (r.leftGroup) groups.push(r.leftGroup);
