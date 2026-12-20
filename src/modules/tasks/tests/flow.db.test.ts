@@ -56,6 +56,11 @@ describe.skipIf(!url)('номер, версия, поиск, счётчики', 
     expect((await q(`№${c.number}`)).items.map((x: { id: string }) => x.id)).toEqual([c.id]);
     expect((await q('Редкая')).items[0].id).toBe(c.id);
     expect((await q('556677')).items.map((x: { id: string }) => x.id)).toEqual([c.id]);
+    expect((await q('8 000 555-66-77')).items.map((x: { id: string }) => x.id)).toEqual([c.id]);
+    const flat = (await call('dispatcher', 'POST', '/tasks', {
+      workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Длинная, 12', premise: 'кв. 54' } })).body;
+    expect((await q('длинная 54')).items.map((x: { id: string }) => x.id)).toEqual([flat.id]);
+    expect((await q('54 длинная')).items.map((x: { id: string }) => x.id)).toEqual([flat.id]);
     const all = (await call('dispatcher', 'GET', '/tasks?limit=1')).body;
     expect(all.total).toBeGreaterThanOrEqual(3);
     expect(all.items).toHaveLength(1);

@@ -47,16 +47,26 @@ class Where {
   }
 }
 
-/** Поиск: номер («1495», «№1495»), последние цифры телефона, часть адреса, заголовка или текста. */
+/** Текст, по которому ищут слова: адрес с помещением, заголовок, текст обращения. */
+const HAYSTACK = `concat_ws(' ', address->>'text', address->>'premise', title, description)`;
+const PHONE = `regexp_replace(coalesce(applicant_phone, ''), '\\D', '', 'g')`;
+
+/**
+ * Поиск: номер («1495», «№1495»); телефон — по последним 10 цифрам (8 и +7 одинаковы) или по хвосту от 4 цифр;
+ * иначе все слова в любом порядке в адресе с помещением, заголовке или тексте («ленина 54» найдёт «Ленина, 12, кв. 54»).
+ */
 function search(w: Where, raw: string): void {
   const q = raw.trim();
   const number = /^№?\s*(\d{1,9})$/.exec(q);
-  const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const digits = q.replace(/\D/g, '');
+  const phoneLike = /^[\d\s()+-]+$/.test(q) && digits.length >= 4;
+  const words = q.split(/[\s,.;]+/).filter(Boolean).slice(0, 8);
+  const esc = (x: string) => `%${x.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   w.add((n) => {
-    const any = [`address->>'text' ilike ${n(like)}`, `title ilike ${n(like)}`, `description ilike ${n(like)}`];
+    const any = [`(${words.map((x) => `${HAYSTACK} ilike ${n(esc(x))}`).join(' and ')})`];
     if (number) any.push(`number = ${n(Number(number[1]))}`);
-    if (digits.length >= 4) any.push(`regexp_replace(coalesce(applicant_phone, ''), '\\D', '', 'g') like ${n(`%${digits}`)}`);
+    if (phoneLike && digits.length >= 10) any.push(`right(${PHONE}, 10) = ${n(digits.slice(-10))}`);
+    else if (phoneLike) any.push(`${PHONE} like ${n(`%${digits}`)}`);
     return `(${any.join(' or ')})`;
   });
 }
