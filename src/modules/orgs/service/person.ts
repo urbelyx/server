@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { loadContract } from '../../../contract/index.ts';
 import { withOrg } from '../../../db/pool.ts';
-import { setCredentials } from '../../auth/index.ts';
+import { personByLogin, setCredentials } from '../../auth/index.ts';
 import { record } from '../../journal/index.ts';
 import { insertPerson, setMemberships } from '../../people/index.ts';
 import type { Position } from '../../rights/index.ts';
@@ -50,5 +50,16 @@ export async function addPerson(pool: pg.Pool, input: AddPersonInput): Promise<A
     await setCredentials(db, { orgId: input.orgId, userId: personId, sessionId: null }, personId, input.login, temporaryPassword);
     await record(db, { orgId: input.orgId, actorId: null, action: 'people.created', objectType: 'person', objectId: personId, details: { serviceId, roles: input.roles } });
     return { personId, serviceId, login: input.login, temporaryPassword };
+  });
+}
+
+/** Новый временный пароль по логину (старый и все входы сотрудника перестают действовать). */
+export async function resetPassword(pool: pg.Pool, orgId: string, login: string): Promise<{ personId: string; temporaryPassword: string }> {
+  const temporaryPassword = randomBytes(12).toString('base64url');
+  return withOrg(pool, orgId, async (db) => {
+    const owner = await personByLogin(db, login);
+    if (!owner || owner.orgId !== orgId) throw new Error('Логин в этой организации не найден');
+    await setCredentials(db, { orgId, userId: owner.personId, sessionId: null }, owner.personId, login, temporaryPassword);
+    return { personId: owner.personId, temporaryPassword };
   });
 }

@@ -8,7 +8,7 @@ export {
   type Identity,
   type IdentityProvider,
 } from './service/identity.ts';
-export { setCredentials, revokeAllFor, peopleWithLogin } from './service/account.ts';
+export { setCredentials, revokeAllFor, peopleWithLogin, personByLogin } from './service/account.ts';
 export { hashPassword } from './service/password.ts';
 export { issueAgentKey, revokeAgent } from './service/agents.ts';
 export type { ConnectorRole } from './repo/agents.ts';
