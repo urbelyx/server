@@ -6,6 +6,8 @@ import type { Principal } from '../../rights/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { canTake, canView, ensure } from './access.ts';
 import { keepNote } from './notes.ts';
+import { fieldWorkOf, saveResult } from '../repo/field-work.ts';
+import { checkResult, type FieldResult } from './field-rules.ts';
 import { nextStatus, type Action } from './rules.ts';
 
 const PERMISSION: Record<Exclude<Action, 'take'>, string> = {
@@ -90,8 +92,11 @@ export const take = (db: PoolClient, me: Principal, id: string, v?: V) =>
 export const start = (db: PoolClient, me: Principal, id: string, v?: V) =>
   act(db, me, id, 'start', v, async () => ({ started: true }));
 
-export const complete = (db: PoolClient, me: Principal, id: string, note?: string, v?: V) =>
+/** Выполнено. У задачи по электроэнергии обязателен результат электромонтёра (показание, пломба). */
+export const complete = (db: PoolClient, me: Principal, id: string, note?: string, v?: V, field?: FieldResult) =>
   act(db, me, id, 'complete', v, async () => {
+    const work = await fieldWorkOf(db, id);
+    if (work) await saveResult(db, id, checkResult(work.kind, field));
     await keepNote(db, me, id, 'complete', note);
     return { resultNote: note ?? null };
   });

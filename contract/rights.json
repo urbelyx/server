@@ -1,5 +1,5 @@
 {
-  "contract": "0.21.0",
+  "contract": "0.22.0",
   "permissions": [
     {
       "code": "self.view",
@@ -130,6 +130,14 @@
       "code": "channel.exchange",
       "title": "Передавать сообщения жителей из мессенджера и забирать ответы (только учётка бота)",
       "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "power.manage",
+      "title": "Выдавать задачи на отключение и подключение электроэнергии должникам",
+      "scopes": [
+        "service",
         "org"
       ]
     }
@@ -313,6 +321,10 @@
         },
         {
           "permission": "debts.view",
+          "scope": "org"
+        },
+        {
+          "permission": "power.manage",
           "scope": "org"
         },
         {
@@ -1129,6 +1141,34 @@
       "method": "GET",
       "path": "/debts/premises",
       "permission": "debts.view",
+      "public": false
+    },
+    {
+      "operationId": "listPowerCandidates",
+      "method": "GET",
+      "path": "/power/candidates",
+      "permission": "power.manage",
+      "public": false
+    },
+    {
+      "operationId": "listPowerJobs",
+      "method": "GET",
+      "path": "/power/jobs",
+      "permission": "power.manage",
+      "public": false
+    },
+    {
+      "operationId": "createPowerJob",
+      "method": "POST",
+      "path": "/power/jobs",
+      "permission": "power.manage",
+      "public": false
+    },
+    {
+      "operationId": "markPowerJobEntered",
+      "method": "POST",
+      "path": "/power/jobs/{taskId}/entered",
+      "permission": "power.manage",
       "public": false
     },
     {

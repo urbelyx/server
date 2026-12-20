@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { schemaFor } from '../../../http/schema.ts';
+import { powerRoutes } from './power.ts';
 import { normalizeAddress } from '../../houses/index.ts';
 import { byMonths, byService, currentSnapshot, houses, premises, totals, type HouseQuery, type PremiseQuery } from '../repo/debts.ts';
 
@@ -18,6 +19,7 @@ export function splitPremise(q: string | undefined): { words: string[]; premise?
 }
 
 export async function debtsRoutes(app: FastifyInstance, ctx: ModuleContext): Promise<void> {
+  powerRoutes(app, ctx);
   app.get<{ Querystring: SummaryQuery }>(
     '/debts/summary',
     { config: { operationId: 'getDebtSummary' }, schema: schemaFor('getDebtSummary') },

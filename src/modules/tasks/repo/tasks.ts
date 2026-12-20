@@ -1,4 +1,5 @@
 import type { Queryable } from '../../../db/pool.ts';
+import { FIELD_WORK_JSON } from './field-work.ts';
 import type { TaskStatus } from '../service/rules.ts';
 
 export interface TaskAddress {
@@ -46,6 +47,7 @@ export interface Task {
   transferReason: string | null;
   createdAt: string;
   closedAt: string | null;
+  fieldWork: unknown;
 }
 
 // Имена — подзапросами, а не соединением: так строка блокируется только в core.tasks, а отборы списка не двусмысленны.
@@ -62,14 +64,14 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   due_at as "dueAt", received_at as "receivedAt", emergency_group as "emergencyGroup", external_due_at as "externalDueAt",
   external_state as "externalState", result_note as "resultNote", resolution_kind as resolution,
   cancel_reason as "cancelReason", return_reason as "returnReason", transfer_reason as "transferReason",
-  created_at as "createdAt", closed_at as "closedAt"
+  created_at as "createdAt", closed_at as "closedAt", ${FIELD_WORK_JSON} as "fieldWork"
   from core.tasks`;
 
 export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
   | 'emergencyGroup' | 'quiet' | 'workTypeTitle' | 'serviceName' | 'assigneeName' | 'photoCount' | 'resolution' | 'cancelReason'
-  | 'returnReason' | 'transferReason'
+  | 'returnReason' | 'transferReason' | 'fieldWork'
 > & {
   createdAt: string;
   /** Задача создаётся уже закрытой (например, консультация, закрытая диспетчером). */

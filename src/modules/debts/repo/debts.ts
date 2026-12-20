@@ -2,12 +2,12 @@
 import type { Queryable } from '../../../db/pool.ts';
 
 /** Строки снимка с домом и участком. $1 — minMonths. Правило строк базы оставляет только свою организацию. */
-const ROWS = `with cur as (
+export const ROWS = `with cur as (
     select id, period, read_at, connector from integration.debt_snapshots
     where status = 'current' order by period desc, read_at desc limit 1
   ), r as (
     select d.amount, coalesce(d.overdue_months, 0) as m, h.id as house_id, h.service_id,
-      h.address->>'text' as address, h.address_norm, a.premise,
+      h.address->>'text' as address, h.address_norm, a.premise, d.power_off_since, a.id as account_id,
       (d.amount > 0 and coalesce(d.overdue_months, 0) >= $1) as debtor
     from integration.debts d join cur on d.snapshot_id = cur.id
     left join integration.accounts a on a.connector = cur.connector and a.external_id = d.account_external_id
@@ -128,7 +128,7 @@ export async function premises(db: Queryable, q: PremiseQuery) {
   const patterns = q.words.map((w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
   const { rows } = await db.query(
     `${ROWS} select r.house_id as "houseId", coalesce(r.address, '') as address, r.premise, s.title as "serviceName",
-       r.amount, r.m as months, count(*) over () as total
+       r.amount, r.m as months, to_char(r.power_off_since, 'YYYY-MM-DD') as "powerOffSince", count(*) over () as total
      from r left join core.services s on s.id = r.service_id
      where r.debtor and ($2::uuid is null or r.house_id = $2) and ($3::uuid is null or r.service_id = $3)
        and (cardinality($4::text[]) = 0 or r.address_norm like all ($4::text[]))
@@ -138,7 +138,7 @@ export async function premises(db: Queryable, q: PremiseQuery) {
   );
   const items = rows.map((x) => ({
     houseId: x.houseId, address: x.address, premise: x.premise, serviceName: x.serviceName,
-    amount: money(x.amount), months: Number(x.months),
+    amount: money(x.amount), months: Number(x.months), powerOffSince: x.powerOffSince ?? null,
   }));
   return { items, total: rows[0] ? Number(rows[0].total) : 0 };
 }

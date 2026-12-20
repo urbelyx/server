@@ -6,3 +6,6 @@ export { taskFromMessenger, taskBriefs, type MessengerTaskInput, type TaskBrief 
 export { lockHousesForRecheck, recheckEmergencyGroups } from './service/emergency.ts';
 export { pushBriefs, type PushBrief } from './service/push-brief.ts';
 export { organizationIds } from './repo/escalation.ts';
+export { createPowerTask, markPowerEntered, type PowerTaskInput } from './service/field-work.ts';
+export { checkNotice, ACTIONS as POWER_ACTIONS, type PowerKind } from './service/field-rules.ts';
+export { FIELD_WORK_JSON } from './repo/field-work.ts';
