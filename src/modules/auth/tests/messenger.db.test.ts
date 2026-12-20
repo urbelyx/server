@@ -84,6 +84,9 @@ describe.skipIf(!url)('вход через MAX', () => {
     expect((await botSaid())[0]).toContain('не привязан');
   });
 
+});
+
+describe.skipIf(!url)('вход через MAX: отказы', () => {
   it('устаревшая ссылка не подтверждается; отключённый сотрудник не входит', async () => {
     const worker = await t.api.raw('POST', '/auth/login', { login: `max.${run}`, password: 'Новый-пароль-22', client: 'android' });
     await started('u-w', (await t.api.raw('POST', '/me/messenger', undefined, worker.body.token)).body.start);
