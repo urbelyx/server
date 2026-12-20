@@ -1,5 +1,5 @@
 {
-  "contract": "0.23.0",
+  "contract": "0.24.0",
   "permissions": [
     {
       "code": "self.view",
@@ -129,6 +129,13 @@
     {
       "code": "channel.exchange",
       "title": "Передавать сообщения жителей из мессенджера и забирать ответы (только учётка бота)",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "ai.propose",
+      "title": "Предлагать подсказки к задачам (только учётка помощника)",
       "scopes": [
         "org"
       ]
@@ -398,6 +405,16 @@
           "scope": "org"
         }
       ]
+    },
+    {
+      "code": "assistant",
+      "title": "Помощник подсказок (не человек)",
+      "grants": [
+        {
+          "permission": "ai.propose",
+          "scope": "org"
+        }
+      ]
     }
   ],
   "operations": [
@@ -539,6 +556,41 @@
       "method": "DELETE",
       "path": "/me/device",
       "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "listAiSuggestions",
+      "method": "GET",
+      "path": "/ai/suggestions",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "proposeAiSuggestion",
+      "method": "POST",
+      "path": "/ai/suggestions",
+      "permission": "ai.propose",
+      "public": false
+    },
+    {
+      "operationId": "decideAiSuggestion",
+      "method": "POST",
+      "path": "/ai/suggestions/{suggestionId}/decision",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "listTaskAiSuggestions",
+      "method": "GET",
+      "path": "/tasks/{taskId}/ai-suggestions",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "replyToResident",
+      "method": "POST",
+      "path": "/tasks/{taskId}/resident-reply",
+      "permission": "tasks.assign",
       "public": false
     },
     {
