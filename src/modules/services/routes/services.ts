@@ -3,6 +3,7 @@ import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import type { ServiceFields } from '../repo/services.ts';
 import * as duty from '../service/duty.ts';
+import { absenceRoutes } from './absences.ts';
 import * as services from '../service/services.ts';
 
 type Sid = { serviceId: string };
@@ -22,6 +23,7 @@ export async function servicesRoutes(app: FastifyInstance, ctx: ModuleContext): 
     inOrg(ctx, req, (db, me) => services.update(db, me, req.params.serviceId, req.body)),
   );
   dutyRoutes(app, ctx);
+  absenceRoutes(app, ctx);
 }
 
 function dutyRoutes(app: FastifyInstance, ctx: ModuleContext): void {

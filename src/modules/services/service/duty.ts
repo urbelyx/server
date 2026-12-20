@@ -3,6 +3,7 @@ import { badRequest, conflict, forbidden, fromDbError, notFound } from '../../..
 import { record } from '../../journal/index.ts';
 import { membershipOf } from '../../people/index.ts';
 import { allowsService, type Principal } from '../../rights/index.ts';
+import { absentAt } from '../repo/absences.ts';
 import * as repo from '../repo/duty.ts';
 import { getVisible } from './services.ts';
 
@@ -16,9 +17,17 @@ export async function list(db: PoolClient, me: Principal, serviceId: string, fro
   return repo.listShifts(db, serviceId, start, end);
 }
 
+/** Смены сейчас без отсутствующих (отпуск, больничный и т. п. важнее графика). */
+async function presentNow(db: PoolClient, serviceId: string) {
+  const at = new Date().toISOString();
+  const shifts = await repo.onDutyAt(db, serviceId, at);
+  const absent = await absentAt(db, shifts.map((s) => s.personId), at);
+  return shifts.filter((s) => !absent.has(s.personId));
+}
+
 export async function now(db: PoolClient, me: Principal, serviceId: string) {
   await getVisible(db, me, serviceId);
-  return repo.onDutyAt(db, serviceId, new Date().toISOString());
+  return presentNow(db, serviceId);
 }
 
 export interface ShiftInput {
@@ -47,5 +56,5 @@ export async function remove(db: PoolClient, me: Principal, serviceId: string, i
 
 /** Для доставки задач: кто дежурит в службе сейчас, без проверки прав (решает ядро). */
 export async function onDutyNow(db: PoolClient, serviceId: string): Promise<string[]> {
-  return (await repo.onDutyAt(db, serviceId, new Date().toISOString())).map((s) => s.personId);
+  return (await presentNow(db, serviceId)).map((s) => s.personId);
 }
