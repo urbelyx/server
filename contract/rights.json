@@ -1,5 +1,5 @@
 {
-  "contract": "0.11.0",
+  "contract": "0.12.0",
   "permissions": [
     {
       "code": "self.view",
@@ -541,6 +541,34 @@
       "method": "DELETE",
       "path": "/services/{serviceId}/duty/{shiftId}",
       "permission": "duty.manage",
+      "public": false
+    },
+    {
+      "operationId": "listAbsences",
+      "method": "GET",
+      "path": "/absences",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "createAbsence",
+      "method": "POST",
+      "path": "/absences",
+      "permission": "duty.manage",
+      "public": false
+    },
+    {
+      "operationId": "deleteAbsence",
+      "method": "DELETE",
+      "path": "/absences/{absenceId}",
+      "permission": "duty.manage",
+      "public": false
+    },
+    {
+      "operationId": "listJournal",
+      "method": "GET",
+      "path": "/journal",
+      "permission": "journal.view",
       "public": false
     },
     {

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.11.0",
+    "version": "0.12.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n"
   },
   "security": [
@@ -934,6 +934,262 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/absences": {
+      "get": {
+        "operationId": "listAbsences",
+        "summary": "Отсутствия сотрудников за период",
+        "description": "Охват service — сотрудники своих служб, org — все",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "services.view",
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "serviceId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Начало периода, по умолчанию сейчас",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Конец периода, по умолчанию через 31 день",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Отсутствия, пересекающие период",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AbsenceList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createAbsence",
+        "summary": "Отметить отсутствие сотрудника",
+        "description": "Пока сотрудник отсутствует, ядро не отдаёт ему задачи само (дежурство не действует),\nв нагрузке службы он помечен `absent`. Назначить вручную можно — человек решает сам.\nОхват service — только сотрудникам своих служб.\n",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "duty.manage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AbsenceCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Отсутствие записано",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Absence"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/absences/{absenceId}": {
+      "delete": {
+        "operationId": "deleteAbsence",
+        "summary": "Убрать отметку об отсутствии",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "duty.manage",
+        "parameters": [
+          {
+            "name": "absenceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Отметка убрана"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/journal": {
+      "get": {
+        "operationId": "listJournal",
+        "summary": "Журнал действий",
+        "description": "Новые сверху, страницами. Охват org — вся организация; service — записи о задачах своих служб\nи действия сотрудников своих служб.\n",
+        "tags": [
+          "people"
+        ],
+        "x-permission": "journal.view",
+        "parameters": [
+          {
+            "name": "actorId",
+            "in": "query",
+            "description": "Кто сделал",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "description": "Действие или раздел целиком (`tasks.assign` или `tasks`)",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z_]+(\\.[a-z_]+)?$",
+              "maxLength": 60
+            }
+          },
+          {
+            "name": "objectType",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z_]+$",
+              "maxLength": 40
+            }
+          },
+          {
+            "name": "objectId",
+            "in": "query",
+            "description": "Одна запись (например, задача или сотрудник)",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "taskNumber",
+            "in": "query",
+            "description": "Задача по короткому номеру",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Записи журнала",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -4290,6 +4546,179 @@
           }
         }
       },
+      "AbsenceKind": {
+        "type": "string",
+        "description": "vacation — отпуск, sick — больничный, business_trip — командировка, day_off — отгул, other — другое",
+        "enum": [
+          "vacation",
+          "sick",
+          "business_trip",
+          "day_off",
+          "other"
+        ]
+      },
+      "AbsenceCreate": {
+        "type": "object",
+        "required": [
+          "personId",
+          "kind",
+          "startsAt",
+          "endsAt"
+        ],
+        "properties": {
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AbsenceKind"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Не позже чем через 366 дней после начала"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Пояснение без личных подробностей (не диагноз)"
+          }
+        }
+      },
+      "Absence": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AbsenceCreate"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "personName",
+              "createdAt"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "personName": {
+                "type": "string"
+              },
+              "createdBy": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ]
+      },
+      "AbsenceList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Absence"
+            }
+          }
+        }
+      },
+      "JournalItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "action",
+          "objectType"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actorId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Кто сделал. Пусто — ядро само (подъём по сроку, приём звонков)"
+          },
+          "actorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "action": {
+            "type": "string",
+            "description": "Что сделано, например `tasks.assign`, `auth.login`, `duty.created`"
+          },
+          "objectType": {
+            "type": "string",
+            "description": "С чем — task, person, duty_shift, absence и т. п."
+          },
+          "objectId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "taskNumber": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Номер задачи, если запись о задаче"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "JournalPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JournalItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "WorkType": {
         "type": "object",
         "required": [
@@ -4847,6 +5276,7 @@
                 "name",
                 "position",
                 "onDuty",
+                "absent",
                 "open",
                 "inProgress"
               ],
@@ -4862,7 +5292,14 @@
                 },
                 "onDuty": {
                   "type": "boolean",
-                  "description": "На смене по графику сейчас"
+                  "description": "На смене по графику сейчас (отсутствующий на смене не считается)"
+                },
+                "absent": {
+                  "type": "boolean",
+                  "description": "Сейчас отсутствует (отпуск, больничный, командировка, отгул)"
+                },
+                "absenceKind": {
+                  "$ref": "#/components/schemas/AbsenceKind"
                 },
                 "open": {
                   "type": "integer",
