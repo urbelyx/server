@@ -31,7 +31,7 @@ async function withLogin(db: PoolClient, list: repo.Person[]): Promise<Person[]>
   return list.map((p) => ({ ...p, hasLogin: has.has(p.id) }));
 }
 
-async function load(db: PoolClient, id: string): Promise<Person> {
+export async function load(db: PoolClient, id: string): Promise<Person> {
   const [p] = await withLogin(db, [(await repo.getPerson(db, id))!]);
   return p!;
 }
@@ -52,10 +52,13 @@ export async function get(db: PoolClient, me: Principal, id: string): Promise<Pe
 }
 
 /** Сотрудник, которым можно управлять: виден и все его службы в охвате people.manage. */
-export async function manageable(db: PoolClient, me: Principal, id: string): Promise<repo.Person> {
+export const manageable = (db: PoolClient, me: Principal, id: string) => controllable(db, me, id, 'people.manage');
+
+/** То же для любого права с охватом службы (например, duty.manage). */
+export async function controllable(db: PoolClient, me: Principal, id: string, permission: string): Promise<repo.Person> {
   const p = await repo.getPerson(db, id);
   if (!p || !visible(me, p)) throw notFound();
-  checkServices(me, 'people.manage', p.memberships.map((m) => m.serviceId));
+  checkServices(me, permission, p.memberships.map((m) => m.serviceId));
   return p;
 }
 

@@ -3,6 +3,7 @@ import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import type { ResolutionKind } from '../repo/tasks.ts';
 import * as actions from '../service/actions.ts';
 import { history } from '../service/history.ts';
+import { reassign, type ReassignInput } from '../service/reassign.ts';
 import { addProgress, listNotes } from '../service/notes.ts';
 import * as tasks from '../service/tasks.ts';
 import { transfer, type TransferInput } from '../service/transfer.ts';
@@ -42,5 +43,8 @@ export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   );
   app.post<{ Params: Tid; Body: { text: string } }>('/tasks/:taskId/notes', opts('addTaskNote'), async (req, reply) =>
     reply.code(201).send(await acting(ctx, req, `note:${req.params.taskId}`, (db, me) => addProgress(db, me, req.params.taskId, req.body.text))),
+  );
+  app.post<{ Params: { personId: string }; Body: ReassignInput }>('/people/:personId/tasks/reassign', opts('reassignTasks'), async (req) =>
+    acting(ctx, req, `reassign:${req.params.personId}`, (db, me) => reassign(db, me, req.params.personId, req.body)),
   );
 }

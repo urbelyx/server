@@ -14,11 +14,13 @@ export interface Person {
   roles: string[];
   memberships: Membership[];
   active: boolean;
+  availability: 'available' | 'offline';
+  specialties: string[];
   createdAt: string;
 }
 
 const SELECT = `select p.id, p.org_id as "orgId", p.name, p.phone,
-  p.roles, p.active, p.created_at as "createdAt",
+  p.roles, p.active, p.availability, p.specialties, p.created_at as "createdAt",
   coalesce(json_agg(json_build_object('serviceId', m.service_id, 'position', m.position))
     filter (where m.service_id is not null), '[]') as memberships
   from core.people p left join core.service_members m on m.person_id = p.id`;
@@ -126,4 +128,12 @@ export async function peopleWithRole(db: Queryable, role: string): Promise<Staff
   const { rows } = await db.query<StaffRef>(
     `select id, roles, null as position from core.people where active and $1 = any(roles)`, [role]);
   return rows;
+}
+
+export async function setAvailability(db: Queryable, id: string, availability: Person['availability']): Promise<void> {
+  await db.query(`update core.people set availability = $2 where id = $1`, [id, availability]);
+}
+
+export async function setSpecialties(db: Queryable, id: string, codes: string[]): Promise<void> {
+  await db.query(`update core.people set specialties = $2 where id = $1`, [id, codes]);
 }

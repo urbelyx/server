@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import * as devices from '../service/devices.ts';
+import { extraRoutes } from './extras.ts';
 import * as people from '../service/people.ts';
 
 type Id = { personId: string };
@@ -34,6 +35,7 @@ export async function peopleRoutes(app: FastifyInstance, ctx: ModuleContext): Pr
 
   sessionRoutes(app, ctx, opts);
   deviceRoutes(app, ctx, opts);
+  extraRoutes(app, ctx);
 
   app.patch<{ Params: Id; Body: people.PersonInput }>('/people/:personId', opts('updatePerson'), async (req) =>
     inOrg(ctx, req, (db, me) => people.update(db, me, req.params.personId, req.body)),
