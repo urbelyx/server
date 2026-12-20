@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.10.1",
-    "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n"
+    "version": "0.11.0",
+    "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n"
   },
   "security": [
     {
@@ -220,6 +220,109 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "426": {
+            "$ref": "#/components/responses/UpdateRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/me/device": {
+      "put": {
+        "operationId": "registerDevice",
+        "summary": "Получать уведомления на этот телефон",
+        "description": "Ключ устройства привязывается к текущему входу. После выхода, смены пароля или окончания входа\nуведомления на это устройство больше не идут. Повтор с тем же ключом безопасен.\nУведомления только о работе (без адресов, телефонов и текста жителей) и только сотрудникам.\n",
+        "tags": [
+          "rights"
+        ],
+        "x-permission": "self.view",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRegistration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Устройство записано"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "unregisterDevice",
+        "summary": "Больше не получать уведомления на этот телефон",
+        "tags": [
+          "rights"
+        ],
+        "x-permission": "self.view",
+        "responses": {
+          "204": {
+            "description": "Устройство убрано"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/app/version": {
+      "get": {
+        "operationId": "getAppVersion",
+        "summary": "Последняя и минимальная версия приложения",
+        "description": "Открыт без входа — приложение проверяет версию до входа",
+        "tags": [
+          "system"
+        ],
+        "security": [],
+        "x-public": true,
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "android"
+              ],
+              "default": "android"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Сведения о версиях",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppVersion"
+                }
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1589,6 +1692,201 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/photos": {
+      "get": {
+        "operationId": "listTaskPhotos",
+        "summary": "Фото задачи",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Фото по порядку съёмки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskPhotoList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "addTaskPhoto",
+        "summary": "Приложить фото",
+        "description": "Тело — сам снимок (JPEG или PNG, до 8 МБ), не форма. Приложить может исполнитель задачи\n(или тот, у кого право отмечать выполнение в службе задачи), пока задача назначена или в работе.\nНе больше 10 фото на задачу. Сведения о месте съёмки и устройстве (EXIF) ядро вырезает.\nТелефону лучше уменьшать снимок до 2000 точек по длинной стороне.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.complete",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Фото сохранено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskPhoto"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/BadMediaType"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/photos/{photoId}": {
+      "get": {
+        "operationId": "getTaskPhoto",
+        "summary": "Сам снимок",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/PhotoId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Снимок; не кэшируется",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteTaskPhoto",
+        "summary": "Убрать своё фото",
+        "description": "Только автор и только пока задача назначена или в работе. Запись в журнале остаётся",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.complete",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/PhotoId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Фото убрано"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -3125,6 +3423,14 @@
           "$ref": "#/components/schemas/Id"
         }
       },
+      "PhotoId": {
+        "name": "photoId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
       "Cursor": {
         "name": "cursor",
         "in": "query",
@@ -3211,6 +3517,36 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "TooLarge": {
+        "description": "Файл больше допустимого",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "BadMediaType": {
+        "description": "Не тот вид файла (нужен JPEG или PNG)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "UpdateRequired": {
+        "description": "Эта сборка приложения больше не обслуживается — нужно обновиться",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UpdateRequired"
             }
           }
         }
@@ -3442,6 +3778,97 @@
                 }
               }
             }
+          }
+        }
+      },
+      "AppVersion": {
+        "type": "object",
+        "required": [
+          "platform",
+          "latestBuild",
+          "minBuild"
+        ],
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android"
+            ]
+          },
+          "latestBuild": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Номер сборки последней версии (versionCode). 0 — версия не объявлена"
+          },
+          "latestVersion": {
+            "type": "string",
+            "description": "Название последней версии для людей («2.1.0»)"
+          },
+          "minBuild": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Сборки ниже этой ядро не обслуживает (ответ 426). 0 — обязательного обновления нет"
+          },
+          "downloadUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Где скачать последнюю версию (только https)"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "Контрольная сумма файла установки — приложение сверяет её после скачивания"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Что нового"
+          }
+        }
+      },
+      "UpdateRequired": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "update"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "app_update_required"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "update": {
+            "$ref": "#/components/schemas/AppVersion"
+          }
+        }
+      },
+      "DeviceRegistration": {
+        "type": "object",
+        "required": [
+          "provider",
+          "token"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "fcm"
+            ],
+            "description": "Служба уведомлений. Пока только Firebase (FCM)"
+          },
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_:.\\-]{20,4096}$",
+            "description": "Ключ устройства от службы уведомлений"
           }
         }
       },
@@ -4185,6 +4612,11 @@
             "default": false,
             "description": "«Тихая» задача из прошлого (обращение пришло до запуска разбора): только учёт —\nне доставляется, не поднимается к начальству и не входит в «возможную аварию».\n"
           },
+          "photoCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Сколько фото приложено"
+          },
           "escalationLevel": {
             "type": "integer",
             "minimum": 0,
@@ -4609,6 +5041,65 @@
           }
         }
       },
+      "TaskPhoto": {
+        "type": "object",
+        "required": [
+          "id",
+          "taskId",
+          "authorId",
+          "contentType",
+          "sizeBytes",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "taskId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "authorId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "authorName": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png"
+            ]
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TaskPhotoList": {
+        "type": "object",
+        "required": [
+          "items",
+          "limit"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskPhoto"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Сколько фото можно приложить к одной задаче"
+          }
+        }
+      },
       "TaskAssign": {
         "type": "object",
         "required": [
@@ -4629,7 +5120,7 @@
           "note": {
             "type": "string",
             "maxLength": 2000,
-            "description": "Что сделано. Фото — отдельным запросом (позже)"
+            "description": "Что сделано. Фото — отдельным запросом `POST /tasks/{taskId}/photos` до отметки"
           },
           "expectedVersion": {
             "$ref": "#/components/schemas/ExpectedVersion"

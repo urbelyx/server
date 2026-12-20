@@ -1,5 +1,5 @@
 {
-  "contract": "0.10.1",
+  "contract": "0.11.0",
   "permissions": [
     {
       "code": "self.view",
@@ -425,6 +425,27 @@
       "public": false
     },
     {
+      "operationId": "registerDevice",
+      "method": "PUT",
+      "path": "/me/device",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "unregisterDevice",
+      "method": "DELETE",
+      "path": "/me/device",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "getAppVersion",
+      "method": "GET",
+      "path": "/app/version",
+      "permission": null,
+      "public": true
+    },
+    {
       "operationId": "getRightsCatalog",
       "method": "GET",
       "path": "/rights/catalog",
@@ -610,6 +631,34 @@
       "operationId": "takeTask",
       "method": "POST",
       "path": "/tasks/{taskId}/take",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "listTaskPhotos",
+      "method": "GET",
+      "path": "/tasks/{taskId}/photos",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "addTaskPhoto",
+      "method": "POST",
+      "path": "/tasks/{taskId}/photos",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "getTaskPhoto",
+      "method": "GET",
+      "path": "/tasks/{taskId}/photos/{photoId}",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "deleteTaskPhoto",
+      "method": "DELETE",
+      "path": "/tasks/{taskId}/photos/{photoId}",
       "permission": "tasks.complete",
       "public": false
     },

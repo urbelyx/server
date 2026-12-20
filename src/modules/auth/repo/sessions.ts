@@ -35,3 +35,11 @@ export async function revokeAllSessions(db: Queryable, personId: string, exceptI
     [personId, exceptId],
   );
 }
+
+/** Какие из входов ещё действуют (не закрыты и не просрочены). */
+export async function liveSessionIds(db: Queryable, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const { rows } = await db.query<{ id: string }>(
+    `select id from auth.sessions where id = any($1::uuid[]) and revoked_at is null and expires_at > now()`, [ids]);
+  return new Set(rows.map((r) => r.id));
+}

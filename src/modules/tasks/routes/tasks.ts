@@ -5,6 +5,7 @@ import { classify } from '../service/classify.ts';
 import * as tasks from '../service/tasks.ts';
 import { acting, opts } from './common.ts';
 import { flowRoutes } from './flow.ts';
+import { photoRoutes } from './photos.ts';
 
 type Tid = { taskId: string };
 type V = { expectedVersion?: number };
@@ -21,6 +22,7 @@ export async function tasksRoutes(app: FastifyInstance, ctx: ModuleContext): Pro
   );
   actionRoutes(app, ctx);
   flowRoutes(app, ctx);
+  photoRoutes(app, ctx);
 }
 
 function actionRoutes(app: FastifyInstance, ctx: ModuleContext): void {

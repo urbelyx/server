@@ -1,0 +1,43 @@
+// Виды уведомлений сотрудникам. Только data: показ строит приложение (свой канал Android, короткая строка на
+// заблокированном экране). В уведомлении нет адреса, телефона, имени и текста жителя — только номер и вид работ.
+import type { PushBrief } from '../../tasks/index.ts';
+
+export type PushKind = 'assigned' | 'unassigned' | 'returned' | 'review' | 'escalated' | 'emergency';
+
+interface Spec {
+  title: string;
+  lockText: string;
+  highPriority: boolean;
+  ttlSeconds: number;
+}
+
+const HOUR = 3600;
+export const KINDS: Record<PushKind, Spec> = {
+  assigned: { title: 'Новая заявка', lockText: 'Новая заявка', highPriority: true, ttlSeconds: 24 * HOUR },
+  unassigned: { title: 'Заявка без исполнителя', lockText: 'Заявка без исполнителя', highPriority: false, ttlSeconds: 12 * HOUR },
+  returned: { title: 'Заявку вернули на доработку', lockText: 'Заявку вернули', highPriority: true, ttlSeconds: 24 * HOUR },
+  review: { title: 'Заявка выполнена — проверьте', lockText: 'Ждёт проверки', highPriority: false, ttlSeconds: 24 * HOUR },
+  escalated: { title: 'Заявку никто не взял', lockText: 'Заявка ждёт', highPriority: true, ttlSeconds: 12 * HOUR },
+  emergency: { title: 'Похоже на аварию', lockText: 'Возможная авария', highPriority: true, ttlSeconds: 2 * HOUR },
+};
+
+/** Подъём: уровень 2 — срок прошёл, 3 — долгая просрочка; уровень 1 — не взяли вовремя. */
+function escalatedTitle(level: number): string {
+  return level >= 2 ? 'Заявка просрочена' : KINDS.escalated.title;
+}
+
+export function pushData(kind: PushKind, task: PushBrief, level = 0, sentAt = new Date()): Record<string, string> {
+  const spec = KINDS[kind];
+  const head = kind === 'escalated' ? escalatedTitle(level) : spec.title;
+  return {
+    type: kind,
+    channel: kind,
+    screen: 'task',
+    title: `${head} №${task.number}`,
+    body: (task.workTypeTitle ?? 'Заявка').slice(0, 120),
+    lockText: spec.lockText,
+    taskId: task.id,
+    number: String(task.number),
+    sentAt: sentAt.toISOString(),
+  };
+}

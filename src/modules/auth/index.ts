@@ -10,6 +10,7 @@ export {
 } from './service/identity.ts';
 export { setCredentials, revokeAllFor, peopleWithLogin, personByLogin } from './service/account.ts';
 export { issueTestSession, TEST_LOGIN, TEST_MAX_HOURS } from './service/test-session.ts';
+export { liveSessionIds } from './repo/sessions.ts';
 export { hashPassword } from './service/password.ts';
 export { issueAgentKey, revokeAgent } from './service/agents.ts';
 export type { ConnectorRole } from './repo/agents.ts';

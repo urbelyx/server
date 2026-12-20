@@ -19,6 +19,7 @@ export interface Task {
   workTypeTitle: string | null;
   serviceName: string;
   assigneeName: string | null;
+  photoCount: number;
   title: string;
   description: string | null;
   address: TaskAddress;
@@ -52,6 +53,7 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   (select w.title from core.work_types w where w.id = core.tasks.work_type_id) as "workTypeTitle",
   (select s.title from core.services s where s.id = core.tasks.service_id) as "serviceName",
   (select p.name from core.people p where p.id = core.tasks.assignee_id) as "assigneeName",
+  (select count(*)::int from core.task_photos f where f.task_id = core.tasks.id and f.deleted_at is null) as "photoCount",
   title, description, address,
   applicant_phone as "applicantPhone", service_id as "serviceId", status,
   json_build_object('kind', source_kind, 'externalId', source_external_id) as source,
@@ -66,7 +68,7 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
 export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
-  | 'emergencyGroup' | 'quiet' | 'workTypeTitle' | 'serviceName' | 'assigneeName' | 'resolution' | 'cancelReason'
+  | 'emergencyGroup' | 'quiet' | 'workTypeTitle' | 'serviceName' | 'assigneeName' | 'photoCount' | 'resolution' | 'cancelReason'
   | 'returnReason' | 'transferReason'
 > & {
   createdAt: string;

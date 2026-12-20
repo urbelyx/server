@@ -106,3 +106,24 @@ export async function namesOf(db: Queryable, ids: string[]): Promise<Map<string,
   const { rows } = await db.query<{ id: string; name: string }>(`select id, name from core.people where id = any($1::uuid[])`, [ids]);
   return new Map(rows.map((r) => [r.id, r.name]));
 }
+
+export interface StaffRef {
+  id: string;
+  roles: string[];
+  position: Position | null;
+}
+
+/** Активные сотрудники службы с должностью в ней. */
+export async function staffOfService(db: Queryable, serviceId: string): Promise<StaffRef[]> {
+  const { rows } = await db.query<StaffRef>(
+    `select p.id, p.roles, m.position from core.people p join core.service_members m on m.person_id = p.id
+     where m.service_id = $1 and p.active`, [serviceId]);
+  return rows;
+}
+
+/** Активные сотрудники с ролью (например, директор). */
+export async function peopleWithRole(db: Queryable, role: string): Promise<StaffRef[]> {
+  const { rows } = await db.query<StaffRef>(
+    `select id, roles, null as position from core.people where active and $1 = any(roles)`, [role]);
+  return rows;
+}
