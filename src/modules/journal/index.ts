@@ -1,2 +1,2 @@
 export { record } from './service/journal.ts';
-export { entriesFor, type JournalEntry, type JournalRow } from './repo/journal.ts';
+export { entriesFor, recentEntries, type JournalEntry, type JournalRow, type RecentEntry } from './repo/journal.ts';

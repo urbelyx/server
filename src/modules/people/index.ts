@@ -1,3 +1,6 @@
 export { peopleRoutes } from './routes/people.ts';
 export { findPrincipal } from './repo/principal.ts';
-export { insertPerson, membershipOf, namesOf, setMemberships, type Membership, type Person } from './repo/people.ts';
+export {
+  insertPerson, membershipOf, namesOf, peopleWithRole, setMemberships, staffOfService,
+  type Membership, type Person, type StaffRef,
+} from './repo/people.ts';

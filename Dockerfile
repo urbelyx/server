@@ -18,6 +18,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY contract ./contract
 COPY migrations ./migrations
+# Папка фото (том PHOTOS_DIR): владелец — учётка программы, иначе новый том будет только для root.
+RUN mkdir -p /var/lib/urbelyx/photos && chown node:node /var/lib/urbelyx/photos
 USER node
 EXPOSE 3000
 CMD ["node", "dist/main.js"]

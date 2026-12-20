@@ -1,23 +1,29 @@
-// Фоновые проверки ядра. Каждая запускается раз в минуту; пока прошлый запуск не кончился, новый не начинается.
+// Фоновые проверки ядра: подъём по срокам раз в минуту, уведомления раз в 10 секунд.
+// Пока прошлый запуск проверки не кончился, новый не начинается.
 import type pg from 'pg';
+import { runPush, senderFromEnv } from '../modules/push/index.ts';
 import { runEscalation } from '../modules/tasks/index.ts';
 
-type Job = { name: string; run: (pool: pg.Pool) => Promise<unknown> };
+type Job = { name: string; everyMs: number; run: (pool: pg.Pool) => Promise<unknown> };
 
-const JOBS: Job[] = [{ name: 'escalation', run: (pool) => runEscalation(pool) }];
-
-export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) => void, everyMs = 60_000) {
+export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) => void) {
+  const sender = senderFromEnv();
+  const log = { warn: (m: string) => process.stderr.write(`${m}\n`) };
+  const jobs: Job[] = [
+    { name: 'escalation', everyMs: 60_000, run: (p) => runEscalation(p) },
+    ...(sender ? [{ name: 'push', everyMs: 10_000, run: (p: pg.Pool) => runPush(p, sender, log) }] : []),
+  ];
+  process.stdout.write(sender ? 'Уведомления на телефон включены\n' : 'Уведомления на телефон выключены\n');
   const busy = new Set<string>();
-  const tick = () => {
-    for (const job of JOBS) {
-      if (busy.has(job.name)) continue;
+  const timers = jobs.map((job) =>
+    setInterval(() => {
+      if (busy.has(job.name)) return;
       busy.add(job.name);
       job
         .run(pool)
         .catch((err) => onError(job.name, err))
         .finally(() => busy.delete(job.name));
-    }
-  };
-  const timer = setInterval(tick, everyMs);
-  return () => clearInterval(timer);
+    }, job.everyMs),
+  );
+  return () => timers.forEach(clearInterval);
 }

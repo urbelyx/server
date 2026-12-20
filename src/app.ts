@@ -11,10 +11,12 @@ import {
   noIdentityProvider,
   type IdentityProvider,
 } from './modules/auth/index.ts';
+import { appVersionRoutes, policyFromEnv, updateRequired, type AppVersion } from './modules/appversion/index.ts';
 import { channelRoutes } from './modules/channel/index.ts';
 import { integrationRoutes } from './modules/integration/index.ts';
 import { healthRoutes } from './modules/health/index.ts';
 import { peopleRoutes } from './modules/people/index.ts';
+import { pushRoutes } from './modules/push/index.ts';
 import { authorize, rightsRoutes, type Principal } from './modules/rights/index.ts';
 import { settingsRoutes } from './modules/settings/index.ts';
 import { housesRoutes } from './modules/houses/index.ts';
@@ -41,6 +43,8 @@ export interface AppOptions {
   /** Замена всего входа — только для проверок без базы. */
   authenticate?: (request: FastifyRequest) => Promise<Principal | null>;
   pingDb?: () => Promise<void>;
+  /** Версии приложения (обязательное обновление). По умолчанию — из окружения. */
+  appVersion?: AppVersion;
 }
 
 const errorBody = (code: string, message: string, requestId: string) => ({ code, message, requestId });
@@ -58,14 +62,28 @@ function addAccessHooks(app: FastifyInstance, authenticate: (r: FastifyRequest) 
   });
 }
 
+/** Устаревшая сборка приложения (заголовок X-App-Build ниже минимальной) — 426 до входа и проверки прав. */
+function addVersionHook(app: FastifyInstance, policy: AppVersion) {
+  app.addHook('onRequest', async (request, reply) => {
+    if (!updateRequired(policy, request.headers['x-app-build'], request.routeOptions.config.operationId)) return;
+    const message = 'Эта версия приложения устарела. Установите обновление';
+    return reply.code(426).send({ ...errorBody('app_update_required', message, request.id), update: policy });
+  });
+}
+
+const CLIENT_CODES: Record<number, [string, string]> = {
+  413: ['too_large', 'Файл больше допустимого'],
+  415: ['unsupported_media_type', 'Не тот вид файла'],
+};
+
 function addErrorHandlers(app: FastifyInstance) {
   app.setNotFoundHandler((request, reply) => reply.code(404).send(errorBody('not_found', 'Не найдено', request.id)));
   app.setErrorHandler((err: { statusCode?: number }, request, reply) => {
     if (err instanceof HttpError) return reply.code(err.status).send(errorBody(err.code, err.message, request.id));
     const status = err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
     if (status === 500) request.log.error({ err }, 'ошибка сервера');
-    const code = status === 500 ? 'internal' : 'bad_request';
-    return reply.code(status).send(errorBody(code, status === 500 ? 'Ошибка сервера' : 'Неверный запрос', request.id));
+    const [code, message] = status === 500 ? ['internal', 'Ошибка сервера'] : (CLIENT_CODES[status] ?? ['bad_request', 'Неверный запрос']);
+    return reply.code(status).send(errorBody(code, message, request.id));
   });
 }
 
@@ -73,11 +91,15 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   const app = Fastify({ logger: false, ajv: { customOptions: { strict: false } } });
   const ctx: ModuleContext = { pool: opts.pool ?? null };
   app.addSchema(contractSchema());
+  const policy = opts.appVersion ?? policyFromEnv();
+  addVersionHook(app, policy);
   const identity = opts.identity ?? (ctx.pool ? defaultIdentityProvider(ctx.pool) : noIdentityProvider);
   addAccessHooks(app, opts.authenticate ?? createAuthenticator(ctx.pool, identity));
   addErrorHandlers(app);
   app.register(healthRoutes, { version: opts.version ?? 'dev', pingDb: opts.pingDb });
   app.register(rightsRoutes);
+  app.register(appVersionRoutes, { policy });
+  app.register(pushRoutes, ctx);
   app.register(authRoutes, ctx);
   app.register(peopleRoutes, ctx);
   app.register(servicesRoutes, ctx);

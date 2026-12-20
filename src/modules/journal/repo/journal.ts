@@ -35,3 +35,18 @@ export async function entriesFor(db: Queryable, objectType: string, objectId: st
   );
   return rows;
 }
+
+export interface RecentEntry extends JournalRow {
+  id: string;
+  objectId: string | null;
+}
+
+/** Свежие записи с данными действиями, старые сверху (для разбора событий, например уведомлений). */
+export async function recentEntries(db: Queryable, actions: string[], since: string, limit = 500): Promise<RecentEntry[]> {
+  const { rows } = await db.query<RecentEntry>(
+    `select id, created_at as at, actor_id as "actorId", action, object_id as "objectId", details from audit.journal
+     where action = any($1::text[]) and created_at >= $2 order by created_at, id limit $3`,
+    [actions, since, limit],
+  );
+  return rows;
+}
