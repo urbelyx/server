@@ -18,3 +18,5 @@ export type { ConnectorRole } from './repo/agents.ts';
 export { resetFor as resetSecondFactor } from './service/second-factor.ts';
 export { approveDevice, approversOf, devicesOfPerson, listDevices, removeDevice, sessionGate } from './service/devices.ts';
 export { issueCode as issueLoginCode } from './service/login-code.ts';
+export { unlink as unlinkMessenger } from './service/messenger.ts';
+export { staffStart } from './service/messenger-bot.ts';

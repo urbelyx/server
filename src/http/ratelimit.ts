@@ -73,7 +73,7 @@ export function addRateLimit(app: FastifyInstance, limits: RateLimits): void {
   });
   app.addHook('preValidation', async (request, reply) => {
     const op = request.routeOptions.config.operationId;
-    if (op !== 'login' && op !== 'loginByCode') return;
+    if (op !== 'login' && op !== 'loginByCode' && op !== 'startMessengerLogin') return;
     const ip = request.ip ?? 'unknown';
     const body = request.body as { login?: unknown } | undefined;
     const name = op === 'login' && typeof body?.login === 'string' ? body.login.trim().toLowerCase() : `${op}`;

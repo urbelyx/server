@@ -1,5 +1,5 @@
 {
-  "contract": "0.22.0",
+  "contract": "0.23.0",
   "permissions": [
     {
       "code": "self.view",
@@ -539,6 +539,55 @@
       "method": "DELETE",
       "path": "/me/device",
       "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "listMessengerChannels",
+      "method": "GET",
+      "path": "/auth/messenger/channels",
+      "permission": null,
+      "public": true
+    },
+    {
+      "operationId": "startMessengerLogin",
+      "method": "POST",
+      "path": "/auth/messenger/start",
+      "permission": null,
+      "public": true
+    },
+    {
+      "operationId": "pollMessengerLogin",
+      "method": "POST",
+      "path": "/auth/messenger/poll",
+      "permission": null,
+      "public": true
+    },
+    {
+      "operationId": "listMyMessengers",
+      "method": "GET",
+      "path": "/me/messenger",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "linkMyMessenger",
+      "method": "POST",
+      "path": "/me/messenger",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "unlinkMyMessenger",
+      "method": "DELETE",
+      "path": "/me/messenger/{channel}",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "unlinkPersonMessenger",
+      "method": "DELETE",
+      "path": "/people/{personId}/messenger/{channel}",
+      "permission": "people.manage",
       "public": false
     },
     {
