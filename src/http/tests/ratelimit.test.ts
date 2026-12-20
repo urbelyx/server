@@ -38,6 +38,9 @@ describe('ограничение частоты по адресу', () => {
     await app.close();
   });
 
+});
+
+describe('ограничение частоты: вход и прокси', () => {
   it('вход: предел на логин с адреса, другой логин с того же адреса входит; по адресу — общий мягкий предел', async () => {
     const app = buildApp({ rateLimits: { perMinute: 100, loginPerMinute: 2, loginPerAddressMinute: 5 }, authenticate: async () => null });
     const login = (name: string) => app.inject({ method: 'POST', url: '/auth/login', payload: { login: name, password: 'p', client: 'web' } });
