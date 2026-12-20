@@ -63,7 +63,8 @@ function search(w: Where, raw: string): void {
   const words = q.split(/[\s,.;]+/).filter(Boolean).slice(0, 8);
   const esc = (x: string) => `%${x.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   w.add((n) => {
-    const any = [`(${words.map((x) => `${HAYSTACK} ilike ${n(esc(x))}`).join(' and ')})`];
+    // Одни знаки препинания — слов нет: такое ничего не находит (кроме номера и телефона ниже).
+    const any = words.length ? [`(${words.map((x) => `${HAYSTACK} ilike ${n(esc(x))}`).join(' and ')})`] : ['false'];
     if (number) any.push(`number = ${n(Number(number[1]))}`);
     if (phoneLike && digits.length >= 10) any.push(`right(${PHONE}, 10) = ${n(digits.slice(-10))}`);
     else if (phoneLike) any.push(`${PHONE} like ${n(`%${digits}`)}`);
