@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { schemaFor } from '../../../http/schema.ts';
-import { saveHeartbeat, readState, type HeartbeatRow } from '../repo/state.ts';
+import { saveHeartbeat, readState, readStatus, type HeartbeatRow } from '../repo/state.ts';
 import type { BatchMeta } from '../service/batch.ts';
 import { pushCalls } from '../service/calls.ts';
 import { pushDebtSnapshot, type DebtBatch } from '../service/debts.ts';
@@ -45,4 +45,6 @@ export async function pushRoutes(app: FastifyInstance, ctx: ModuleContext): Prom
   app.get<{ Querystring: { connector: string } }>('/integration/state', stateOpts, async (req) =>
     inOrg(ctx, req, (db) => readState(db, req.query.connector)),
   );
+  const statusOpts = { config: { operationId: 'getIntegrationStatus' }, schema: schemaFor('getIntegrationStatus') };
+  app.get('/integration/status', statusOpts, async (req) => inOrg(ctx, req, (db) => readStatus(db)));
 }

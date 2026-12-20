@@ -54,7 +54,7 @@ async function createFromCall(
     applicantPhone: c.applicantPhone, source: { kind: 'call', externalId: c.sourceId },
     dueAt: wt ? dueAt(received, wt.dueMinutes) : (c.externalDueAt ?? dueAt(received, DAY_MIN)), receivedAt: c.receivedAt,
     externalDueAt: c.externalDueAt, externalState: c.state, finalStatus: closed ? 'closed' : undefined,
-    attention: wt ? undefined : 'unknown_topic',
+    attention: !wt ? 'unknown_topic' : !c.serviceId && service.isDefault ? 'no_area' : undefined,
   });
 }
 

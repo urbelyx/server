@@ -5,6 +5,7 @@ import * as actions from '../service/actions.ts';
 import { history } from '../service/history.ts';
 import * as tasks from '../service/tasks.ts';
 import { transfer, type TransferInput } from '../service/transfer.ts';
+import { workload } from '../service/workload.ts';
 import { acting, opts } from './common.ts';
 
 type Tid = { taskId: string };
@@ -14,6 +15,9 @@ type V = { expectedVersion?: number };
 export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   app.get<{ Querystring: { serviceId?: string } }>('/tasks/counts', opts('countTasks'), async (req) =>
     inOrg(ctx, req, (db, me) => tasks.counts(db, me, req.query.serviceId)),
+  );
+  app.get<{ Querystring: { serviceId: string } }>('/tasks/workload', opts('getTaskWorkload'), async (req) =>
+    inOrg(ctx, req, (db, me) => workload(db, me, req.query.serviceId)),
   );
   app.get<{ Params: Tid }>('/tasks/:taskId/history', opts('getTaskHistory'), async (req) =>
     inOrg(ctx, req, (db, me) => history(db, me, req.params.taskId)),

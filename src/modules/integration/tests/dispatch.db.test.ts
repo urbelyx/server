@@ -105,7 +105,8 @@ describe.skipIf(!url)('задачи из новых звонков', () => {
     expect((await taskOf('p1')).service_id).toBe(ids.avar);
     expect((await taskOf('p2')).service_id).toBe(ids.zheu1);
     expect((await taskOf('p3')).service_id).toBe(ids.zheu2);
-    expect((await taskOf('p4')).service_id).toBe(ids.disp);
+    expect(await taskOf('p4')).toMatchObject({ service_id: ids.disp, needs_attention: true, attention_reason: 'no_area' });
+    expect(await taskOf('p2')).toMatchObject({ needs_attention: false });
   });
 
   it('уточнение в заголовке, текст оператора сохранён; неоднозначное — без уточнения', async () => {

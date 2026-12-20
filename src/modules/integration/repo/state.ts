@@ -62,3 +62,21 @@ export async function readState(db: Queryable, connector: string) {
   );
   return { connector, lastHeartbeatAt: hb.rows[0]?.at ?? null, streams: streams.rows };
 }
+
+const STALE_MINUTES = 15;
+
+/** Свежесть данных по всем подключениям организации — для людей, без меток продолжения и ошибок. */
+export async function readStatus(db: Queryable) {
+  const { rows } = await db.query<{
+    connector: string; lastHeartbeatAt: string | null; sourceReachable: boolean | null; stale: boolean;
+    streams: { stream: Stream; lastReadAt: string | null }[];
+  }>(
+    `select c.connector, c.last_heartbeat_at as "lastHeartbeatAt", c.source_reachable as "sourceReachable",
+       (c.last_heartbeat_at is null or c.last_heartbeat_at < now() - make_interval(mins => $1) or not c.source_reachable) as stale,
+       coalesce((select json_agg(json_build_object('stream', s.stream, 'lastReadAt', s.last_read_at) order by s.stream)
+         from integration.stream_state s where s.connector = c.connector), '[]') as streams
+     from integration.connectors c order by c.connector`,
+    [STALE_MINUTES],
+  );
+  return { items: rows };
+}
