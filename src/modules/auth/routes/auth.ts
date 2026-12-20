@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import { changePassword, logout } from '../service/account.ts';
+import { loginByCode } from '../service/login-code.ts';
 import { login, type LoginInput } from '../service/login.ts';
 import { endSession, sessionsOf } from '../service/sessions.ts';
 import { secondFactorRoutes } from './second-factor.ts';
@@ -12,6 +13,10 @@ export async function authRoutes(app: FastifyInstance, ctx: ModuleContext): Prom
   app.post<{ Body: LoginInput }>('/auth/login', opts('login'), async (req) => {
     if (!ctx.pool) throw new Error('База не подключена');
     return login(ctx.pool, req.body, req.ip ?? null);
+  });
+  app.post<{ Body: { code: string } }>('/auth/code', opts('loginByCode'), async (req) => {
+    if (!ctx.pool) throw new Error('База не подключена');
+    return loginByCode(ctx.pool, req.body.code, req.ip ?? null);
   });
   app.post('/auth/logout', opts('logout'), async (req, reply) => {
     await inOrg(ctx, req, (db, me) => logout(db, me));

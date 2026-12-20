@@ -1,5 +1,5 @@
 {
-  "contract": "0.14.0",
+  "contract": "0.15.0",
   "permissions": [
     {
       "code": "self.view",
@@ -425,6 +425,13 @@
       "public": false
     },
     {
+      "operationId": "loginByCode",
+      "method": "POST",
+      "path": "/auth/code",
+      "permission": null,
+      "public": true
+    },
+    {
       "operationId": "getSecondFactor",
       "method": "GET",
       "path": "/auth/second-factor",
@@ -547,6 +554,13 @@
       "operationId": "listPersonLogins",
       "method": "GET",
       "path": "/people/{personId}/logins",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "issueLoginCode",
+      "method": "POST",
+      "path": "/people/{personId}/login-code",
       "permission": "people.manage",
       "public": false
     },

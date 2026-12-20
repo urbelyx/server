@@ -49,10 +49,14 @@ export async function revokeOwned(db: Queryable, personId: string, id: string): 
   return (rowCount ?? 0) > 0;
 }
 
-/** Отметить запрос входа: не чаще раза в 5 минут, чтобы не писать в базу на каждый запрос. */
+/**
+ * Отметить запрос входа: не чаще раза в 5 минут, чтобы не писать в базу на каждый запрос.
+ * Вход приложения при этом продлевается на 30 дней от сейчас: кто пользуется приложением, тот не выходит.
+ */
 export async function touchSession(db: Queryable, id: string, ip: string | null): Promise<void> {
   await db.query(
-    `update auth.sessions set last_seen_at = now(), last_ip = coalesce($2::inet, last_ip)
+    `update auth.sessions set last_seen_at = now(), last_ip = coalesce($2::inet, last_ip),
+       expires_at = case when client = 'android' then greatest(expires_at, now() + interval '30 days') else expires_at end
      where id = $1 and (last_seen_at is null or last_seen_at < now() - interval '5 minutes')`,
     [id, ip],
   );
