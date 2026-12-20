@@ -4,6 +4,8 @@ export interface Config {
   port: number;
   databaseUrl: string | null;
   version: string;
+  /** Каким прокси верить в X-Forwarded-For: адреса или сети через запятую. Пусто — никому. */
+  trustProxy: string | false;
 }
 
 function readPort(raw: string | undefined): number {
@@ -20,5 +22,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: readPort(env.PORT),
     databaseUrl: env.DATABASE_URL ?? null,
     version: env.APP_VERSION ?? 'dev',
+    trustProxy: env.TRUST_PROXY?.trim() || false,
   };
 }

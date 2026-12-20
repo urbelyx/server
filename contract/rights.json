@@ -1,5 +1,5 @@
 {
-  "contract": "0.12.0",
+  "contract": "0.13.0",
   "permissions": [
     {
       "code": "self.view",
@@ -425,6 +425,20 @@
       "public": false
     },
     {
+      "operationId": "listMySessions",
+      "method": "GET",
+      "path": "/me/sessions",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "endMySession",
+      "method": "DELETE",
+      "path": "/me/sessions/{sessionId}",
+      "permission": "self.view",
+      "public": false
+    },
+    {
       "operationId": "registerDevice",
       "method": "PUT",
       "path": "/me/device",
@@ -477,6 +491,34 @@
       "operationId": "updatePerson",
       "method": "PATCH",
       "path": "/people/{personId}",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "listPersonSessions",
+      "method": "GET",
+      "path": "/people/{personId}/sessions",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "endPersonSessions",
+      "method": "DELETE",
+      "path": "/people/{personId}/sessions",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "endPersonSession",
+      "method": "DELETE",
+      "path": "/people/{personId}/sessions/{sessionId}",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "listPersonLogins",
+      "method": "GET",
+      "path": "/people/{personId}/logins",
       "permission": "people.manage",
       "public": false
     },

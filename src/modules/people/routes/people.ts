@@ -31,7 +31,29 @@ export async function peopleRoutes(app: FastifyInstance, ctx: ModuleContext): Pr
     },
   );
 
+  sessionRoutes(app, ctx, opts);
+
   app.patch<{ Params: Id; Body: people.PersonInput }>('/people/:personId', opts('updatePerson'), async (req) =>
     inOrg(ctx, req, (db, me) => people.update(db, me, req.params.personId, req.body)),
+  );
+}
+
+type Opts = (operationId: string) => object;
+
+/** Входы сотрудника: список, завершить один или все, попытки входа. */
+function sessionRoutes(app: FastifyInstance, ctx: ModuleContext, opts: Opts): void {
+  app.get<{ Params: Id }>('/people/:personId/sessions', opts('listPersonSessions'), async (req) =>
+    inOrg(ctx, req, (db, me) => people.sessions(db, me, req.params.personId)),
+  );
+  app.delete<{ Params: Id }>('/people/:personId/sessions', opts('endPersonSessions'), async (req, reply) => {
+    await inOrg(ctx, req, (db, me) => people.endAll(db, me, req.params.personId));
+    return reply.code(204).send();
+  });
+  app.delete<{ Params: Id & { sessionId: string } }>('/people/:personId/sessions/:sessionId', opts('endPersonSession'), async (req, reply) => {
+    await inOrg(ctx, req, (db, me) => people.endOne(db, me, req.params.personId, req.params.sessionId));
+    return reply.code(204).send();
+  });
+  app.get<{ Params: Id; Querystring: { limit?: number } }>('/people/:personId/logins', opts('listPersonLogins'), async (req) =>
+    inOrg(ctx, req, (db, me) => people.logins(db, me, req.params.personId, req.query.limit ?? 50)),
   );
 }
