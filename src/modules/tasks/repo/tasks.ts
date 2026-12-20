@@ -18,7 +18,7 @@ export interface Task {
   applicantPhone: string | null;
   serviceId: string;
   status: TaskStatus;
-  source: { kind: 'manual' | 'call' | 'messenger'; externalId: string | null };
+  source: { kind: 'manual' | 'call' | 'messenger' | 'meter'; externalId: string | null };
   assigneeId: string | null;
   needsAttention: boolean;
   attentionReason: string | null;
@@ -53,18 +53,20 @@ export type NewTask = Omit<
   createdAt: string;
   /** Задача создаётся уже закрытой (например, консультация, закрытая диспетчером). */
   closed?: boolean;
+  /** «Только учёт»: без доставки, подъёма к начальству и «возможной аварии». */
+  quiet?: boolean;
 };
 
 export async function insertTask(db: Queryable, orgId: string, t: NewTask): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
     `insert into core.tasks (org_id, work_type_id, title, description, address, applicant_phone, service_id, status,
        source_kind, source_external_id, assignee_id, needs_attention, attention_reason, due_at, external_due_at,
-       external_state, received_at, created_at, closed_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, case when $19 then now() end)
+       external_state, received_at, created_at, closed_at, quiet)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, case when $19 then now() end, $20)
      returning id`,
     [orgId, t.workTypeId, t.title, t.description, t.address, t.applicantPhone, t.serviceId, t.status, t.source.kind,
       t.source.externalId, t.assigneeId, t.needsAttention, t.attentionReason, t.dueAt, t.externalDueAt, t.externalState, t.receivedAt, t.createdAt,
-      t.closed ?? false],
+      t.closed ?? false, t.quiet ?? false],
   );
   return rows[0]!.id;
 }

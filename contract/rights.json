@@ -1,5 +1,5 @@
 {
-  "contract": "0.8.0",
+  "contract": "0.9.0",
   "permissions": [
     {
       "code": "self.view",
@@ -107,6 +107,20 @@
     {
       "code": "settings.manage",
       "title": "Менять настройки организации (виды работ, сроки, службы)",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "metering.view",
+      "title": "Видеть приборы учёта, сутки и сбои",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "metering.manage",
+      "title": "Привязывать приборы к домам, решать по суткам, менять настройки учёта",
       "scopes": [
         "org"
       ]
@@ -300,6 +314,10 @@
           "scope": "org"
         },
         {
+          "permission": "metering.view",
+          "scope": "org"
+        },
+        {
           "permission": "journal.view",
           "scope": "org"
         },
@@ -347,6 +365,36 @@
         },
         {
           "permission": "duty.manage",
+          "scope": "org"
+        }
+      ]
+    },
+    {
+      "code": "engineer",
+      "title": "Инженер учёта по приборам",
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "metering.view",
+          "scope": "org"
+        },
+        {
+          "permission": "metering.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "tasks.view",
+          "scope": "org"
+        },
+        {
+          "permission": "tasks.create",
+          "scope": "org"
+        },
+        {
+          "permission": "services.view",
           "scope": "org"
         }
       ]
@@ -623,6 +671,83 @@
       "method": "POST",
       "path": "/integration/calls",
       "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "pushMeters",
+      "method": "POST",
+      "path": "/integration/meters",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "pushMeterDays",
+      "method": "POST",
+      "path": "/integration/meter-days",
+      "permission": "integration.push",
+      "public": false
+    },
+    {
+      "operationId": "listMeters",
+      "method": "GET",
+      "path": "/metering/meters",
+      "permission": "metering.view",
+      "public": false
+    },
+    {
+      "operationId": "linkMeter",
+      "method": "PUT",
+      "path": "/metering/meters/{id}/link",
+      "permission": "metering.manage",
+      "public": false
+    },
+    {
+      "operationId": "unlinkMeter",
+      "method": "POST",
+      "path": "/metering/meters/{id}/unlink",
+      "permission": "metering.manage",
+      "public": false
+    },
+    {
+      "operationId": "listMeterDays",
+      "method": "GET",
+      "path": "/metering/meters/{id}/days",
+      "permission": "metering.view",
+      "public": false
+    },
+    {
+      "operationId": "listMeterLinkSuggestions",
+      "method": "GET",
+      "path": "/metering/link-suggestions",
+      "permission": "metering.manage",
+      "public": false
+    },
+    {
+      "operationId": "decideMeterDay",
+      "method": "POST",
+      "path": "/metering/days/{id}/decision",
+      "permission": "metering.manage",
+      "public": false
+    },
+    {
+      "operationId": "listMeterOutages",
+      "method": "GET",
+      "path": "/metering/outages",
+      "permission": "metering.view",
+      "public": false
+    },
+    {
+      "operationId": "getMeteringSettings",
+      "method": "GET",
+      "path": "/metering/settings",
+      "permission": "metering.view",
+      "public": false
+    },
+    {
+      "operationId": "updateMeteringSettings",
+      "method": "PATCH",
+      "path": "/metering/settings",
+      "permission": "metering.manage",
       "public": false
     },
     {

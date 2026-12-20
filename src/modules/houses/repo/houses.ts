@@ -48,6 +48,24 @@ export async function housesInsideText(
   return rows;
 }
 
+/** Дома, в адресе которых есть все слова — для подсказки дома по названию прибора. */
+export async function housesContaining(db: Queryable, tokens: string[]): Promise<{ id: string }[]> {
+  const { rows } = await db.query<{ id: string }>(
+    `select id from core.houses where active and address_tokens @> $1::text[] limit 2`,
+    [tokens],
+  );
+  return rows;
+}
+
+/** Адреса домов по номерам. */
+export async function houseAddresses(db: Queryable, ids: string[]): Promise<Map<string, string>> {
+  const { rows } = await db.query<{ id: string; text: string }>(
+    `select id, address->>'text' as text from core.houses where id = any($1::uuid[])`,
+    [ids],
+  );
+  return new Map(rows.map((r) => [r.id, r.text]));
+}
+
 export async function houseExists(db: Queryable, id: string): Promise<boolean> {
   const { rowCount } = await db.query(`select 1 from core.houses where id = $1`, [id]);
   return (rowCount ?? 0) > 0;
