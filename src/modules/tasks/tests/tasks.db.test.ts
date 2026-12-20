@@ -42,7 +42,7 @@ beforeAll(async () => {
 afterAll(async () => t?.close());
 
 describe.skipIf(!url)('задачи на настоящей базе', () => {
-  it('аварийная: сразу дежурному, он выполняет, начальник закрывает (директор только смотрит)', async () => {
+  it('аварийная: сразу дежурному, он выполняет, директор закрывает', async () => {
     const created = await call('dispatcher', 'POST', '/tasks', newTask(ids.leak));
     expect(created.status).toBe(201);
     expect(created.body).toMatchObject({ serviceId: ids.emergency, status: 'assigned', assigneeId: ids.a });
@@ -50,8 +50,7 @@ describe.skipIf(!url)('задачи на настоящей базе', () => {
     expect((await call('worker-a', 'POST', `/tasks/${id}/start`)).body.status).toBe('in_progress');
     expect((await call('worker-a', 'POST', `/tasks/${id}/complete`, { note: 'Заменил' })).body.status).toBe('done');
     expect((await call('worker-a', 'POST', `/tasks/${id}/confirm`)).status).toBe(403);
-    expect((await call('director', 'POST', `/tasks/${id}/confirm`)).status).toBe(403);
-    const closed = await call('chief-e', 'POST', `/tasks/${id}/confirm`);
+    const closed = await call('director', 'POST', `/tasks/${id}/confirm`);
     expect(closed.body).toMatchObject({ status: 'closed', resultNote: 'Заменил' });
     expect(closed.body.closedAt).toBeTruthy();
   });
