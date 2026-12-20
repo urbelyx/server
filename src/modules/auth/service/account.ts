@@ -41,3 +41,9 @@ export async function setCredentials(db: PoolClient, me: Actor, personId: string
 
 export const revokeAllFor = (db: PoolClient, personId: string) => revokeAllSessions(db, personId);
 export const peopleWithLogin = creds.peopleWithLogin;
+
+/** Кто владеет логином (до входа, через функцию базы): номер сотрудника и организации или null. */
+export async function personByLogin(db: PoolClient, login: string): Promise<{ personId: string; orgId: string } | null> {
+  const row = await creds.credentialForLogin(db, login);
+  return row ? { personId: row.person_id, orgId: row.org_id } : null;
+}
