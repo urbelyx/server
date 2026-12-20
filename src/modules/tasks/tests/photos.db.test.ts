@@ -1,6 +1,7 @@
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 
@@ -77,5 +78,26 @@ describe.skipIf(!url)('фото к задаче', () => {
     expect((await upload('pw', ids.task, JPEG(40))).body.code).toBe('bad_status');
     const files = readdirSync(join(process.env.PHOTOS_DIR!), { recursive: true }).filter((f) => String(f).endsWith('.jpg'));
     expect(files).toHaveLength(9);
+  });
+});
+
+describe.skipIf(!url)('уменьшенная копия', () => {
+  it('size=small: JPEG не больше 480 точек, без сведений о съёмке', async () => {
+    const big = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: '#88aacc' } })
+      .jpeg().withMetadata({ exif: { IFD0: { Make: 'Test camera' } } }).toBuffer();
+    const task = (await call('pd', 'POST', '/tasks', { workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Фото, 2' } })).body.id;
+    await call('pd', 'POST', `/tasks/${task}/assign`, { assigneeId: ids.w });
+    const r = await upload('pw', task, big);
+    expect(r.status).toBe(201);
+    const get = async () => t.api.app.inject({
+      method: 'GET', url: `/tasks/${task}/photos/${r.body.id}?size=small`, headers: { authorization: `Bearer ${await tokenOf('pd')}` },
+    });
+    const first = await get();
+    expect(first.statusCode).toBe(200);
+    expect(first.headers['content-type']).toBe('image/jpeg');
+    const meta = await sharp(first.rawPayload).metadata();
+    expect([meta.width, meta.height]).toEqual([480, 360]);
+    expect(meta.exif).toBeUndefined();
+    expect((await get()).rawPayload.equals(first.rawPayload)).toBe(true);
   });
 });

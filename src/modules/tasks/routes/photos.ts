@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { HttpError } from '../../../http/errors.ts';
 import * as photos from '../service/photos.ts';
+import { smallOf, smallPath } from '../service/small.ts';
 import { photoPath, readPhotoFile, removeFile } from '../service/storage.ts';
 import { acting, opts } from './common.ts';
 
@@ -40,17 +41,19 @@ export function photoRoutes(app: FastifyInstance, ctx: ModuleContext): void {
     },
   );
 
-  app.get<{ Params: Pid }>('/tasks/:taskId/photos/:photoId', opts('getTaskPhoto'), async (req, reply) => {
+  app.get<{ Params: Pid; Querystring: { size?: 'full' | 'small' } }>('/tasks/:taskId/photos/:photoId', opts('getTaskPhoto'), async (req, reply) => {
     const file = await inOrg(ctx, req, (db, me) => photos.photoFile(db, me, req.params.taskId, req.params.photoId));
-    const bytes = await readPhotoFile(file.path);
+    const small = req.query.size === 'small';
+    const bytes = small ? await smallOf(file.path) : await readPhotoFile(file.path);
     return reply
-      .headers({ 'content-type': file.type, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' })
+      .headers({ 'content-type': small ? 'image/jpeg' : file.type, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' })
       .send(bytes);
   });
 
   app.delete<{ Params: Pid }>('/tasks/:taskId/photos/:photoId', opts('deleteTaskPhoto'), async (req, reply) => {
     const path = await inOrg(ctx, req, (db, me) => photos.remove(db, me, req.params.taskId, req.params.photoId));
     await removeFile(path);
+    await removeFile(smallPath(path));
     return reply.code(204).send();
   });
 }
