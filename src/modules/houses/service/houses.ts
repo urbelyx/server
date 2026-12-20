@@ -1,5 +1,5 @@
 import type { Queryable } from '../../../db/pool.ts';
-import { housesInsideText, housesWithin, searchHouses } from '../repo/houses.ts';
+import { housesContaining, housesInsideText, housesWithin, searchHouses } from '../repo/houses.ts';
 import { addressTokens, normalizeAddress } from './address.ts';
 
 export function search(db: Queryable, q: string | undefined, limit: number) {
@@ -37,4 +37,17 @@ export async function housesInText(db: Queryable, text: string): Promise<HouseIn
   const found = await housesInsideText(db, tokens);
   const top = found[0]?.tokens.length ?? 0;
   return found.filter((h) => h.tokens.length === top);
+}
+
+/**
+ * Дом по короткой подписи («Улица, 12/1»): сначала как адрес обращения, иначе дом, в адресе которого есть
+ * все слова подписи (подпись короче адреса реестра). Только если такой дом один — иначе null, без догадок.
+ */
+export async function houseForLabel(db: Queryable, label: string): Promise<string | null> {
+  const direct = await resolveHouse(db, label);
+  if (direct) return direct;
+  const tokens = addressTokens(label);
+  if (tokens.length < 2) return null;
+  const found = await housesContaining(db, tokens);
+  return found.length === 1 ? found[0]!.id : null;
 }

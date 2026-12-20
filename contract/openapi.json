@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n"
   },
   "security": [
@@ -58,6 +58,10 @@
     {
       "name": "channel",
       "description": "Канал жителей (мессенджер MAX). Бот входит ключом организации (роль `messenger`), передаёт\nсобытия жителей и забирает из очереди ответы. Диалог, справку и создание заявки ведёт ядро.\n"
+    },
+    {
+      "name": "metering",
+      "description": "Учёт по приборам (тепло, позже вода): приборы, привязка к дому реестра, суточные записи,\nрешения инженера, события «прибор молчит». Данные приходят от подключения `metering` через `integration`.\n"
     },
     {
       "name": "reference",
@@ -1632,6 +1636,553 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/meters": {
+      "post": {
+        "operationId": "pushMeters",
+        "summary": "Приборы учёта",
+        "description": "Полный список (`full`) помечает пропавшие приборы неактивными, связи с домами не удаляет.",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "x-status": "draft",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeterBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Пачка разобрана; отклонённые записи перечислены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/meter-days": {
+      "post": {
+        "operationId": "pushMeterDays",
+        "summary": "Суточные записи приборов",
+        "description": "Сутки неизвестного прибора отклоняются (`unknown_meter`) — сначала нужен поток приборов.\nПосле пачки ядро пересчитывает отметки суток и события «прибор молчит» по приборам из `checked`.\n",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "x-status": "draft",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeterDayBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Пачка разобрана; отклонённые записи перечислены (`externalId` = прибор:сутки:система)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/metering/meters": {
+      "get": {
+        "operationId": "listMeters",
+        "summary": "Приборы учёта (все или одного дома)",
+        "tags": [
+          "metering"
+        ],
+        "x-permission": "metering.view",
+        "x-status": "draft",
+        "parameters": [
+          {
+            "name": "houseId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "linked",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Готово",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeterList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/metering/meters/{id}/link": {
+      "put": {
+        "operationId": "linkMeter",
+        "summary": "Привязать прибор к дому",
+        "tags": [
+          "metering"
+        ],
+        "x-permission": "metering.manage",
+        "x-status": "draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeterLinkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Готово",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeterView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/metering/meters/{id}/unlink": {
+      "post": {
+        "operationId": "unlinkMeter",
+        "summary": "Закрыть привязку прибора",
+        "tags": [
+          "metering"
+        ],
+        "x-permission": "metering.manage",
+        "x-status": "draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeterUnlinkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Готово",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeterView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/metering/meters/{id}/days": {
+      "get": {
+        "operationId": "listMeterDays",
+        "summary": "Сутки прибора за период",
+        "description": "Не больше 400 суток. Пропуски показываются строками `missing`",
+        "tags": [
+          "metering"
+        ],
+        "x-permission": "metering.view",
+        "x-status": "draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Готово",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/metering/link-suggestions": {
+      "get": {
+        "operationId": "listMeterLinkSuggestions",
+        "summary": "Предложения привязки приборов без дома",
+        "description": "По адресу из названия прибора и реестру домов. Связь ставит только человек",
+        "tags": [
+          "metering"
+        ],
+        "x-permission": "metering.manage",
+        "x-status": "draft",
+        "responses": {
+          "200": {
+            "description": "Готово",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkSuggestionList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/metering/days/{id}/decision": {
+      "post": {
+        "operationId": "decideMeterDay",
+        "summary": "Решение инженера по суткам",
+        "tags": [
+          "metering"
+        ],
+        "x-permission": "metering.manage",
+        "x-status": "draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DayDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Готово",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/metering/outages": {
+      "get": {
+        "operationId": "listMeterOutages",
+        "summary": "События «прибор молчит»",
+        "tags": [
+          "metering"
+        ],
+        "x-permission": "metering.view",
+        "x-status": "draft",
+        "parameters": [
+          {
+            "name": "open",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Готово",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutageList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/metering/settings": {
+      "get": {
+        "operationId": "getMeteringSettings",
+        "summary": "Настройки учёта по приборам",
+        "tags": [
+          "metering"
+        ],
+        "x-permission": "metering.view",
+        "x-status": "draft",
+        "responses": {
+          "200": {
+            "description": "Готово",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeteringSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateMeteringSettings",
+        "summary": "Изменить настройки учёта по приборам",
+        "tags": [
+          "metering"
+        ],
+        "x-permission": "metering.manage",
+        "x-status": "draft",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeteringSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Готово",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeteringSettings"
                 }
               }
             }
@@ -3458,8 +4009,10 @@
             "enum": [
               "manual",
               "call",
-              "messenger"
-            ]
+              "messenger",
+              "meter"
+            ],
+            "description": "meter — устойчивый сбой прибора учёта (`externalId` = номер события)"
           },
           "externalId": {
             "type": [
@@ -4314,6 +4867,807 @@
           }
         ]
       },
+      "Resource": {
+        "type": "string",
+        "description": "Что учитывает прибор",
+        "enum": [
+          "heat",
+          "water",
+          "other"
+        ]
+      },
+      "Meter": {
+        "type": "object",
+        "description": "Прибор учёта в облачной системе. Повтор того же `externalId` — обновление. Подключение дом не выбирает:\nпривязку к дому реестра предлагает ядро и подтверждает человек.\n",
+        "required": [
+          "externalId",
+          "label",
+          "resource",
+          "active"
+        ],
+        "properties": {
+          "externalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Название прибора во внешней системе (обычно адрес и ввод) — для подсказки дома"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/Resource"
+          },
+          "modelCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64,
+            "description": "Модель прибора, общий код подключения (например `vkt7`, `tv7`, `tem104`)"
+          },
+          "serial": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          },
+          "addressText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 300,
+            "description": "Адрес установки, если он записан у прибора отдельно"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MeterBatch": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BatchMeta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "$ref": "#/components/schemas/Meter"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "MeterDayCommon": {
+        "type": "object",
+        "description": "Общие поля суток. `null` — значения нет в архиве (это не ноль). Единицы фиксированы.\n",
+        "properties": {
+          "heatGcal": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Тепловая энергия за сутки, Гкал"
+          },
+          "mass1T": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Масса по подающему, т"
+          },
+          "mass2T": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Масса по обратному, т"
+          },
+          "volume1M3": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Объём по подающему, м³"
+          },
+          "volume2M3": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Объём по обратному, м³"
+          },
+          "t1C": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Температура подающего, °C"
+          },
+          "t2C": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Температура обратного, °C"
+          },
+          "p1Mpa": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Давление подающего, МПа"
+          },
+          "p2Mpa": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Давление обратного, МПа"
+          },
+          "hoursOk": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Время нормальной работы, ч"
+          },
+          "hoursFault": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Время нештатной работы, ч"
+          },
+          "faultCodes": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "description": "Коды нештатных ситуаций как в архиве"
+          }
+        }
+      },
+      "MeterDay": {
+        "type": "object",
+        "description": "Суточная запись одной системы (ввода) прибора. Ключ — прибор, сутки, система.\nПовтор — обновление (поздний архив, исправление в облаке); прежние значения ядро хранит в истории.\n",
+        "required": [
+          "meterExternalId",
+          "day",
+          "system",
+          "complete",
+          "common",
+          "raw"
+        ],
+        "properties": {
+          "meterExternalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "description": "Сутки по местному времени организации"
+          },
+          "system": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9,
+            "description": "Номер системы (ввода) прибора"
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "Подключение нашло в архиве все обязательные поля модели. Неполная строка — `false`"
+          },
+          "common": {
+            "$ref": "#/components/schemas/MeterDayCommon"
+          },
+          "raw": {
+            "type": "object",
+            "description": "Исходные значения архива как есть (имя поля → значение), для сверки. Не больше 200 полей",
+            "maxProperties": 200,
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "MeterDayBatch": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BatchMeta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "$ref": "#/components/schemas/MeterDay"
+                }
+              },
+              "checked": {
+                "type": "array",
+                "maxItems": 500,
+                "description": "Приборы и период, которые подключение перечитало в этой пачке. Сутки периода без записи ядро\nсчитает пропуском только для этих приборов, а не для всех.\n",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "meterExternalId",
+                    "from",
+                    "to"
+                  ],
+                  "properties": {
+                    "meterExternalId": {
+                      "$ref": "#/components/schemas/ExternalId"
+                    },
+                    "from": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "to": {
+                      "type": "string",
+                      "format": "date"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "LinkInput": {
+        "type": "string",
+        "description": "heating — отопление, hot_water — горячая вода, combined — один прибор на оба",
+        "enum": [
+          "heating",
+          "hot_water",
+          "combined"
+        ]
+      },
+      "MeterLink": {
+        "type": "object",
+        "required": [
+          "houseId",
+          "houseAddress",
+          "input",
+          "from"
+        ],
+        "properties": {
+          "houseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "houseAddress": {
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/LinkInput"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Пусто — связь действует"
+          },
+          "confirmedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "MeterView": {
+        "type": "object",
+        "required": [
+          "id",
+          "connector",
+          "externalId",
+          "label",
+          "resource",
+          "active",
+          "links"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "connector": {
+            "type": "string"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/Resource"
+          },
+          "modelCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "serial": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "lastDay": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Последние сутки с записью"
+          },
+          "openOutage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Открытое событие «прибор молчит»"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeterLink"
+            }
+          }
+        }
+      },
+      "MeterList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeterView"
+            }
+          }
+        }
+      },
+      "MeterLinkRequest": {
+        "type": "object",
+        "description": "Привязать прибор к дому с даты `from`. Прежняя действующая связь прибора закрывается днём раньше.\nСутки до `from` остаются за прежним домом.\n",
+        "required": [
+          "houseId",
+          "input",
+          "from"
+        ],
+        "properties": {
+          "houseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "input": {
+            "$ref": "#/components/schemas/LinkInput"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "MeterUnlinkRequest": {
+        "type": "object",
+        "description": "Прибор снят или привязан ошибочно. Связь закрывается датой `to`, история не удаляется",
+        "required": [
+          "to",
+          "reason"
+        ],
+        "properties": {
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "DayStatus": {
+        "type": "string",
+        "description": "ok — полные сутки; incomplete — строка есть, но неполная; missing — прибор перечитан, суток нет;\nexcluded — инженер исключил из итога (видны с причиной); corrected — инженер исправил значения.\nНоль — это значение, а не пропуск.\n",
+        "enum": [
+          "ok",
+          "incomplete",
+          "missing",
+          "excluded",
+          "corrected"
+        ]
+      },
+      "DayDecision": {
+        "type": "object",
+        "required": [
+          "action",
+          "reason",
+          "by",
+          "at"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "exclude",
+              "include",
+              "correct"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "common": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MeterDayCommon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DayView": {
+        "type": "object",
+        "required": [
+          "day",
+          "system",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Пусто у пропуска"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "system": {
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DayStatus"
+          },
+          "common": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MeterDayCommon"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Как пришло"
+          },
+          "raw": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Исходные значения архива как есть"
+          },
+          "receivedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда пришло к нам"
+          },
+          "revisions": {
+            "type": "integer",
+            "description": "Сколько раз облако присылало другие значения этих суток"
+          },
+          "decision": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DayDecision"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Последнее решение инженера"
+          }
+        }
+      },
+      "DayList": {
+        "type": "object",
+        "required": [
+          "meterId",
+          "from",
+          "to",
+          "items"
+        ],
+        "properties": {
+          "meterId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DayView"
+            }
+          }
+        }
+      },
+      "LinkSuggestion": {
+        "type": "object",
+        "description": "Предложение ядра. Связь появляется только после подтверждения человеком",
+        "required": [
+          "meterId",
+          "label",
+          "houseId",
+          "houseAddress",
+          "input"
+        ],
+        "properties": {
+          "meterId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string"
+          },
+          "houseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "houseAddress": {
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/LinkInput"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Что смутило, например «в названии есть пометка»"
+          }
+        }
+      },
+      "LinkSuggestionList": {
+        "type": "object",
+        "required": [
+          "items",
+          "unmatched"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkSuggestion"
+            }
+          },
+          "unmatched": {
+            "type": "array",
+            "description": "Приборы без привязки, для которых дом не найден",
+            "items": {
+              "type": "object",
+              "required": [
+                "meterId",
+                "label"
+              ],
+              "properties": {
+                "meterId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "label": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "DayDecisionRequest": {
+        "type": "object",
+        "description": "exclude — исключить сутки из итога; include — вернуть; correct — свои значения (`common`).\nИсходные значения не меняются, решение пишется в журнал.\n",
+        "required": [
+          "action",
+          "reason"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "exclude",
+              "include",
+              "correct"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "common": {
+            "$ref": "#/components/schemas/MeterDayCommon"
+          }
+        }
+      },
+      "Outage": {
+        "type": "object",
+        "description": "Событие «прибор молчит». single — молчит один прибор при работающих соседях (одна задача на выезд);\nmass — молчат многие сразу (сбой связи или облака, задач по домам нет). Закрывается само со свежими сутками.\n",
+        "required": [
+          "id",
+          "kind",
+          "startedDay",
+          "missingDays"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "single",
+              "mass"
+            ]
+          },
+          "meterId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Пусто у общего сбоя"
+          },
+          "houseId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "meters": {
+            "type": "integer",
+            "description": "Сколько приборов молчит (у общего сбоя)"
+          },
+          "startedDay": {
+            "type": "string",
+            "format": "date"
+          },
+          "endedDay": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "missingDays": {
+            "type": "integer"
+          },
+          "taskId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "OutageList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Outage"
+            }
+          }
+        }
+      },
+      "MeteringSettings": {
+        "type": "object",
+        "properties": {
+          "outageDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "default": 3,
+            "description": "Сколько суток молчания до события"
+          },
+          "massShare": {
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 1,
+            "default": 0.3,
+            "description": "Доля молчащих приборов подключения, с которой сбой считается общим"
+          },
+          "taskMode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "quiet",
+              "normal"
+            ],
+            "default": "quiet",
+            "description": "off — без задач; quiet — задача только для учёта (без доставки и подъёма); normal — обычная задача"
+          },
+          "workTypeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Вид работ задачи на выезд (служба и срок — по нему)"
+          }
+        }
+      },
       "Heartbeat": {
         "type": "object",
         "required": [
@@ -4374,7 +5728,9 @@
           "houses",
           "accounts",
           "debts",
-          "calls"
+          "calls",
+          "meters",
+          "meter_days"
         ]
       },
       "IntegrationState": {

@@ -1,8 +1,8 @@
 // Состояние подключения: метки продолжения по потокам и последний сигнал агента.
 import type { Queryable } from '../../../db/pool.ts';
 
-export type Stream = 'units' | 'houses' | 'accounts' | 'debts' | 'calls';
-export const STREAMS: Stream[] = ['units', 'houses', 'accounts', 'debts', 'calls'];
+export type Stream = 'units' | 'houses' | 'accounts' | 'debts' | 'calls' | 'meters' | 'meter_days';
+export const STREAMS: Stream[] = ['units', 'houses', 'accounts', 'debts', 'calls', 'meters', 'meter_days'];
 
 export async function saveStream(
   db: Queryable,

@@ -15,6 +15,7 @@ export async function houseRequests(
   const { rows } = await db.query<{ id: string; group: string | null }>(
     `select id, emergency_group as "group" from core.tasks
      where house_id = $1::uuid and received_at between $2 and $3 and status <> 'cancelled' and not quiet
+       and source_kind <> 'meter'
      order by received_at, id for update`,
     [houseId, from, to],
   );

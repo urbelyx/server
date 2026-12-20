@@ -13,6 +13,7 @@ import {
 } from './modules/auth/index.ts';
 import { channelRoutes } from './modules/channel/index.ts';
 import { integrationRoutes } from './modules/integration/index.ts';
+import { meteringModuleRoutes } from './modules/metering/index.ts';
 import { healthRoutes } from './modules/health/index.ts';
 import { peopleRoutes } from './modules/people/index.ts';
 import { authorize, rightsRoutes, type Principal } from './modules/rights/index.ts';
@@ -84,6 +85,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(workTypesRoutes, ctx);
   app.register(tasksRoutes, ctx);
   app.register(integrationRoutes, ctx);
+  app.register(meteringModuleRoutes, ctx);
   app.register(settingsRoutes, ctx);
   app.register(noticesRoutes, ctx);
   app.register(housesRoutes, ctx);
