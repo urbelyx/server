@@ -3,6 +3,7 @@ import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import type { ResolutionKind } from '../repo/tasks.ts';
 import * as actions from '../service/actions.ts';
 import { history } from '../service/history.ts';
+import { addProgress, listNotes } from '../service/notes.ts';
 import * as tasks from '../service/tasks.ts';
 import { transfer, type TransferInput } from '../service/transfer.ts';
 import { workload } from '../service/workload.ts';
@@ -35,5 +36,11 @@ export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   );
   app.post<{ Params: Tid; Body?: V }>('/tasks/:taskId/take', opts('takeTask'), async (req) =>
     acting(ctx, req, `take:${req.params.taskId}`, (db, me) => actions.take(db, me, req.params.taskId, req.body?.expectedVersion)),
+  );
+  app.get<{ Params: Tid }>('/tasks/:taskId/notes', opts('listTaskNotes'), async (req) =>
+    inOrg(ctx, req, (db, me) => listNotes(db, me, req.params.taskId)),
+  );
+  app.post<{ Params: Tid; Body: { text: string } }>('/tasks/:taskId/notes', opts('addTaskNote'), async (req, reply) =>
+    reply.code(201).send(await acting(ctx, req, `note:${req.params.taskId}`, (db, me) => addProgress(db, me, req.params.taskId, req.body.text))),
   );
 }

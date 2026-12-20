@@ -1,0 +1,39 @@
+import type { PoolClient } from 'pg';
+import { conflict, notFound } from '../../../http/errors.ts';
+import { record } from '../../journal/index.ts';
+import { namesOf } from '../../people/index.ts';
+import type { Principal } from '../../rights/index.ts';
+import { insertNote, notesOf, type NoteRow } from '../repo/notes.ts';
+import * as repo from '../repo/tasks.ts';
+import { canView, ensure } from './access.ts';
+
+const iso = (v: string | Date) => new Date(v).toISOString();
+
+async function named(db: PoolClient, rows: NoteRow[]) {
+  const names = await namesOf(db, [...new Set(rows.map((r) => r.authorId).filter((v): v is string => !!v))]);
+  return rows.map((r) => ({ ...r, createdAt: iso(r.createdAt), authorName: r.authorId ? (names.get(r.authorId) ?? null) : null }));
+}
+
+export async function listNotes(db: PoolClient, me: Principal, taskId: string) {
+  const task = await repo.getTask(db, taskId);
+  if (!task || !canView(me, task)) throw notFound();
+  return { items: await named(db, await notesOf(db, taskId)) };
+}
+
+/** Промежуточный отчёт: статус и версия задачи не меняются, в журнал — только номер записи. */
+export async function addProgress(db: PoolClient, me: Principal, taskId: string, text: string) {
+  const task = await repo.getTaskForUpdate(db, taskId);
+  if (!task || !canView(me, task)) throw notFound();
+  ensure(me, 'tasks.complete', task);
+  if (!['assigned', 'in_progress'].includes(task.status)) {
+    throw conflict('Отчёт можно добавить только к задаче в работе', 'wrong_status');
+  }
+  const note = await insertNote(db, { orgId: me.orgId, taskId, authorId: me.userId, kind: 'progress', text });
+  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.note', objectType: 'task', objectId: taskId, details: { noteId: note.id } });
+  return (await named(db, [note]))[0]!;
+}
+
+/** Отчёт о выполнении и причина возврата хранятся каждой попыткой отдельно. */
+export async function keepNote(db: PoolClient, me: Principal, taskId: string, kind: 'complete' | 'return', text: string | null | undefined) {
+  if (text && text.trim()) await insertNote(db, { orgId: me.orgId, taskId, authorId: me.userId, kind, text });
+}
