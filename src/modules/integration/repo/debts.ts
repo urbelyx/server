@@ -29,16 +29,17 @@ export async function upsertDebt(
   db: Queryable,
   snapshotId: string,
   orgId: string,
-  d: { accountExternalId: string; amount: string; overdueMonths: number | null },
+  d: { accountExternalId: string; amount: string; overdueMonths: number | null; powerOffSince: string | null },
 ): Promise<'created' | 'updated' | 'unchanged'> {
   const { rows } = await db.query<{ created: boolean }>(
-    `insert into integration.debts as d (snapshot_id, org_id, account_external_id, amount, overdue_months)
-     values ($1, $2, $3, $4, $5)
+    `insert into integration.debts as d (snapshot_id, org_id, account_external_id, amount, overdue_months, power_off_since)
+     values ($1, $2, $3, $4, $5, $6)
      on conflict (snapshot_id, account_external_id) do update set amount = excluded.amount,
-       overdue_months = excluded.overdue_months
-     where (d.amount, d.overdue_months) is distinct from (excluded.amount, excluded.overdue_months)
+       overdue_months = excluded.overdue_months, power_off_since = excluded.power_off_since
+     where (d.amount, d.overdue_months, d.power_off_since)
+       is distinct from (excluded.amount, excluded.overdue_months, excluded.power_off_since)
      returning (xmax = 0) as created`,
-    [snapshotId, orgId, d.accountExternalId, d.amount, d.overdueMonths],
+    [snapshotId, orgId, d.accountExternalId, d.amount, d.overdueMonths, d.powerOffSince],
   );
   const r = rows[0];
   return !r ? 'unchanged' : r.created ? 'created' : 'updated';

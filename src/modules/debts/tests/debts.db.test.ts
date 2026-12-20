@@ -85,7 +85,7 @@ describe.skipIf(!url)('должники по квартирам', () => {
     const r = await dir('/debts/premises');
     expect(r.body.total).toBe(4);
     expect(r.body.items[0]).toEqual({
-      houseId: ids.h1, address: 'ул. Выдуманная, 1', premise: '1', serviceName: 'ЖЭУ-1', amount: 1000.5, months: 14,
+      houseId: ids.h1, address: 'ул. Выдуманная, 1', premise: '1', serviceName: 'ЖЭУ-1', amount: 1000.5, months: 14, powerOffSince: null,
     });
     expect(r.body.items).toContainEqual(expect.objectContaining({ houseId: null, address: '', amount: 70 }));
     expect(JSON.stringify(r.body)).not.toMatch(/00a\d/);

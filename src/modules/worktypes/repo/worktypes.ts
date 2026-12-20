@@ -49,3 +49,13 @@ export async function updateWorkType(db: Queryable, id: string, f: WorkTypeField
   );
   return rows[0] ?? null;
 }
+
+/** Вид работ по коду: есть — его номер, нет — создать (служебные виды, например задачи по электроэнергии). */
+export async function ensureWorkType(db: Queryable, orgId: string, f: { code: string; title: string; dueMinutes: number }): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into core.work_types (org_id, code, title, due_minutes) values ($1, $2, $3, $4)
+     on conflict (org_id, code) do update set code = excluded.code returning id`,
+    [orgId, f.code, f.title, f.dueMinutes],
+  );
+  return rows[0]!.id;
+}
