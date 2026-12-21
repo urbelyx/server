@@ -11,12 +11,17 @@ import { menuTopics } from '../../reference/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
 import * as repo from '../repo/ai-requests.ts';
 import type { DialogRow } from '../repo/dialogs.ts';
+import { intentOf } from './intent.ts';
 import { PROBLEM_KINDS, type ProblemKind } from './problem-words.ts';
 import { prepareForAssistant } from './privacy.ts';
+import { normalize } from './text.ts';
 import type { DialogState, Hint } from './types.ts';
 
-/** Сколько житель ждёт помощника сверх паузы на дописывание (средний ответ ИИ-сервиса в старой системе — 3–13 с). */
-export const AI_WAIT_MS = 12_000;
+/**
+ * Сколько житель ждёт помощника сверх паузы на дописывание. 21.12 на 207: средний ответ 3,2 с, но при 11–12 с не успевали
+ * 13 % запросов набора и 3 из 4 живых; потолок 20 с владелец принял 04.12 («ИИ жителю ≤20 с»).
+ */
+export const AI_WAIT_MS = 20_000;
 /** Запрос никто не забрал дольше этого — помощник не работает, новые запросы не ставим (житель не ждёт зря). */
 const SILENT_MS = 30_000;
 const TICK_MS = 500;
@@ -55,6 +60,8 @@ export async function assist(db: PoolClient, orgId: string, row: DialogRow, stat
     return none;
   }
   if (!mayWait || (await repo.assistantSilent(db, SILENT_MS))) return none;
+  // Команды и короткие ответы правила понимают сами («отмена», «да», «спасибо») — помощника не ждём.
+  if (row.pending.every((t) => intentOf(normalize(t)) !== null)) return none;
   const text = row.pending.join('\n');
   const prepared = prepareForAssistant(text, await streetsInText(db, text));
   if (!prepared.ok) return none;
@@ -104,7 +111,7 @@ async function checkLabels(db: PoolClient, r: NonNullable<AiAnswer['result']>): 
   };
 }
 
-/** Ответ помощника. Успел — диалог разбирается на ближайшем шаге очереди бота (не через 12 с). */
+/** Ответ помощника. Успел — диалог разбирается на ближайшем шаге очереди бота (не через AI_WAIT_MS). */
 export async function acceptAnswer(db: PoolClient, id: string, a: AiAnswer): Promise<{ accepted: boolean }> {
   const hint = a.ok && a.result ? await checkLabels(db, a.result) : null;
   const ok = a.ok && hint !== null;

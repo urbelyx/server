@@ -120,6 +120,22 @@ describe.skipIf(!url)('помощник: сбои и гонки', () => {
     expect((await dialog()).state.draft.kindByAi).toBeFalsy();
   });
 
+});
+
+describe.skipIf(!url)('помощник: когда не ждём', () => {
+  it('команда («отмена») — помощника не ждём и запрос не ставим', async () => {
+    newChat();
+    await send(ODD);
+    await botStep();
+    const [req] = await take();
+    await answer(req!.id, problem('pipe_leak'));
+    await botStep();
+    await send('Отмена');
+    await t.admin.query(`update channel.dialogs set process_after = now() where org_id = $1 and chat_id = $2`, [orgId, chat.id]);
+    expect((await botStep()).length).toBeGreaterThan(0);
+    expect(await take()).toEqual([]);
+  });
+
   it('помощник молчит — новые запросы не ставятся, житель не ждёт', async () => {
     newChat();
     await send(ODD);
