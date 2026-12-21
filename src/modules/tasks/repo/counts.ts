@@ -10,6 +10,10 @@ export interface TaskCounts {
   awaitingConfirm: number;
   emergency: number;
   mine: number;
+  /** Новые, с исполнителем и без (как отбор status=new). */
+  new: number;
+  /** Открытые, поднятые выше по срокам (как отбор escalated=true). */
+  escalated: number;
 }
 
 const OPEN = `status in ('new', 'assigned', 'in_progress')`;
@@ -29,7 +33,9 @@ export async function countTasks(db: Queryable, scope: ListScope, me: string, se
        count(*) filter (where status = 'in_progress')::int as "inProgress",
        count(*) filter (where status = 'done')::int as "awaitingConfirm",
        count(*) filter (where ${OPEN} and emergency_group is not null)::int as emergency,
-       count(*) filter (where ${OPEN} and assignee_id = ${meParam})::int as mine
+       count(*) filter (where ${OPEN} and assignee_id = ${meParam})::int as mine,
+       count(*) filter (where status = 'new')::int as new,
+       count(*) filter (where ${OPEN} and escalation_level > 0)::int as escalated
      from core.tasks ${w.sql}`,
     w.values,
   );

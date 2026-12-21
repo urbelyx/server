@@ -77,9 +77,15 @@ describe.skipIf(!url)('номер, версия, поиск, счётчики', 
   });
 
   it('счётчики вкладок', async () => {
+    const up = await create('ул. Поднятая, 5');
+    await t.admin.query(`update core.tasks set escalation_level = 1 where id = $1`, [up.id]);
     const c = (await call('dispatcher', 'GET', '/tasks/counts')).body;
     expect(c.unassigned).toBeGreaterThanOrEqual(3);
     expect(c).toMatchObject({ mine: 0, awaitingConfirm: 0 });
+    const total = async (qs: string) => (await call('dispatcher', 'GET', `/tasks?limit=1&${qs}`)).body.total;
+    expect(c.new).toBe(await total('status=new'));
+    expect(c.new).toBeGreaterThanOrEqual(c.unassigned);
+    expect([c.escalated, c.escalated >= 1]).toEqual([await total('escalated=true'), true]);
   });
 
   it('чужая правка: старая версия — 409 stale_version, ничего не меняется', async () => {
