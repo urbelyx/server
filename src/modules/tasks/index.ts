@@ -11,3 +11,4 @@ export { checkNotice, ACTIONS as POWER_ACTIONS, type PowerKind } from './service
 export { FIELD_WORK_JSON } from './repo/field-work.ts';
 export { taskForAction } from './service/lookup.ts';
 export { acting } from './routes/common.ts';
+export { importLegacy, type LegacyRequest, type LegacyResult } from './service/from-legacy.ts';
