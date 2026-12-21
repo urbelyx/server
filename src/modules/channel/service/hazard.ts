@@ -2,7 +2,7 @@
 // слова жителя — не подтверждённый факт, и бот не обещает, что кто-то уже едет.
 import * as w from './hazard-words.ts';
 
-export type HazardKind = 'gas' | 'carbon_monoxide' | 'trapped' | 'medical' | 'fire' | 'electric_water' | 'burst' | 'explosion';
+export type HazardKind = 'gas' | 'carbon_monoxide' | 'trapped' | 'medical' | 'fire' | 'electric_water' | 'burst' | 'explosion' | 'lift_trapped';
 
 const CALL = 'Не ждите ответа бота.';
 export const HAZARD_REPLIES: Record<HazardKind, string> = {
@@ -13,6 +13,8 @@ export const HAZARD_REPLIES: Record<HazardKind, string> = {
   fire: `Если есть пожар, задымление или угроза жизни — немедленно покиньте опасное место и позвоните 112. ${CALL}`,
   explosion: `Если есть пожар, задымление или угроза жизни — немедленно покиньте опасное место и позвоните 112. ${CALL}`,
   electric_water: `Возможно, это опасно: вода рядом с электричеством. Не трогайте щиток и проводку, не стойте в воде, по возможности отойдите. При угрозе жизни звоните 112. ${CALL}`,
+  // Текст из старого бота (resident-flow.js LIFT_TRAPPED_NOTICE), без правок.
+  lift_trapped: 'Если кто-то застрял в лифте: нажмите в кабине кнопку вызова диспетчера и не пытайтесь открыть двери или выбраться сами. Если человеку плохо или долго никто не отвечает — звоните 112. Не ждите ответа бота.',
   burst: `Возможно, это прорыв горячей воды или пара. Не подходите близко, не трогайте трубы и проводку, предупредите соседей. При угрозе жизни звоните 112. ${CALL}`,
 };
 
@@ -89,6 +91,8 @@ export function detectHazard(normalized: string): HazardKind | null {
     ['electric_water', electricWater, n],
     ['burst', burst, n],
     ['explosion', explosion, t],
+    // Застряли в лифте без призыва о помощи: памятка, как в старом боте (общие правила выше — раньше, как там).
+    ['lift_trapped', (s) => has(s, w.LIFT_TRAPPED), n],
   ];
   return checks.find(([, check, s]) => check(s))?.[0] ?? null;
 }
