@@ -132,3 +132,27 @@ describe('вопросы и короткие слова', () => {
     expect(o.replies[0]!.text).toContain('Фото');
   });
 });
+
+describe('повтор вопроса кнопками (проверка на 207, 21.12)', () => {
+  const known: Resident = { phone: '+79000000001', lastAddress: null };
+
+  it('телефон известен, житель всё равно пишет номер на вопросе об опасности — «Телефон записал», вопрос один раз', async () => {
+    const o = await talk(fakePorts(), ['течёт батарея', 'Выдуманная 15 кв 2', '89000000000'], known);
+    expect(o.state.step).toBe('hazard');
+    expect(o.replies.map((r) => r.text)).toEqual(['Телефон записал.', expect.stringContaining('Есть ли опасность')]);
+    expect(o.state.draft!.phone).toBe('+79000000000');
+    expect(o.all.filter((t) => t.startsWith('Есть ли опасность'))).toHaveLength(2);
+  });
+
+  it('непонятный ответ на вопрос об опасности — подсказка про кнопки', async () => {
+    const o = await talk(fakePorts(), ['течёт батарея', 'Выдуманная 15 кв 2', 'ммм'], known);
+    expect(o.state.step).toBe('hazard');
+    expect(o.replies[0]!.text).toBe('Не понял ответ. Выберите кнопку под вопросом.');
+  });
+
+  it('подробности на карточке проверки — без «Не понял»', async () => {
+    const o = await talk(fakePorts(), ['течёт батарея', 'Выдуманная 15 кв 2', '[hz:no]', 'и ещё в ванной капает кран'], known);
+    expect(o.state.step).toBe('confirm');
+    expect(o.replies.map((r) => r.text).join('\n')).not.toContain('Не понял');
+  });
+});

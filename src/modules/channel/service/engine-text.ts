@@ -9,6 +9,9 @@ import { menu, myRequests, otherCityReply, reply, T, topicButtons } from './repl
 import { looksLikeQuestion, normalize } from './text.ts';
 import { emptyDraft, type DialogState, type Draft, type Outcome, type Ports, type Resident } from './types.ts';
 
+/** Шаги, где ждём ответ кнопкой. */
+const BUTTON_STEPS = new Set<DialogState['step']>(['hazard', 'house_choice', 'confirm']);
+
 /** Темы справки, которые важнее заявки даже без вопроса: этим занимаются другие организации или абонентский отдел. */
 const REFERENCE_FIRST = new Set(['intercom', 'garbage', 'billing', 'recalculation', 'meter_readings', 'documents', 'capremont']);
 
@@ -94,5 +97,13 @@ export async function onText(ports: Ports, state: DialogState, resident: Residen
   const draft = merge(state.draft, p, state.step);
   const noHouse = (state.step === 'address' || state.step === 'house_choice') && !draft.house && draft.options.length === 0;
   if (noHouse && draft.problem === state.draft.problem) return { state, replies: [T.houseNotFound] };
-  return advance({ ...state, draft }, resident);
+  const out = advance({ ...state, draft }, resident);
+  // Тот же вопрос второй раз подряд: объяснить почему, а не повторять молча («Есть ли опасность?» дважды).
+  // Если житель дописал подробности или адрес — это не непонятый ответ, вопрос просто повторяется после карточки.
+  const same = (d: Draft) => JSON.stringify({ ...d, phone: null });
+  if (out.state.step === state.step && BUTTON_STEPS.has(state.step) && same(draft) === same(state.draft)) {
+    const phoneTaken = Boolean(p.phone) && p.phone !== state.draft.phone;
+    out.replies.unshift(phoneTaken ? T.phoneSaved : T.useButtons);
+  }
+  return out;
 }
