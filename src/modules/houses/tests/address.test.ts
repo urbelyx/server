@@ -10,6 +10,11 @@ describe('разбор адреса', () => {
     expect(houseTokens({ text: 'г. Примерный, ул. Лесная, д. 7' })).toEqual(['лесная', '7']);
     expect(houseTokens({ text: 'что угодно', street: 'ул. Лесная', number: '7/1' })).toEqual(['лесная', '7/1']);
   });
+  it('корпус из текста адреса, если в поле номера его нет («8» и «8/1» — разные дома)', () => {
+    expect(houseTokens({ text: 'г. Примерный, пр. Горный, д. 8/1', street: 'пр. Горный', number: '8' })).toEqual(['горный', '8/1']);
+    expect(houseTokens({ text: 'г. Примерный, пр. Горный, д. 8', street: 'пр. Горный', number: '8' })).toEqual(['горный', '8']);
+    expect(houseTokens({ text: 'ул. Лесная, 18/2', street: 'ул. Лесная', number: '8' })).toEqual(['лесная', '8']);
+  });
   it('корпус и литера остаются частью номера', () => {
     expect(addressTokens('Лесная 7а')).toEqual(['лесная', '7а']);
     expect(addressTokens('Лесная 7')).not.toContain('7а');

@@ -45,6 +45,17 @@ export function addressTokens(text: string, withCity = true): string[] {
 
 /** Слова дома для справочника: по частям (улица и номер), если они есть, иначе по строке без города. */
 export function houseTokens(address: { text: string; street?: string | null; number?: string | null }): string[] {
-  if (address.street && address.number) return addressTokens(`${address.street} ${address.number}`);
+  if (address.street && address.number) return addressTokens(`${address.street} ${fullNumber(address.number, address.text)}`);
   return addressTokens(address.text, false);
+}
+
+/**
+ * Номер дома с корпусом: учётная система пишет «8» в поле номера, а «8/1» — только в тексте адреса.
+ * Без этого «8» и «8/1» получают одинаковые слова и путаются (сверка 21.12: 59 домов).
+ */
+function fullNumber(number: string, text: string): string {
+  const n = normalizeAddress(number);
+  if (n.includes('/')) return number;
+  const m = normalizeAddress(text).match(new RegExp(`(?<![\\p{L}\\d/])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/[\\dа-я]+(?![\\p{L}\\d])`, 'u'));
+  return m ? m[0] : number;
 }
