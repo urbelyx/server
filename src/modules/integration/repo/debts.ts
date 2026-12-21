@@ -53,4 +53,18 @@ export async function promoteSnapshot(db: Queryable, id: string, k: Omit<Snapsho
     [k.orgId, k.connector, k.period, id],
   );
   await db.query(`update integration.debt_snapshots set status = 'current' where id = $1 and status = 'loading'`, [id]);
+  await markFirstSeen(db, id);
+}
+
+/** Счета, впервые попавшие в реестр должников (долг за прошлые месяцы или свет отключён): «в реестре с». */
+async function markFirstSeen(db: Queryable, snapshotId: string): Promise<void> {
+  await db.query(
+    `insert into integration.debt_first_seen (org_id, connector, account_external_id, first_seen_at)
+     select s.org_id, s.connector, d.account_external_id, s.read_at
+     from integration.debts d join integration.debt_snapshots s on s.id = d.snapshot_id
+     where s.id = $1 and s.status = 'current'
+       and ((d.amount > 0 and coalesce(d.overdue_months, 0) >= 1) or d.power_off_since is not null)
+     on conflict do nothing`,
+    [snapshotId],
+  );
 }

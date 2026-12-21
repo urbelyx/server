@@ -1,5 +1,5 @@
 {
-  "contract": "0.27.0",
+  "contract": "0.28.0",
   "permissions": [
     {
       "code": "self.view",
@@ -1255,6 +1255,13 @@
       "operationId": "listDebtPremises",
       "method": "GET",
       "path": "/debts/premises",
+      "permission": "debts.view",
+      "public": false
+    },
+    {
+      "operationId": "getDebtPremise",
+      "method": "GET",
+      "path": "/debts/premises/{premiseId}",
       "permission": "debts.view",
       "public": false
     },

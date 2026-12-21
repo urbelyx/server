@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.27.0",
+    "version": "0.28.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -5454,6 +5454,27 @@
             }
           },
           {
+            "name": "power",
+            "in": "query",
+            "description": "`off` — только помещения, где свет отключён по учётной системе (вкладка «Свет отключён»),\nв том числе без долга за прошлые месяцы\n",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "off"
+              ]
+            }
+          },
+          {
+            "name": "newDays",
+            "in": "query",
+            "description": "Только впервые попавшие в реестр за последние N дней (вкладка «Новые за неделю» — 7)",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "schema": {
@@ -5461,10 +5482,12 @@
               "enum": [
                 "amount",
                 "months",
-                "address"
+                "address",
+                "seen"
               ],
               "default": "amount"
-            }
+            },
+            "description": "seen — сначала недавно попавшие в реестр"
           },
           {
             "$ref": "#/components/parameters/Limit"
@@ -5498,6 +5521,51 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/debts/premises/{premiseId}": {
+      "get": {
+        "operationId": "getDebtPremise",
+        "summary": "Карточка помещения с долгом",
+        "description": "Помещение из последнего снимка. Без ФИО и номера лицевого счёта.",
+        "tags": [
+          "debts"
+        ],
+        "x-permission": "debts.view",
+        "parameters": [
+          {
+            "name": "premiseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Помещение",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PremiseDebtCard"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -10965,14 +11033,27 @@
         "type": "object",
         "description": "Долг одного помещения. Без ФИО и номера лицевого счёта.",
         "required": [
+          "id",
           "houseId",
           "address",
           "premise",
           "serviceName",
           "amount",
-          "months"
+          "months",
+          "firstSeenAt"
         ],
         "properties": {
+          "id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Помещение (лицевой счёт в копии учётной системы) — постоянный номер, не меняется от снимка к снимку.\nДля `GET /debts/premises/{premiseId}`. Не номер лицевого счёта. null — счёта нет в копии.\n"
+          },
           "houseId": {
             "oneOf": [
               {
@@ -11014,6 +11095,14 @@
             ],
             "format": "date",
             "description": "Свет отключён с этого дня (по учётной системе)"
+          },
+          "firstSeenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "«В реестре с» — когда счёт впервые попал в реестр должников (долг за прошлые месяцы или свет отключён).\nДля счетов из первых снимков — время первого снимка (раньше истории нет).\n"
           }
         }
       },
@@ -11041,6 +11130,43 @@
             "type": "integer"
           }
         }
+      },
+      "PremiseDebtCard": {
+        "description": "Карточка помещения. Без ФИО и номера лицевого счёта.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PremiseDebt"
+          },
+          {
+            "type": "object",
+            "required": [
+              "entrance",
+              "floor",
+              "period"
+            ],
+            "properties": {
+              "entrance": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "floor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "period": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Месяц снимка"
+              }
+            }
+          }
+        ]
       },
       "PowerCandidate": {
         "type": "object",
