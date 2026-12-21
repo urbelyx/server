@@ -1,6 +1,7 @@
 // Порты движка на выдуманных данных: три дома, справка из нескольких тем. Без базы.
 import { matchCodes } from '../../reference/index.ts';
 import { normalize } from '../service/text.ts';
+import type { AccountPorts } from '../service/account-check.ts';
 import type { Answer, Draft, FoundHouse, MyRequest, Ports } from '../service/types.ts';
 
 export const HOUSES: FoundHouse[] = [
@@ -23,6 +24,7 @@ export function fakePorts(agreedCodes: string[] = ['emergency_phones', 'intercom
   return {
     submitted,
     agreed,
+    ...fakeAccounts(),
     async housesIn(text) {
       const words = new Set(normalize(text).split(' '));
       return HOUSES.filter((h) => h.tokens.every((t) => words.has(t)));
@@ -44,6 +46,35 @@ export function fakePorts(agreedCodes: string[] = ['emergency_phones', 'intercom
     },
     async myRequests() {
       return requests;
+    },
+  };
+}
+
+/** Выдуманный счёт 900001 с квитанцией 700,50 ₽ за ноябрь. */
+function fakeAccounts(): AccountPorts {
+  let linked = false;
+  return {
+    async accountStart() {
+      return { locked: false, field: 'toPay' as const, period: '2026-11' };
+    },
+    async accountVerify(number, amount) {
+      if (number === '900001' && amount === 700.5) {
+        linked = true;
+        return { kind: 'confirmed' as const };
+      }
+      return { kind: 'wrong' as const, left: 2 };
+    },
+    async accountSummary() {
+      const confirmed = linked
+        ? [{ number: '900001', address: 'ул. Выдуманная, 15', premise: '7', receipt: { period: '2026-11', toPay: '700.50' }, debt: null,
+            meters: [{ service: 'Холодная вода', due: '01.01.2027', overdue: false }] }]
+        : [];
+      return { confirmed, pending: 0, revoked: 0, rejected: false };
+    },
+    async accountUnlink() {
+      const n = linked ? 1 : 0;
+      linked = false;
+      return n;
     },
   };
 }

@@ -1,4 +1,5 @@
 // Нажатия кнопок и контакт. Кнопки отвечают сразу, без паузы на дописывание.
+import { onAccountButton, onAccountContact } from './account-engine.ts';
 import { advance } from './flow.ts';
 import { B, menu, myRequests, reply, submitted, T, topicButtons } from './replies.ts';
 import { emptyDraft, type DialogState, type HazardAnswer, type Outcome, type Ports, type Resident } from './types.ts';
@@ -46,7 +47,8 @@ function draftButton(state: DialogState, resident: Resident, action: string): Ou
 }
 
 export async function onButton(ports: Ports, state: DialogState, resident: Resident, action: string): Promise<Outcome> {
-  if (action === 'menu') return { state, replies: [menu(Boolean(state.draft))] };
+  if (action === 'menu') return { state: { ...state, step: state.step.startsWith('acc_') ? 'idle' : state.step }, replies: [menu(Boolean(state.draft), resident.accounts)] };
+  if (action === 'acc' || action.startsWith('acc:')) return onAccountButton(ports, state, resident, action);
   if (action === 'new') return advance({ ...state, draft: state.draft ?? emptyDraft() }, resident);
   if (action === 'my') return { state, replies: [myRequests(await ports.myRequests())] };
   if (action === 'ref') return referenceList(ports, state);
@@ -56,7 +58,8 @@ export async function onButton(ports: Ports, state: DialogState, resident: Resid
   return draftButton(state, resident, action) ?? { state, replies: [menu(Boolean(state.draft))] };
 }
 
-export function onContact(state: DialogState, resident: Resident, phone: string): Outcome {
+export function onContact(state: DialogState, resident: Resident, phone: string, verified = false): Outcome {
+  if (state.step === 'acc_phone' && resident.accounts) return { ...onAccountContact(state, verified), resident: { phone } };
   if (!state.draft) return { state, replies: [reply('Спасибо, номер сохранён.', [B.menu])], resident: { phone } };
   const out = advance({ ...state, draft: { ...state.draft, phone } }, { ...resident, phone });
   return { ...out, resident: { phone } };

@@ -3,6 +3,7 @@ import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import { saveHeartbeat, readState, readStatus, type HeartbeatRow } from '../repo/state.ts';
 import type { BatchMeta } from '../service/batch.ts';
+import { pushContacts, pushPayments, pushReadings, pushReceiptSnapshot, type ReceiptBatch } from '../service/billing.ts';
 import { pushCalls } from '../service/calls.ts';
 import { pushDebtSnapshot, type DebtBatch } from '../service/debts.ts';
 import { pushRefs } from '../service/refs.ts';
@@ -20,6 +21,7 @@ export async function pushRoutes(app: FastifyInstance, ctx: ModuleContext): Prom
     ['/integration/units', 'pushUnits', 'UnitBatch', 'units'],
     ['/integration/houses', 'pushHouses', 'HouseBatch', 'houses'],
     ['/integration/accounts', 'pushAccounts', 'AccountBatch', 'accounts'],
+    ['/integration/meters', 'pushMeters', 'MeterBatch', 'meters'],
   ] as const;
   for (const [path, op, schema, table] of refs) {
     app.post<{ Body: Batch }>(path, batchOpts(op, schema), async (req) =>
@@ -28,6 +30,17 @@ export async function pushRoutes(app: FastifyInstance, ctx: ModuleContext): Prom
   }
   app.post<{ Body: DebtBatch }>('/integration/debt-snapshots', batchOpts('pushDebtSnapshot', 'DebtSnapshotBatch'), async (req) =>
     inOrg(ctx, req, (db, me) => pushDebtSnapshot(db, me.orgId, req.body)),
+  );
+  const billing = [
+    ['/integration/payments', 'pushPayments', 'PaymentBatch', pushPayments],
+    ['/integration/readings', 'pushReadings', 'ReadingBatch', pushReadings],
+    ['/integration/contacts', 'pushContacts', 'ContactBatch', pushContacts],
+  ] as const;
+  for (const [path, op, schema, push] of billing) {
+    app.post<{ Body: Batch }>(path, batchOpts(op, schema), async (req) => inOrg(ctx, req, (db, me) => push(db, me.orgId, req.body)));
+  }
+  app.post<{ Body: ReceiptBatch }>('/integration/receipt-snapshots', batchOpts('pushReceiptSnapshot', 'ReceiptSnapshotBatch'), async (req) =>
+    inOrg(ctx, req, (db, me) => pushReceiptSnapshot(db, me.orgId, req.body)),
   );
   app.post<{ Body: Batch }>('/integration/calls', batchOpts('pushCalls', 'CallBatch'), async (req) =>
     inOrg(ctx, req, (db, me) => pushCalls(db, me.orgId, me.userId, req.body)),

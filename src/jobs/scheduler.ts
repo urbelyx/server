@@ -1,7 +1,9 @@
-// Фоновые проверки ядра: подъём по срокам раз в минуту, уведомления раз в 10 секунд, чистка адресов входа раз в час.
+// Фоновые проверки ядра: подъём по срокам раз в минуту, уведомления раз в 10 секунд, чистка адресов входа
+// и проверка привязок счетов жителей раз в час.
 // Пока прошлый запуск проверки не кончился, новый не начинается.
 import type pg from 'pg';
 import { runAuthCleanup } from '../modules/auth/index.ts';
+import { runAccountJobs } from '../modules/channel/index.ts';
 import { runPush, senderFromEnv } from '../modules/push/index.ts';
 import { runEscalation } from '../modules/tasks/index.ts';
 
@@ -13,6 +15,8 @@ export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) =
   const jobs: Job[] = [
     { name: 'escalation', everyMs: 60_000, run: (p) => runEscalation(p) },
     { name: 'auth-cleanup', everyMs: 3_600_000, run: (p) => runAuthCleanup(p) },
+    // Привязки счетов жителей и напоминания о поверке (напоминания — только при двух галочках организации).
+    { name: 'resident-accounts', everyMs: 3_600_000, run: (p) => runAccountJobs(p) },
     ...(sender ? [{ name: 'push', everyMs: 5_000, run: (p: pg.Pool) => runPush(p, sender, log) }] : []),
   ];
   process.stdout.write(sender ? 'Уведомления на телефон включены\n' : 'Уведомления на телефон выключены\n');

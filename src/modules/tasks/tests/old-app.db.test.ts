@@ -46,7 +46,8 @@ describe.skipIf(!url)('экраны старого приложения', () => 
   it('/me: логин и включённые функции', async () => {
     const me = (await call('ow', 'GET', '/me')).body;
     expect(me.login).toMatch(/ow/);
-    expect(me.features).toEqual({ messengerLogin: false, aiSuggestions: false, residentReplies: false });
+    expect(me.features).toEqual({ messengerLogin: false, aiSuggestions: false, residentReplies: false,
+      residentAccounts: false, meterReminders: false, readingsExport: false });
     await call('admin', 'PATCH', '/settings', { residentReplies: true });
     expect((await call('od', 'GET', '/me')).body.features.residentReplies).toBe(true);
   });

@@ -9,12 +9,14 @@ import { acceptEvent, type ChannelEvent } from '../service/process.ts';
 import { replyToResident } from '../service/reply.ts';
 import { testStaffMessenger } from '../service/staff-test.ts';
 import { acting } from '../../tasks/index.ts';
+import { accountLinkRoutes } from './account-links.ts';
 
 const opts = (operationId: string) => ({ config: { operationId }, schema: schemaFor(operationId) });
 type Result = { ok: boolean; error?: string | null; retry?: boolean };
 
 /** Канал жителей: события от бота мессенджера и очередь ответов (только ключ с правом channel.exchange). */
 export async function channelRoutes(app: FastifyInstance, ctx: ModuleContext): Promise<void> {
+  await accountLinkRoutes(app, ctx);
   app.post<{ Body: ChannelEvent }>('/channel/events', opts('channelEvent'), async (req, reply) => {
     const out = await inOrg(ctx, req, (db, me) => acceptEvent(db, me.orgId, me.userId, req.body));
     return reply.code(202).send(out);
