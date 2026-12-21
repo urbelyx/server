@@ -29,6 +29,7 @@ import { servicesRoutes } from './modules/services/index.ts';
 import { tasksRoutes } from './modules/tasks/index.ts';
 import { workTypesRoutes } from './modules/worktypes/index.ts';
 import { accountsRoutes } from './modules/accounts/index.ts';
+import { readingsRoutes } from './modules/readings/index.ts';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -127,5 +128,6 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(channelRoutes, ctx);
   app.register(referenceRoutes, ctx);
   app.register(accountsRoutes, ctx);
+  app.register(readingsRoutes, ctx);
   return app;
 }

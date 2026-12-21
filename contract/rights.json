@@ -1,5 +1,5 @@
 {
-  "contract": "0.30.0",
+  "contract": "0.31.0",
   "permissions": [
     {
       "code": "self.view",
@@ -166,6 +166,13 @@
     {
       "code": "accounts.confirm",
       "title": "Подтверждать и снимать привязку жителя из бота к лицевому счёту",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "readings.manage",
+      "title": "Разбирать показания жителей из бота и собирать файл показаний для учётной системы (только вручную)",
       "scopes": [
         "org"
       ]
@@ -374,6 +381,10 @@
         },
         {
           "permission": "power.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "readings.manage",
           "scope": "org"
         },
         {
@@ -1246,6 +1257,62 @@
       "method": "POST",
       "path": "/account-links/{linkId}/revoke",
       "permission": "accounts.confirm",
+      "public": false
+    },
+    {
+      "operationId": "listMeterSubmissions",
+      "method": "GET",
+      "path": "/meter-submissions",
+      "permission": "readings.manage",
+      "public": false
+    },
+    {
+      "operationId": "acceptMeterSubmission",
+      "method": "POST",
+      "path": "/meter-submissions/{submissionId}/accept",
+      "permission": "readings.manage",
+      "public": false
+    },
+    {
+      "operationId": "rejectMeterSubmission",
+      "method": "POST",
+      "path": "/meter-submissions/{submissionId}/reject",
+      "permission": "readings.manage",
+      "public": false
+    },
+    {
+      "operationId": "listReadingsExports",
+      "method": "GET",
+      "path": "/readings-exports",
+      "permission": "readings.manage",
+      "public": false
+    },
+    {
+      "operationId": "buildReadingsExport",
+      "method": "POST",
+      "path": "/readings-exports",
+      "permission": "readings.manage",
+      "public": false
+    },
+    {
+      "operationId": "downloadReadingsExport",
+      "method": "GET",
+      "path": "/readings-exports/{exportId}/file",
+      "permission": "readings.manage",
+      "public": false
+    },
+    {
+      "operationId": "checkReadingsExport",
+      "method": "POST",
+      "path": "/readings-exports/{exportId}/checked",
+      "permission": "readings.manage",
+      "public": false
+    },
+    {
+      "operationId": "discardReadingsExport",
+      "method": "POST",
+      "path": "/readings-exports/{exportId}/discard",
+      "permission": "readings.manage",
       "public": false
     },
     {

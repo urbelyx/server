@@ -24,6 +24,7 @@ async function ensureAppRole(admin: pg.Pool): Promise<void> {
 export interface Reply {
   status: number;
   body: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  headers?: Record<string, unknown>;
 }
 
 /** Запросы от имени сотрудников по логину: вход настоящий, ключи запоминаются. */
@@ -40,7 +41,8 @@ export class Api {
   async raw(method: string, path: string, body?: unknown, token?: string): Promise<Reply> {
     const headers = token ? { authorization: `Bearer ${token}` } : {};
     const res = await this.app.inject({ method: method as 'GET', url: path, headers, payload: body as object });
-    return { status: res.statusCode, body: res.body ? res.json() : null };
+    const json = String(res.headers['content-type'] ?? '').includes('json');
+    return { status: res.statusCode, body: res.body ? (json ? res.json() : res.body) : null, headers: res.headers };
   }
 
   async signIn(name: string, password = PASSWORD): Promise<Reply> {

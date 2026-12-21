@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.30.0",
+    "version": "0.31.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -70,6 +70,10 @@
     {
       "name": "accounts",
       "description": "Карточка жителя (лицевой счёт) и дома, привязки жителей из бота к счетам. Личные данные — по праву accounts.view"
+    },
+    {
+      "name": "readings",
+      "description": "Показания приборов от жителей из бота и файл показаний для штатной загрузки в учётную систему сотрудником (сами не пишем)"
     },
     {
       "name": "reference",
@@ -5187,6 +5191,417 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/meter-submissions": {
+      "get": {
+        "operationId": "listMeterSubmissions",
+        "summary": "Показания от жителей",
+        "tags": [
+          "readings"
+        ],
+        "x-permission": "readings.manage",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/SubmissionStatus"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Показания, новые сверху",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmissionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/meter-submissions/{submissionId}/accept": {
+      "post": {
+        "operationId": "acceptMeterSubmission",
+        "summary": "Принять показание на проверке",
+        "description": "Только показание со статусом review (иначе 409). В журнал — `readings.accepted`.",
+        "tags": [
+          "readings"
+        ],
+        "x-permission": "readings.manage",
+        "parameters": [
+          {
+            "name": "submissionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Показание",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeterSubmission"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/meter-submissions/{submissionId}/reject": {
+      "post": {
+        "operationId": "rejectMeterSubmission",
+        "summary": "Не принимать показание",
+        "description": "Показание review или accepted, ещё не в файле (иначе 409). Бот жителю не пишет. В журнал — `readings.rejected`.",
+        "tags": [
+          "readings"
+        ],
+        "x-permission": "readings.manage",
+        "parameters": [
+          {
+            "name": "submissionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Показание",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeterSubmission"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/readings-exports": {
+      "get": {
+        "operationId": "listReadingsExports",
+        "summary": "Файлы показаний",
+        "tags": [
+          "readings"
+        ],
+        "x-permission": "readings.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Файлы, новые сверху",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingsExportPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "buildReadingsExport",
+        "summary": "Собрать файл показаний",
+        "description": "Только вручную и только при галочке readingsExport (иначе 409 `readings_export_off`). Берёт все принятые показания (по одному на прибор — последнее). Нечего выгружать — 409 `nothing_to_export`. Пока прошлый файл не проверен или не отброшен — 409 `export_pending`. В журнал — `readings.export_built`.",
+        "tags": [
+          "readings"
+        ],
+        "x-permission": "readings.manage",
+        "responses": {
+          "201": {
+            "description": "Собранный файл",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingsExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/readings-exports/{exportId}/file": {
+      "get": {
+        "operationId": "downloadReadingsExport",
+        "summary": "Скачать файл показаний",
+        "description": "Файл для «Обмена с Android» учётной системы. В журнал — `readings.export_downloaded`.",
+        "tags": [
+          "readings"
+        ],
+        "x-permission": "readings.manage",
+        "parameters": [
+          {
+            "name": "exportId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Файл XML",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/readings-exports/{exportId}/checked": {
+      "post": {
+        "operationId": "checkReadingsExport",
+        "summary": "Отметить: проверен и загружен сотрудником",
+        "description": "Только файл built (иначе 409). В журнал — `readings.export_checked`.",
+        "tags": [
+          "readings"
+        ],
+        "x-permission": "readings.manage",
+        "parameters": [
+          {
+            "name": "exportId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Файл",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingsExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/readings-exports/{exportId}/discard": {
+      "post": {
+        "operationId": "discardReadingsExport",
+        "summary": "Отбросить файл",
+        "description": "Только файл built (иначе 409). Его показания снова accepted. В журнал — `readings.export_discarded`.",
+        "tags": [
+          "readings"
+        ],
+        "x-permission": "readings.manage",
+        "parameters": [
+          {
+            "name": "exportId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Файл",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingsExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -11789,6 +12204,244 @@
           },
           "total": {
             "type": "integer"
+          }
+        }
+      },
+      "SubmissionStatus": {
+        "type": "string",
+        "enum": [
+          "review",
+          "accepted",
+          "rejected",
+          "exported",
+          "replaced"
+        ],
+        "description": "review — проверки прошли, но показание необычное (скачок расхода, нет прошлого показания): решает сотрудник;\naccepted — готово к файлу; rejected — не принято (житель увидел причину сразу, или отказал сотрудник);\nexported — попало в файл; replaced — житель передал новое показание по тому же прибору до выгрузки\n"
+      },
+      "SubmissionProblem": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "no_previous",
+          "jump",
+          "less_than_previous",
+          "too_long",
+          "verification_overdue",
+          "inactive",
+          "multi_tariff",
+          "by_staff",
+          null
+        ],
+        "description": "Почему на проверке или почему не принято"
+      },
+      "MeterSubmission": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "problem",
+          "accountId",
+          "accountNumber",
+          "address",
+          "premise",
+          "service",
+          "serialNumber",
+          "value",
+          "previousValue",
+          "previousReadOn",
+          "createdAt",
+          "exportId"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SubmissionStatus"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/SubmissionProblem"
+          },
+          "accountId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "accountNumber": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "premise": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "description": "Услуга прибора, например «Х/вода»"
+          },
+          "serialNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "description": "Показание, как передал житель (десятичное число строкой)",
+            "examples": [
+              "125.250"
+            ]
+          },
+          "previousValue": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Последнее показание в учётной системе на момент приёма"
+          },
+          "previousReadOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exportId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "SubmissionPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeterSubmission"
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "ReadingsExportStatus": {
+        "type": "string",
+        "enum": [
+          "built",
+          "checked",
+          "discarded"
+        ],
+        "description": "built — файл собран, ждёт проверки сотрудником на копии базы; checked — сотрудник отметил, что проверил и загрузил сам;\ndiscarded — файл отброшен, его показания снова готовы к следующему файлу\n"
+      },
+      "ReadingsExport": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "rows",
+          "fileName",
+          "sha256",
+          "createdAt",
+          "createdByName",
+          "decidedAt",
+          "decidedByName",
+          "note"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReadingsExportStatus"
+          },
+          "rows": {
+            "type": "integer",
+            "description": "Сколько приборов в файле"
+          },
+          "fileName": {
+            "type": "string",
+            "examples": [
+              "X_21122026_1.xml"
+            ]
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decidedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          }
+        }
+      },
+      "ReadingsExportPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReadingsExport"
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "ExportDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Что показала проверка на копии базы"
           }
         }
       },

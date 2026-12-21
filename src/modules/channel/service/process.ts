@@ -33,7 +33,8 @@ const stateOf = (row: DialogRow): DialogState => ({ ...emptyState(), ...(row.sta
 
 async function run(db: PoolClient, orgId: string, actorId: string, row: DialogRow, input: Input, clearPending: boolean) {
   const ref: DialogRef = { orgId, actorId, channel: row.channel, chatId: row.chatId, dialogId: row.id, residentId: row.residentId };
-  const resident = { ...(await getResident(db, row.residentId)), accounts: (await getOrgSettings(db)).residentAccounts };
+  const s = await getOrgSettings(db);
+  const resident = { ...(await getResident(db, row.residentId)), accounts: s.residentAccounts, readings: s.residentAccounts && s.readingsExport };
   const out = await handle(dbPorts(db, ref), stateOf(row), resident, input);
   if (out.resident) await updateResident(db, row.residentId, out.resident);
   await saveDialog(db, row.id, out.state, clearPending);
