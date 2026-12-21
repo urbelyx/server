@@ -1,5 +1,5 @@
 import type { Queryable } from '../../../db/pool.ts';
-import { housesInsideText, housesWithin, searchHouses } from '../repo/houses.ts';
+import { housesInsideText, housesWithin, searchHouses, streetWordsAmong } from '../repo/houses.ts';
 import { addressTokens, normalizeAddress } from './address.ts';
 
 export function search(db: Queryable, q: string | undefined, limit: number) {
@@ -32,9 +32,23 @@ export interface HouseInText {
  * Самые подробные первыми; если подробнейших несколько — решает житель (бот покажет варианты).
  */
 export async function housesInText(db: Queryable, text: string): Promise<HouseInText[]> {
+  const found = await housesFor(db, text);
+  if (found.length > 0) return found;
+  // «Ленина 15 у нас течёт»: одиночная буква после номера — предлог, а не литера дома «15у». Литеру пробуем первой.
+  const apart = text.replace(/(\d)[\s,.;:]+([а-яё])(?![\p{L}])/giu, '$1 ');
+  return apart === text ? found : housesFor(db, apart);
+}
+
+async function housesFor(db: Queryable, text: string): Promise<HouseInText[]> {
   const tokens = addressTokens(text);
   if (tokens.length === 0) return [];
   const found = await housesInsideText(db, tokens);
   const top = found[0]?.tokens.length ?? 0;
   return found.filter((h) => h.tokens.length === top);
+}
+
+/** Названия улиц организации, которые встречаются в свободном тексте (любой регистр). */
+export async function streetsInText(db: Queryable, text: string): Promise<string[]> {
+  const tokens = addressTokens(text).filter((t) => /^[а-я]/.test(t));
+  return tokens.length === 0 ? [] : streetWordsAmong(db, tokens.slice(0, 200));
 }
