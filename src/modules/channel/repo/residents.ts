@@ -18,8 +18,17 @@ export async function upsertResident(db: Queryable, orgId: string, channel: stri
 }
 
 export async function getResident(db: Queryable, id: string): Promise<ResidentRow> {
-  const { rows } = await db.query<ResidentRow>(`select id, phone, last_address as "lastAddress" from channel.residents where id = $1`, [id]);
+  const { rows } = await db.query<ResidentRow>(
+    `select id, phone, phone_verified as "phoneVerified", last_address as "lastAddress" from channel.residents where id = $1`,
+    [id],
+  );
   return rows[0]!;
+}
+
+/** Номер жителя, только если он пришёл кнопкой мессенджера. */
+export async function verifiedPhone(db: Queryable, id: string): Promise<string | null> {
+  const { rows } = await db.query<{ phone: string }>(`select phone from channel.residents where id = $1 and phone_verified`, [id]);
+  return rows[0]?.phone ?? null;
 }
 
 export async function updateResident(db: Queryable, id: string, r: { phone?: string | null; verified?: boolean; lastAddress?: HouseRef | null }) {

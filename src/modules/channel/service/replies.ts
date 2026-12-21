@@ -22,8 +22,9 @@ const TOPIC_BUTTONS: Record<string, Button> = { new_request: B.newRequest, my_re
 export const topicButtons = (codes: string[]): Button[][] =>
   [...codes.filter((c) => c in TOPIC_BUTTONS), ...(codes.includes('main_menu') ? [] : ['main_menu'])].map((c) => [TOPIC_BUTTONS[c]!]);
 
-export function menu(hasDraft: boolean): Reply {
+export function menu(hasDraft: boolean, accounts = false): Reply {
   const rows = [[B.newRequest], [B.my], [B.reference]];
+  if (accounts) rows.push([btn('Мой лицевой счёт', 'acc')]);
   if (hasDraft) rows.unshift([B.resume]);
   return reply('Здесь можно оставить заявку о неисправности в доме или квартире, узнать, что с вашей заявкой, и найти ответы на частые вопросы. Опишите, что случилось, одним сообщением или выберите:', ...rows);
 }

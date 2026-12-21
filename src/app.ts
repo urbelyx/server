@@ -28,6 +28,7 @@ import { noticesRoutes } from './modules/notices/index.ts';
 import { servicesRoutes } from './modules/services/index.ts';
 import { tasksRoutes } from './modules/tasks/index.ts';
 import { workTypesRoutes } from './modules/worktypes/index.ts';
+import { accountsRoutes } from './modules/accounts/index.ts';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -107,7 +108,8 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(healthRoutes, { version: opts.version ?? 'dev', pingDb: opts.pingDb });
   app.register(rightsRoutes, { ...ctx, features: async (db) => {
     const s = await getOrgSettings(db);
-    return { messengerLogin: s.messengerLogin, aiSuggestions: s.aiSuggestions, residentReplies: s.residentReplies };
+    return { messengerLogin: s.messengerLogin, aiSuggestions: s.aiSuggestions, residentReplies: s.residentReplies,
+      residentAccounts: s.residentAccounts, meterReminders: s.meterReminders, readingsExport: s.readingsExport };
   } });
   app.register(appVersionRoutes, { policy });
   app.register(pushRoutes, ctx);
@@ -124,5 +126,6 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(housesRoutes, ctx);
   app.register(channelRoutes, ctx);
   app.register(referenceRoutes, ctx);
+  app.register(accountsRoutes, ctx);
   return app;
 }

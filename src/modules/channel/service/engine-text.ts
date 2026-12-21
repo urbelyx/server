@@ -1,6 +1,7 @@
 // Текст жителя (уже склеенный из сообщений, написанных подряд). Справка — раньше заявки, если это вопрос.
 import { parse, type Parsed } from './absorb.ts';
 import { bareFlat, COMMON_PLACE } from './address.ts';
+import { onAccountButton, onAccountText } from './account-engine.ts';
 import { referenceList } from './engine-buttons.ts';
 import { advance } from './flow.ts';
 import { intentOf, type Intent } from './intent.ts';
@@ -16,10 +17,10 @@ async function emergencyText(ports: Ports): Promise<string> {
   return (await ports.topic('emergency_phones'))?.text ?? T.urgent;
 }
 
-async function onIntent(ports: Ports, state: DialogState, intent: Intent): Promise<Outcome | null> {
+async function onIntent(ports: Ports, state: DialogState, resident: Resident, intent: Intent): Promise<Outcome | null> {
   const draft = Boolean(state.draft);
-  if (intent === 'start' || intent === 'menu') return { state, replies: [menu(draft)] };
-  if (intent === 'greeting' && !draft) return { state, replies: [{ ...menu(false), text: `${T.greeting} ${menu(false).text}` }] };
+  if (intent === 'start' || intent === 'menu') return { state, replies: [menu(draft, resident.accounts)] };
+  if (intent === 'greeting' && !draft) return { state, replies: [{ ...menu(false, resident.accounts), text: `${T.greeting} ${menu(false).text}` }] };
   if (intent === 'thanks' && !draft) return { state, replies: [T.thanks] };
   if (intent === 'status') return { state, replies: [myRequests(await ports.myRequests())] };
   if (intent === 'cancel') return { state: { ...state, step: 'idle', draft: null }, replies: [draft ? T.dropped : T.nothingToCancel] };
@@ -78,13 +79,21 @@ async function withoutDraft(ports: Ports, state: DialogState, resident: Resident
   return { state, replies: [T.notUnderstood] };
 }
 
+/** Житель сам спрашивает про свой счёт (только при включённой галочке). */
+const MY_ACCOUNT = /^(мой |моя |мои )?(лицевой сч[её]т|долг|квитанци[яи]|задолженность)$|^сколько (я )?(должен|должна|к оплате)/u;
+
 export async function onText(ports: Ports, state: DialogState, resident: Resident, raw: string): Promise<Outcome> {
   const n = normalize(raw);
   const intent = intentOf(n);
+  if (resident.accounts && state.step.startsWith('acc_')) {
+    if (intent === 'menu' || intent === 'start' || intent === 'cancel') return { state: { ...state, step: 'idle', acc: undefined }, replies: [menu(Boolean(state.draft), true)] };
+    return onAccountText(ports, state, raw);
+  }
+  if (resident.accounts && MY_ACCOUNT.test(n)) return onAccountButton(ports, state, resident, 'acc');
   const answered = stepAnswer(state, intent, raw);
   if (answered) return advance({ ...state, draft: answered }, resident);
   if (intent && intent !== 'yes' && intent !== 'no' && intent !== 'dont_know') {
-    const out = await onIntent(ports, state, intent);
+    const out = await onIntent(ports, state, resident, intent);
     if (out) return out;
   }
   if (n === 'справка') return referenceList(ports, state);

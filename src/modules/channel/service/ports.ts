@@ -5,6 +5,8 @@ import { workTypeForTopic } from '../../integration/index.ts';
 import { agreedTopic, matchTopic, menuTopics } from '../../reference/index.ts';
 import { taskBriefs, taskFromMessenger } from '../../tasks/index.ts';
 import { addLink, residentLinks } from '../repo/links.ts';
+import { verifiedPhone } from '../repo/residents.ts';
+import { dbAccountPorts } from './account-check.ts';
 import { kindTitle } from './problem.ts';
 import { clip } from './text.ts';
 import type { Draft, Ports } from './types.ts';
@@ -60,5 +62,6 @@ export function dbPorts(db: PoolClient, ref: DialogRef): Ports {
     topics: () => menuTopics(db),
     submit: (d, seq) => submit(db, ref, d, seq),
     myRequests: () => myRequests(db, ref.residentId),
+    ...dbAccountPorts(db, ref, () => verifiedPhone(db, ref.residentId)),
   };
 }

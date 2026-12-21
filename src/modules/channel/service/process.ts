@@ -2,6 +2,7 @@
 // кнопки и контакт — сразу; предупреждение об опасности — сразу, не дожидаясь паузы.
 import type { PoolClient } from 'pg';
 import { staffStart } from '../../auth/index.ts';
+import { getOrgSettings } from '../../settings/index.ts';
 import { addPending, dueDialogs, lockDialog, saveDialog, seenEvent, type DialogRow } from '../repo/dialogs.ts';
 import { enqueue } from '../repo/outbox.ts';
 import { getResident, updateResident, upsertResident } from '../repo/residents.ts';
@@ -31,7 +32,7 @@ const stateOf = (row: DialogRow): DialogState => ({ ...emptyState(), ...(row.sta
 
 async function run(db: PoolClient, orgId: string, actorId: string, row: DialogRow, input: Input, clearPending: boolean) {
   const ref: DialogRef = { orgId, actorId, channel: row.channel, chatId: row.chatId, dialogId: row.id, residentId: row.residentId };
-  const resident = await getResident(db, row.residentId);
+  const resident = { ...(await getResident(db, row.residentId)), accounts: (await getOrgSettings(db)).residentAccounts };
   const out = await handle(dbPorts(db, ref), stateOf(row), resident, input);
   if (out.resident) await updateResident(db, row.residentId, out.resident);
   await saveDialog(db, row.id, out.state, clearPending);
@@ -62,7 +63,7 @@ async function warn(db: PoolClient, orgId: string, row: DialogRow, text: string)
 function immediateInput(e: ChannelEvent): Input | null {
   if (e.kind === 'started') return { kind: 'started' };
   if (e.kind === 'button') return e.button ? { kind: 'button', action: e.button } : null;
-  if (e.contact) return { kind: 'contact', phone: e.contact.phone };
+  if (e.contact) return { kind: 'contact', phone: e.contact.phone, verified: e.contact.verified };
   if (!e.text?.trim() && (e.attachments?.length ?? 0) > 0) return { kind: 'attachment' };
   return null;
 }

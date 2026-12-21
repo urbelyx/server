@@ -7,11 +7,11 @@ import type { DialogState, Input, Outcome, Ports, Resident } from './types.ts';
 export async function handle(ports: Ports, state: DialogState, resident: Resident, input: Input): Promise<Outcome> {
   switch (input.kind) {
     case 'started':
-      return { state, replies: [{ ...menu(Boolean(state.draft)), text: `${T.greeting} ${menu(false).text}` }] };
+      return { state, replies: [{ ...menu(Boolean(state.draft), resident.accounts), text: `${T.greeting} ${menu(false).text}` }] };
     case 'button':
       return onButton(ports, state, resident, input.action);
     case 'contact':
-      return onContact(state, resident, input.phone);
+      return onContact(state, resident, input.phone, input.verified ?? false);
     case 'attachment':
       return { state, replies: [T.attachment] };
     case 'text':

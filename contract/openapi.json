@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.28.0",
+    "version": "0.29.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -66,6 +66,10 @@
     {
       "name": "power",
       "description": "Отключение и подключение электроэнергии должникам — задачи электромонтёру"
+    },
+    {
+      "name": "accounts",
+      "description": "Карточка жителя (лицевой счёт) и дома, привязки жителей из бота к счетам. Личные данные — по праву accounts.view"
     },
     {
       "name": "reference",
@@ -4515,6 +4519,581 @@
         }
       }
     },
+    "/integration/payments": {
+      "post": {
+        "operationId": "pushPayments",
+        "summary": "Оплаты по лицевым счетам (только новые и изменённые)",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Пачка разобрана; отклонённые записи перечислены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/receipt-snapshots": {
+      "post": {
+        "operationId": "pushReceiptSnapshot",
+        "summary": "Квитанции за месяц (снимок)",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiptSnapshotBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Пачка разобрана; отклонённые записи перечислены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/meters": {
+      "post": {
+        "operationId": "pushMeters",
+        "summary": "Приборы учёта (полный список)",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeterBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Пачка разобрана; отклонённые записи перечислены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/readings": {
+      "post": {
+        "operationId": "pushReadings",
+        "summary": "Показания приборов учёта (только новые и изменённые)",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Пачка разобрана; отклонённые записи перечислены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/integration/contacts": {
+      "post": {
+        "operationId": "pushContacts",
+        "summary": "Контакты лицевых счетов (полный список)",
+        "tags": [
+          "integration"
+        ],
+        "x-permission": "integration.push",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Пачка разобрана; отклонённые записи перечислены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/accounts": {
+      "get": {
+        "operationId": "listAccounts",
+        "summary": "Найти лицевой счёт",
+        "description": "По номеру лицевого счёта (точно) или по адресу «улица дом кв N». Открытие карточки пишется в журнал, поиск — нет.\n",
+        "tags": [
+          "accounts"
+        ],
+        "x-permission": "accounts.view",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "houseId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Счета",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/accounts/{accountId}": {
+      "get": {
+        "operationId": "getAccountCard",
+        "summary": "Карточка жителя по лицевому счёту",
+        "description": "Адрес, плательщик и телефоны, долг, квитанция за последний месяц, последние оплаты, приборы, задачи по адресу.\nОткрытие пишется в журнал (`accounts.card_opened`, только номер записи).\n",
+        "tags": [
+          "accounts"
+        ],
+        "x-permission": "accounts.view",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Карточка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountCard"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/houses/{houseId}/card": {
+      "get": {
+        "operationId": "getHouseCard",
+        "summary": "Карточка дома",
+        "description": "ЖЭУ, этажи, год, сколько счетов и должников, приборы с прошедшей поверкой, задачи по дому. Без личных данных.",
+        "tags": [
+          "accounts"
+        ],
+        "x-permission": "accounts.view",
+        "parameters": [
+          {
+            "name": "houseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Карточка дома",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseCard"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/account-links": {
+      "get": {
+        "operationId": "listAccountLinks",
+        "summary": "Привязки жителей к счетам",
+        "tags": [
+          "accounts"
+        ],
+        "x-permission": "accounts.confirm",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/AccountLinkStatus"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Привязки, новые сверху",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountLinkPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/account-links/{linkId}/confirm": {
+      "post": {
+        "operationId": "confirmAccountLink",
+        "summary": "Подтвердить привязку",
+        "description": "Только привязку в ожидании (иначе 409). В журнал — `accounts.link_confirmed`.",
+        "tags": [
+          "accounts"
+        ],
+        "x-permission": "accounts.confirm",
+        "parameters": [
+          {
+            "name": "linkId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Привязка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountLink"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/account-links/{linkId}/reject": {
+      "post": {
+        "operationId": "rejectAccountLink",
+        "summary": "Отказать в привязке",
+        "description": "Только привязку в ожидании (иначе 409). Сам бот жителю не пишет — житель увидит «обратитесь в абонентский отдел», когда снова откроет «Мой лицевой счёт».",
+        "tags": [
+          "accounts"
+        ],
+        "x-permission": "accounts.confirm",
+        "parameters": [
+          {
+            "name": "linkId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Привязка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountLink"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/account-links/{linkId}/revoke": {
+      "post": {
+        "operationId": "revokeAccountLink",
+        "summary": "Снять привязку",
+        "description": "Действующую привязку (иначе 409). Житель больше не видит счёт в боте.",
+        "tags": [
+          "accounts"
+        ],
+        "x-permission": "accounts.confirm",
+        "parameters": [
+          {
+            "name": "linkId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Привязка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountLink"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/integration/state": {
       "get": {
         "operationId": "getIntegrationState",
@@ -6289,7 +6868,10 @@
             "required": [
               "messengerLogin",
               "aiSuggestions",
-              "residentReplies"
+              "residentReplies",
+              "residentAccounts",
+              "meterReminders",
+              "readingsExport"
             ],
             "properties": {
               "messengerLogin": {
@@ -6299,6 +6881,15 @@
                 "type": "boolean"
               },
               "residentReplies": {
+                "type": "boolean"
+              },
+              "residentAccounts": {
+                "type": "boolean"
+              },
+              "meterReminders": {
+                "type": "boolean"
+              },
+              "readingsExport": {
                 "type": "boolean"
               }
             }
@@ -9873,6 +10464,1045 @@
           }
         }
       },
+      "Amount": {
+        "type": "string",
+        "pattern": "^-?\\d{1,12}(\\.\\d{1,2})?$",
+        "description": "Сумма в рублях строкой, без округлений; минус — переплата или возврат",
+        "examples": [
+          "1234.50"
+        ]
+      },
+      "Period": {
+        "type": "string",
+        "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+        "description": "Месяц",
+        "examples": [
+          "2026-11"
+        ]
+      },
+      "Payment": {
+        "type": "object",
+        "description": "Оплата по лицевому счёту. Повтор того же `externalId` — обновление",
+        "required": [
+          "externalId",
+          "accountExternalId",
+          "paidOn",
+          "amount"
+        ],
+        "properties": {
+          "externalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "accountExternalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "paidOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "period": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Period"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "За какой месяц платёж, если внешняя система это знает"
+          },
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100,
+            "description": "Как оплачено — банк или канал, например «Банк онлайн». Без данных плательщика"
+          }
+        }
+      },
+      "PaymentBatch": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BatchMeta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "$ref": "#/components/schemas/Payment"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "NullableAmount": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Amount"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "Receipt": {
+        "type": "object",
+        "description": "Итог квитанции по лицевому счёту за месяц — как напечатано",
+        "required": [
+          "accountExternalId",
+          "toPay"
+        ],
+        "properties": {
+          "accountExternalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "openingBalance": {
+            "$ref": "#/components/schemas/NullableAmount"
+          },
+          "charged": {
+            "$ref": "#/components/schemas/NullableAmount"
+          },
+          "paid": {
+            "$ref": "#/components/schemas/NullableAmount"
+          },
+          "toPay": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "closingBalance": {
+            "$ref": "#/components/schemas/NullableAmount"
+          }
+        }
+      },
+      "ReceiptSnapshotBatch": {
+        "description": "Квитанции за месяц. Части одного снимка несут одинаковые `period` и `cursor`; снимок месяца\nзаменяет прежний, только когда пришла его последняя часть (`fullEnd: true`)\n",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BatchMeta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "period",
+              "complete",
+              "items"
+            ],
+            "properties": {
+              "period": {
+                "$ref": "#/components/schemas/Period"
+              },
+              "complete": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "NullableDate": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "date"
+      },
+      "Meter": {
+        "type": "object",
+        "description": "Прибор учёта лицевого счёта",
+        "required": [
+          "externalId",
+          "accountExternalId",
+          "service",
+          "active"
+        ],
+        "properties": {
+          "externalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "accountExternalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "service": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Что учитывает, как пишет организация, например «Холодная вода»"
+          },
+          "serialNumber": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 50,
+            "description": "Заводской номер"
+          },
+          "digits": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 12,
+            "description": "Разрядность (знаков до запятой)"
+          },
+          "installedOn": {
+            "$ref": "#/components/schemas/NullableDate"
+          },
+          "verifiedOn": {
+            "$ref": "#/components/schemas/NullableDate"
+          },
+          "nextVerificationOn": {
+            "$ref": "#/components/schemas/NullableDate"
+          },
+          "tariffs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 3,
+            "description": "Сколько зон учёта (день/ночь/пик)"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MeterBatch": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BatchMeta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "$ref": "#/components/schemas/Meter"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Reading": {
+        "type": "object",
+        "description": "Показание прибора учёта",
+        "required": [
+          "externalId",
+          "meterExternalId",
+          "accountExternalId",
+          "readOn",
+          "value"
+        ],
+        "properties": {
+          "externalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "meterExternalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "accountExternalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "readOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "period": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Period"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "string",
+            "pattern": "^\\d{1,12}(\\.\\d{1,4})?$"
+          },
+          "consumption": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?\\d{1,12}(\\.\\d{1,4})?$"
+          },
+          "inputType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 16,
+            "description": "Код способа ввода во внешней системе, как есть"
+          },
+          "tariff": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 2,
+            "description": "Зона многотарифного прибора (0 — день или одна зона, 1 — ночь, 2 — пик)"
+          }
+        }
+      },
+      "ReadingBatch": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BatchMeta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "$ref": "#/components/schemas/Reading"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ContactPhone": {
+        "type": "object",
+        "required": [
+          "number"
+        ],
+        "properties": {
+          "number": {
+            "type": "string",
+            "pattern": "^\\+?[0-9]{5,15}$",
+            "description": "Номер только цифрами"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "mobile",
+              "landline",
+              "other"
+            ],
+            "default": "other"
+          },
+          "actualizedOn": {
+            "$ref": "#/components/schemas/NullableDate"
+          }
+        }
+      },
+      "Contact": {
+        "type": "object",
+        "description": "Контакты лицевого счёта: плательщик и телефоны. Личные данные: ядро хранит их только у себя,\nне пишет в журнал и показывает только по праву `accounts.view`. Нужны для карточки жителя и проверки личности в боте\n",
+        "required": [
+          "accountExternalId",
+          "phones"
+        ],
+        "properties": {
+          "accountExternalId": {
+            "$ref": "#/components/schemas/ExternalId"
+          },
+          "payerName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100,
+            "description": "Плательщик кратко, «Фамилия И.О.»"
+          },
+          "payerDeceased": {
+            "type": "boolean",
+            "default": false,
+            "description": "Плательщик умер по данным учётной системы — бот к нему по имени не обращается, привязку подтверждает сотрудник"
+          },
+          "phones": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/ContactPhone"
+            }
+          }
+        }
+      },
+      "ContactBatch": {
+        "description": "Полный список контактов (`full`); у счетов, которых в нём нет, контакты снимаются",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BatchMeta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "$ref": "#/components/schemas/Contact"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "AccountRef": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "houseId",
+          "address",
+          "premise",
+          "active"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Лицевой счёт в копии учётной системы (тот же номер, что помещение в «Должниках»)"
+          },
+          "number": {
+            "type": "string",
+            "description": "Номер лицевого счёта, как на квитанции"
+          },
+          "houseId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "type": "string"
+          },
+          "premise": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AccountPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountRef"
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "CardPhone": {
+        "type": "object",
+        "required": [
+          "number",
+          "kind",
+          "actualizedOn"
+        ],
+        "properties": {
+          "number": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "mobile",
+              "landline",
+              "other"
+            ]
+          },
+          "actualizedOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "Money": {
+        "type": "number",
+        "description": "Рубли, два знака после запятой"
+      },
+      "CardDebt": {
+        "type": "object",
+        "required": [
+          "period",
+          "amount",
+          "months",
+          "powerOffSince"
+        ],
+        "properties": {
+          "period": {
+            "type": "string"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "months": {
+            "type": "integer"
+          },
+          "powerOffSince": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "CardReceipt": {
+        "type": "object",
+        "required": [
+          "period",
+          "openingBalance",
+          "charged",
+          "paid",
+          "toPay",
+          "closingBalance"
+        ],
+        "properties": {
+          "period": {
+            "type": "string"
+          },
+          "openingBalance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "charged": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paid": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "toPay": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "closingBalance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CardPayment": {
+        "type": "object",
+        "required": [
+          "paidOn",
+          "amount",
+          "period",
+          "channel"
+        ],
+        "properties": {
+          "paidOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "period": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CardMeter": {
+        "type": "object",
+        "required": [
+          "id",
+          "service",
+          "serialNumber",
+          "verifiedOn",
+          "nextVerificationOn",
+          "overdue",
+          "tariffs",
+          "lastReading"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "service": {
+            "type": "string"
+          },
+          "serialNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verifiedOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "nextVerificationOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "overdue": {
+            "type": "boolean",
+            "description": "Срок поверки прошёл"
+          },
+          "tariffs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "lastReading": {
+            "description": "Последнее показание (у многотарифного — каждой зоны в readings)",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "readOn",
+                  "value"
+                ],
+                "properties": {
+                  "readOn": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CardTask": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "title",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AccountCard": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AccountRef"
+          },
+          {
+            "type": "object",
+            "required": [
+              "entrance",
+              "floor",
+              "serviceName",
+              "payerName",
+              "payerDeceased",
+              "phones",
+              "debt",
+              "receipt",
+              "payments",
+              "meters",
+              "tasks",
+              "botLink",
+              "dataAt"
+            ],
+            "properties": {
+              "entrance": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "floor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "serviceName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "payerName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "payerDeceased": {
+                "type": "boolean"
+              },
+              "phones": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CardPhone"
+                }
+              },
+              "debt": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CardDebt"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "receipt": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CardReceipt"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "payments": {
+                "type": "array",
+                "description": "Последние 12 оплат, новые сверху",
+                "items": {
+                  "$ref": "#/components/schemas/CardPayment"
+                }
+              },
+              "meters": {
+                "type": "array",
+                "description": "Действующие приборы",
+                "items": {
+                  "$ref": "#/components/schemas/CardMeter"
+                }
+              },
+              "tasks": {
+                "type": "array",
+                "description": "Последние 10 задач по этому дому и помещению",
+                "items": {
+                  "$ref": "#/components/schemas/CardTask"
+                }
+              },
+              "botLink": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "pending",
+                  "confirmed",
+                  null
+                ],
+                "description": "Привязан ли счёт к жителю в боте"
+              },
+              "dataAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Когда данные учётной системы последний раз читались"
+              }
+            }
+          }
+        ]
+      },
+      "HouseCard": {
+        "type": "object",
+        "required": [
+          "id",
+          "address",
+          "serviceName",
+          "floors",
+          "entrances",
+          "builtYear",
+          "accounts",
+          "debtors",
+          "metersOverdue",
+          "openTasks",
+          "tasks"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "address": {
+            "type": "string"
+          },
+          "serviceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "floors": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "entrances": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "builtYear": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "accounts": {
+            "type": "integer",
+            "description": "Действующих лицевых счетов"
+          },
+          "debtors": {
+            "type": "object",
+            "required": [
+              "accounts",
+              "amount"
+            ],
+            "properties": {
+              "accounts": {
+                "type": "integer"
+              },
+              "amount": {
+                "$ref": "#/components/schemas/Money"
+              }
+            }
+          },
+          "metersOverdue": {
+            "type": "integer",
+            "description": "Действующих приборов с прошедшим сроком поверки"
+          },
+          "openTasks": {
+            "type": "integer"
+          },
+          "tasks": {
+            "type": "array",
+            "description": "Последние 10 задач по дому",
+            "items": {
+              "$ref": "#/components/schemas/CardTask"
+            }
+          }
+        }
+      },
+      "AccountLinkStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "confirmed",
+          "rejected",
+          "revoked"
+        ],
+        "description": "pending — счёт и квитанция названы верно, но телефон из мессенджера не совпал с учётной системой: ждёт сотрудника;\nconfirmed — привязка действует; rejected — сотрудник отказал; revoked — снята (сменился плательщик или телефон, житель отвязал)\n"
+      },
+      "AccountLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "method",
+          "reason",
+          "accountId",
+          "accountNumber",
+          "address",
+          "premise",
+          "residentName",
+          "createdAt",
+          "decidedAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AccountLinkStatus"
+          },
+          "method": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "phone",
+              "staff",
+              null
+            ],
+            "description": "Как подтверждена — совпал телефон или подтвердил сотрудник"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "no_phone",
+              "phone_mismatch",
+              "payer_changed",
+              "phone_removed",
+              "by_resident",
+              "by_staff",
+              null
+            ],
+            "description": "Почему ждёт сотрудника или почему снята"
+          },
+          "accountId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "accountNumber": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "premise": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "residentName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Имя жителя из мессенджера"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "AccountLinkPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountLink"
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
       "Stream": {
         "type": "string",
         "description": "Поток данных подключения",
@@ -9881,7 +11511,12 @@
           "houses",
           "accounts",
           "debts",
-          "calls"
+          "calls",
+          "payments",
+          "receipts",
+          "meters",
+          "readings",
+          "contacts"
         ]
       },
       "IntegrationState": {
@@ -10270,7 +11905,10 @@
           "secondFactorRoles",
           "messengerLogin",
           "aiSuggestions",
-          "residentReplies"
+          "residentReplies",
+          "residentAccounts",
+          "meterReminders",
+          "readingsExport"
         ],
         "properties": {
           "honorDispatcherClosed": {
@@ -10308,6 +11946,21 @@
             "type": "boolean",
             "default": false,
             "description": "Ответ жителю из карточки задачи (только задачам из чата MAX, отправляет бот)"
+          },
+          "residentAccounts": {
+            "type": "boolean",
+            "default": false,
+            "description": "Счёт жителя в боте: проверка личности (номер кнопкой мессенджера, лицевой счёт, сумма квитанции, телефон в учётной системе)\nи после неё — долг, оплаты, квитанция, приборы. Без галочки бот о счетах молчит\n"
+          },
+          "meterReminders": {
+            "type": "boolean",
+            "default": false,
+            "description": "Напоминать о поверке приборов учёта — только жителям с подтверждённой привязкой счёта (нужна и галочка residentAccounts)"
+          },
+          "readingsExport": {
+            "type": "boolean",
+            "default": false,
+            "description": "Файл показаний для штатной загрузки в учётную систему сотрудником. Только вручную, каждая выгрузка в журнале"
           }
         }
       },
@@ -10338,6 +11991,15 @@
             "type": "boolean"
           },
           "residentReplies": {
+            "type": "boolean"
+          },
+          "residentAccounts": {
+            "type": "boolean"
+          },
+          "meterReminders": {
+            "type": "boolean"
+          },
+          "readingsExport": {
             "type": "boolean"
           }
         }
@@ -10796,10 +12458,6 @@
             "description": "Отказ временный — ядро выдаст сообщение ещё раз"
           }
         }
-      },
-      "Money": {
-        "type": "number",
-        "description": "Рубли, два знака после запятой"
       },
       "Total": {
         "type": "object",

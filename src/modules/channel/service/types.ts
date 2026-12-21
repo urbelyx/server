@@ -1,4 +1,5 @@
 // Состояние диалога и порты движка. Движок не знает о базе: всё внешнее — через порты.
+import type { AccountPorts, AmountField } from './account-check.ts';
 import type { ProblemKind } from './problem.ts';
 
 export interface Button {
@@ -31,7 +32,9 @@ export interface Draft {
   hazard: HazardAnswer | null;
 }
 
-export type Step = 'idle' | 'problem' | 'address' | 'house_choice' | 'flat' | 'phone' | 'hazard' | 'confirm';
+export type Step =
+  | 'idle' | 'problem' | 'address' | 'house_choice' | 'flat' | 'phone' | 'hazard' | 'confirm'
+  | 'acc_phone' | 'acc_number' | 'acc_amount';
 
 export interface DialogState {
   step: Step;
@@ -40,11 +43,17 @@ export interface DialogState {
   seq: number;
   /** Когда последний раз предупреждали об опасности каждого вида: не чаще раза в 10 минут. */
   warned?: Record<string, string>;
+  /** Проверка лицевого счёта: названный номер и какую сумму спросили. */
+  acc?: { number: string; field: AmountField };
 }
 
 export interface Resident {
   phone: string | null;
   lastAddress: HouseRef | null;
+  /** Номер пришёл кнопкой мессенджера (подтверждён им), а не набран руками. */
+  phoneVerified?: boolean;
+  /** Галочка организации «счёт жителя в боте». Выключена — раздела счёта в боте нет. */
+  accounts?: boolean;
 }
 
 export interface Answer {
@@ -66,7 +75,7 @@ export interface FoundHouse {
   tokens: string[];
 }
 
-export interface Ports {
+export interface Ports extends AccountPorts {
   housesIn(text: string): Promise<FoundHouse[]>;
   /** Согласованная тема справки по словам вопроса. */
   reference(normalized: string): Promise<{ code: string; answer: Answer } | null>;
@@ -79,7 +88,7 @@ export interface Ports {
 export type Input =
   | { kind: 'text'; text: string }
   | { kind: 'button'; action: string }
-  | { kind: 'contact'; phone: string }
+  | { kind: 'contact'; phone: string; verified?: boolean }
   | { kind: 'attachment' }
   | { kind: 'started' };
 

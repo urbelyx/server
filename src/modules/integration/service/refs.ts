@@ -1,4 +1,4 @@
-// Приём справочников: ЖЭУ, дома, лицевые счета.
+// Приём справочников: ЖЭУ, дома, лицевые счета, приборы учёта (полные списки).
 import type { PoolClient } from 'pg';
 import { houseTokens, normalizeAddress, syncHousesFrom } from '../../houses/index.ts';
 import { deactivateMissing, upsertRef, type RefTable } from '../repo/refs.ts';
@@ -20,9 +20,13 @@ const VALUES: Record<RefTable, (i: Item) => unknown[]> = {
   accounts: (i) => [
     i.number, i.houseExternalId, nul(i.premise), nul(i.entrance), nul(i.floor), nul(i.openedOn), nul(i.closedOn), i.active,
   ],
+  meters: (i) => [
+    i.accountExternalId, i.service, nul(i.serialNumber), nul(i.digits), nul(i.installedOn), nul(i.verifiedOn),
+    nul(i.nextVerificationOn), nul(i.tariffs), i.active,
+  ],
 };
 
-const SCHEMA: Record<RefTable, string> = { units: 'Unit', houses: 'House', accounts: 'Account' };
+const SCHEMA: Record<RefTable, string> = { units: 'Unit', houses: 'House', accounts: 'Account', meters: 'Meter' };
 
 /**
  * Принять пачку справочника. Ссылки на записи других потоков (дом → ЖЭУ, счёт → дом) хранятся ключами
