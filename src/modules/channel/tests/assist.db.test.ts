@@ -136,6 +136,27 @@ describe.skipIf(!url)('помощник: когда не ждём', () => {
     expect(await take()).toEqual([]);
   });
 
+  it('помощник тормозит (3 подряд без ответа) — житель не ждёт; пробный запрос раз в минуту; ответил вовремя — снова ждём', async () => {
+    await t.admin.query(`update channel.ai_requests set created_at = now() - interval '20 minutes' where org_id = $1`, [orgId]);
+    await t.admin.query(`update channel.ai_requests set status = 'late', created_at = now() - interval '2 minutes'
+      where id in (select id from channel.ai_requests where org_id = $1 order by id limit 3)`, [orgId]);
+    newChat();
+    await send(ODD);
+    expect((await botStep()).length).toBeGreaterThan(0);
+    const [probe] = await take();
+    expect(probe).toBeDefined();
+    newChat();
+    await send(ODD);
+    expect((await botStep()).length).toBeGreaterThan(0);
+    expect(await take()).toEqual([]);
+    expect((await answer(probe!.id, problem('pipe_leak'))).body).toEqual({ accepted: true });
+    await t.admin.query(`update channel.ai_requests set created_at = now() - interval '2 minutes' where id = $1`, [probe!.id]);
+    newChat();
+    await send(ODD);
+    expect(await botStep()).toEqual([]);
+    expect(await take()).toHaveLength(1);
+  });
+
   it('помощник молчит — новые запросы не ставятся, житель не ждёт', async () => {
     newChat();
     await send(ODD);

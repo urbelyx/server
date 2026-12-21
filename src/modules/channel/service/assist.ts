@@ -25,6 +25,10 @@ export const AI_WAIT_MS = 20_000;
 /** Запрос никто не забрал дольше этого — помощник не работает, новые запросы не ставим (житель не ждёт зря). */
 const SILENT_MS = 30_000;
 const TICK_MS = 500;
+/** Столько последних запросов подряд без ответа вовремя — помощник тормозит (21.12: ИИ-сервис отвечал 15–60 с). */
+const SLOW_RUN = 3;
+/** Пока помощник тормозит, житель его не ждёт; раз в это время уходит пробный запрос, чтобы заметить, что он ожил. */
+const PROBE_MS = 60_000;
 
 export const INTENT_LABELS: { code: Hint['intent']; title: string }[] = [
   { code: 'problem', title: 'Сообщает о неисправности, протечке, отсутствии воды, тепла, света или об опасности сейчас — в квартире, доме, подъезде, во дворе' },
@@ -65,6 +69,13 @@ export async function assist(db: PoolClient, orgId: string, row: DialogRow, stat
   const text = row.pending.join('\n');
   const prepared = prepareForAssistant(text, await streetsInText(db, text));
   if (!prepared.ok) return none;
+  if (await repo.assistantSlow(db, SLOW_RUN)) {
+    // Тормозит: ответ по правилам сразу; пробный запрос без ожидания — успеет вовремя, и следующий житель снова ждёт ИИ.
+    if (!(await repo.requestedWithin(db, PROBE_MS))) {
+      await repo.insertRequest(db, { orgId, dialogId: row.id, batch, text: prepared.text, waitMs: AI_WAIT_MS });
+    }
+    return none;
+  }
   const id = await repo.insertRequest(db, { orgId, dialogId: row.id, batch, text: prepared.text, waitMs: AI_WAIT_MS });
   const next: DialogState = { ...state, ai: { id, batch } };
   await repo.deferDialog(db, row.id, next, AI_WAIT_MS);

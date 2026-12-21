@@ -37,6 +37,28 @@ export async function assistantSilent(db: Queryable, silentMs: number): Promise<
   return (rowCount ?? 0) > 0;
 }
 
+/**
+ * Помощник тормозит: последние `count` завершённых запросов за 15 минут — все без ответа вовремя (опоздал, сбой,
+ * срок прошёл). «Не тот ярлык» — ответ был, его не считаем. Устаревшие (житель дописал) не считаются вовсе.
+ */
+export async function assistantSlow(db: Queryable, count: number): Promise<boolean> {
+  const { rows } = await db.query<{ bad: boolean }>(
+    `select (status = 'late' or (status = 'failed' and error is distinct from 'bad_label')
+             or (status in ('waiting', 'taken') and deadline_at < clock_timestamp())) as bad
+       from channel.ai_requests
+      where created_at > clock_timestamp() - interval '15 minutes'
+        and (status in ('answered', 'failed', 'late') or deadline_at < clock_timestamp())
+      order by created_at desc limit $1`, [count]);
+  return rows.length === count && rows.every((r) => r.bad);
+}
+
+/** Был ли запрос за последние ms (пробный запрос, пока помощник тормозит, — не чаще раза в это время). */
+export async function requestedWithin(db: Queryable, ms: number): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `select 1 from channel.ai_requests where created_at > clock_timestamp() - make_interval(secs => $1::float / 1000) limit 1`, [ms]);
+  return (rowCount ?? 0) > 0;
+}
+
 /** Выдать помощнику ждущие запросы (каждый один раз). Просроченные помечаются «опоздал». */
 export async function takeWaiting(db: Queryable, limit: number): Promise<AiRequestRow[]> {
   await db.query(`update channel.ai_requests set status = 'late' where status = 'waiting' and deadline_at < clock_timestamp()`);
