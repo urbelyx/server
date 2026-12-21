@@ -21,6 +21,15 @@ describe('подсказка помощника', () => {
     expect(d).toMatchObject({ kind: 'electrical_fault', kindByAi: false });
   });
 
+  it('помощник уверенно уточняет грубый вид правил — берётся точный; чужую беду не подменяет', async () => {
+    const hot = (await say('гор вода не идёт', { problem: 'no_hot_water', confidence: 0.99 })).state.draft!;
+    expect(hot).toMatchObject({ kind: 'no_hot_water', kindByAi: true });
+    const unsure = (await say('гор вода не идёт', { problem: 'no_hot_water', confidence: 0.7 })).state.draft!;
+    expect(unsure).toMatchObject({ kind: 'no_water', kindByAi: false });
+    const other = (await say('воды нет совсем', { problem: 'gas', confidence: 0.99 })).state.draft!;
+    expect(other).toMatchObject({ kind: 'no_water', kindByAi: false });
+  });
+
   it('уверенность ниже порога — подсказка не берётся', async () => {
     const d = (await say('Выдуманная 15 кв 7, батарея булькает и шипит', { problem: 'pipe_leak', confidence: 0.5 })).state.draft!;
     expect(d.kind).toBeNull();

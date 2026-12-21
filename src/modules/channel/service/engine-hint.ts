@@ -23,6 +23,22 @@ export function hintKind(hint: Hint | null | undefined): ProblemKind | null {
   return hintSaysProblem(hint) ? hint!.problem : null;
 }
 
+/**
+ * Уточнение вида: правила узнали проблему грубо, помощник уверенно называет более точный вид той же беды
+ * («гор вода не идёт»: правила — «нет воды», помощник — «нет горячей воды»). Только эти пары и только с порогом намерений:
+ * помощник не может заменить вид на другую беду и не может снять опасный вид.
+ */
+const REFINES: Partial<Record<ProblemKind, readonly ProblemKind[]>> = {
+  no_water: ['no_hot_water'],
+  no_heating: ['weak_heating'],
+  no_electricity: ['stairway_light'],
+};
+
+export function hintRefines(byRules: ProblemKind, hint: Hint | null | undefined): ProblemKind | null {
+  const kind = hintKind(hint);
+  return kind && hint!.confidence >= INTENT_CONFIDENCE && REFINES[byRules]?.includes(kind) ? kind : null;
+}
+
 export function hintReference(hint: Hint | null | undefined): string | null {
   return hint && hint.intent === 'question' && hint.confidence >= KIND_CONFIDENCE ? hint.reference : null;
 }

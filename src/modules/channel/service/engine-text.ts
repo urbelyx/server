@@ -3,7 +3,7 @@ import { parse, type Parsed } from './absorb.ts';
 import { bareFlat, COMMON_PLACE } from './address.ts';
 import { onAccountButton, onAccountText } from './account-engine.ts';
 import { referenceList } from './engine-buttons.ts';
-import { hintHazard, hintIntent, hintKind, hintReference, hintSaysProblem, hintSaysQuestion } from './engine-hint.ts';
+import { hintHazard, hintIntent, hintKind, hintReference, hintRefines, hintSaysProblem, hintSaysQuestion } from './engine-hint.ts';
 import { advance } from './flow.ts';
 import { intentOf, type Intent } from './intent.ts';
 import { looksLikeProblem, problemKind } from './problem.ts';
@@ -66,10 +66,12 @@ function merge(d: Draft, p: Parsed, step: DialogState['step'], hint: Hint | null
     && (step === 'problem' || step === 'idle' ? words >= 1 : looksLikeProblem(rest) || words >= 5 || (hintSaysProblem(hint) && words >= 2));
   if (detail) out.problem = out.problem ? `${out.problem}. ${p.rest}` : p.rest;
   if (out.problem) {
-    // Правила главнее; помощник — только если правила вид не определили.
+    // Правила главнее; помощник — только если правила вид не определили или если он уверенно уточняет вид правил.
     const byRules = problemKind(normalize(out.problem));
+    const refined = byRules ? hintRefines(byRules, hint) : null;
     const byAi = byRules ? null : hintKind(hint);
-    if (byRules || byAi) Object.assign(out, { kind: byRules ?? byAi, kindByAi: !byRules });
+    if (refined) Object.assign(out, { kind: refined, kindByAi: true });
+    else if (byRules || byAi) Object.assign(out, { kind: byRules ?? byAi, kindByAi: !byRules });
     else if (!d.kindByAi) Object.assign(out, { kind: null, kindByAi: false });
   }
   if (hintHazard(hint)) out.aiHazard = true;
