@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.28.0",
+    "version": "0.29.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -913,6 +913,118 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/ai/requests": {
+      "get": {
+        "operationId": "takeAiRequests",
+        "summary": "Запросы на разбор текста, которые помощнику нужно выполнить",
+        "description": "Выданный запрос снова не выдаётся. Ответ после `deadlineAt` ядро не использует (житель уже получил ответ по правилам).\n`wait` — сколько секунд ждать, если очередь пуста (длинный опрос).\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "ai.understand",
+        "parameters": [
+          {
+            "name": "wait",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 25,
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Запросы",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiRequestPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/ai/requests/{requestId}/answer": {
+      "post": {
+        "operationId": "answerAiRequest",
+        "summary": "Ответ помощника на запрос разбора",
+        "description": "`accepted: false` — ответ опоздал или житель успел дописать (запрос устарел); ядро разобрало текст правилами.\nЯрлык не из списков запроса ядро не принимает.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "ai.understand",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiAnswer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Принято",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAnswerAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -6928,6 +7040,183 @@
           }
         }
       },
+      "AiLabel": {
+        "type": "object",
+        "required": [
+          "code",
+          "title"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "description": "Что значит ярлык (для подсказки ИИ)"
+          }
+        }
+      },
+      "AiRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "purpose",
+          "text",
+          "intents",
+          "problems",
+          "references",
+          "deadlineAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "resident_text"
+            ],
+            "description": "resident_text — сообщение жителя в личном диалоге с ботом"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1500,
+            "description": "Обезличенный текст"
+          },
+          "intents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiLabel"
+            },
+            "description": "Что хочет житель — допустимые значения intent"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiLabel"
+            },
+            "description": "Виды неисправности — допустимые значения problem"
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiLabel"
+            },
+            "description": "Темы справки — допустимые значения reference"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AiRequestPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiRequest"
+            }
+          }
+        }
+      },
+      "AiUnderstanding": {
+        "type": "object",
+        "required": [
+          "intent",
+          "problem",
+          "hazard",
+          "reference",
+          "confidence"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "intent": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z_]{2,40}$",
+            "description": "Код вида неисправности из списка или null"
+          },
+          "hazard": {
+            "type": "boolean",
+            "description": "Возможна опасность для людей или имущества сейчас"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z_]{2,40}$",
+            "description": "Код темы справки из списка или null"
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      },
+      "AiAnswer": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "false — ИИ-сервис не ответил или ответ не прошёл проверку помощника"
+          },
+          "result": {
+            "$ref": "#/components/schemas/AiUnderstanding"
+          },
+          "error": {
+            "type": "string",
+            "pattern": "^[a-z_]{1,40}$",
+            "description": "Короткий код сбоя (timeout, quota, bad_response…), без текста ответа сервиса"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "latencyMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600000
+          },
+          "inputTokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outputTokens": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "AiAnswerAccepted": {
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          }
+        }
+      },
       "ResidentReply": {
         "type": "object",
         "required": [
@@ -10270,7 +10559,8 @@
           "secondFactorRoles",
           "messengerLogin",
           "aiSuggestions",
-          "residentReplies"
+          "residentReplies",
+          "residentAi"
         ],
         "properties": {
           "honorDispatcherClosed": {
@@ -10308,6 +10598,11 @@
             "type": "boolean",
             "default": false,
             "description": "Ответ жителю из карточки задачи (только задачам из чата MAX, отправляет бот)"
+          },
+          "residentAi": {
+            "type": "boolean",
+            "default": false,
+            "description": "Разбор текста жителя помощником (ИИ) в личном диалоге с ботом: что хочет житель, вид неисправности, опасность.\nВ ИИ уходит только текст без телефонов, адресов, квартир и имён. Нет ответа за 12 секунд — бот отвечает по правилам.\n"
           }
         }
       },
@@ -10338,6 +10633,9 @@
             "type": "boolean"
           },
           "residentReplies": {
+            "type": "boolean"
+          },
+          "residentAi": {
             "type": "boolean"
           }
         }

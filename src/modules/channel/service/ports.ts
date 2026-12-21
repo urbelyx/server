@@ -26,6 +26,8 @@ function description(d: Draft): string {
   if (d.common) lines.push('Место: подъезд, подвал или двор.');
   const hz = d.hazard ? HAZARD_LINE[d.hazard] : null;
   if (hz) lines.push(hz);
+  if (d.aiHazard && d.hazard !== 'yes') lines.push('Помощник (ИИ): возможна опасность — уточнить.');
+  if (d.kind && d.kindByAi) lines.push('Вид неисправности определил помощник (ИИ) — проверить.');
   lines.push('Подано жителем через мессенджер.');
   return lines.join('\n');
 }
