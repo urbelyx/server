@@ -85,8 +85,7 @@ describe.skipIf(!url)('номер, версия, поиск, счётчики', 
     const total = async (qs: string) => (await call('dispatcher', 'GET', `/tasks?limit=1&${qs}`)).body.total;
     expect(c.new).toBe(await total('status=new'));
     expect(c.new).toBeGreaterThanOrEqual(c.unassigned);
-    expect(c.escalated).toBe(await total('escalated=true'));
-    expect(c.escalated).toBeGreaterThanOrEqual(1);
+    expect([c.escalated, c.escalated >= 1]).toEqual([await total('escalated=true'), true]);
   });
 
   it('чужая правка: старая версия — 409 stale_version, ничего не меняется', async () => {
