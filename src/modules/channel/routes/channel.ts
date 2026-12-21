@@ -3,6 +3,7 @@ import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { notFound } from '../../../http/errors.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import { settle } from '../repo/outbox.ts';
+import { acceptAnswer, takeRequests, type AiAnswer } from '../service/assist.ts';
 import { pollOutbox } from '../service/outbox.ts';
 import { acceptEvent, type ChannelEvent } from '../service/process.ts';
 import { replyToResident } from '../service/reply.ts';
@@ -30,6 +31,15 @@ export async function channelRoutes(app: FastifyInstance, ctx: ModuleContext): P
     if (!done) throw notFound();
     return reply.code(204).send();
   });
+  // Помощник (ИИ): забирает обезличенные тексты и возвращает ярлыки (только ключ с правом ai.understand).
+  app.get<{ Querystring: { wait?: number; limit?: number } }>('/ai/requests', opts('takeAiRequests'), async (req) => {
+    const me = req.principal!;
+    if (!ctx.pool) throw new Error('База не подключена');
+    return { items: await takeRequests(ctx.pool, me.orgId, req.query.wait ?? 0, req.query.limit ?? 5) };
+  });
+  app.post<{ Params: { requestId: string }; Body: AiAnswer }>('/ai/requests/:requestId/answer', opts('answerAiRequest'), async (req) =>
+    inOrg(ctx, req, (db) => acceptAnswer(db, req.params.requestId, req.body)),
+  );
   app.post<{ Params: { taskId: string }; Body: { text: string } }>('/tasks/:taskId/resident-reply', opts('replyToResident'), async (req, reply) => {
     const out = await acting(ctx, req, `resident-reply:${req.params.taskId}`, (db, me) => replyToResident(db, me, req.params.taskId, req.body.text));
     return reply.code(202).send(out);

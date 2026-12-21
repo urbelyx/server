@@ -2,12 +2,13 @@
 import { parse, type Parsed } from './absorb.ts';
 import { bareFlat, COMMON_PLACE } from './address.ts';
 import { referenceList } from './engine-buttons.ts';
+import { hintHazard, hintIntent, hintKind, hintReference, hintSaysProblem, hintSaysQuestion } from './engine-hint.ts';
 import { advance } from './flow.ts';
 import { intentOf, type Intent } from './intent.ts';
 import { looksLikeProblem, problemKind } from './problem.ts';
 import { menu, myRequests, otherCityReply, reply, T, topicButtons } from './replies.ts';
 import { looksLikeQuestion, normalize } from './text.ts';
-import { emptyDraft, type DialogState, type Draft, type Outcome, type Ports, type Resident } from './types.ts';
+import { emptyDraft, type DialogState, type Draft, type Hint, type Outcome, type Ports, type Resident } from './types.ts';
 
 /** Шаги, где ждём ответ кнопкой. */
 const BUTTON_STEPS = new Set<DialogState['step']>(['hazard', 'house_choice', 'confirm']);
@@ -51,7 +52,7 @@ function stepAnswer(state: DialogState, intent: Intent | null, raw: string): Dra
 }
 
 /** Внести разобранное в черновик. Описание дописывается, если житель добавил подробности. */
-function merge(d: Draft, p: Parsed, step: DialogState['step']): Draft {
+function merge(d: Draft, p: Parsed, step: DialogState['step'], hint: Hint | null = null): Draft {
   const out: Draft = { ...d };
   if (p.houses.length === 1) Object.assign(out, { house: p.houses[0]!, options: [] });
   else if (p.houses.length > 1) Object.assign(out, { house: null, options: p.houses });
@@ -60,32 +61,49 @@ function merge(d: Draft, p: Parsed, step: DialogState['step']): Draft {
   const rest = normalize(p.rest);
   const words = rest.split(' ').filter(Boolean).length;
   // На шаге «что случилось» подходит любой текст; на других шагах — только похожий на неисправность (не адрес с опечаткой).
-  const detail = intentOf(rest) === null && (step === 'problem' || step === 'idle' ? words >= 1 : looksLikeProblem(rest) || words >= 5);
+  const detail = intentOf(rest) === null
+    && (step === 'problem' || step === 'idle' ? words >= 1 : looksLikeProblem(rest) || words >= 5 || (hintSaysProblem(hint) && words >= 2));
   if (detail) out.problem = out.problem ? `${out.problem}. ${p.rest}` : p.rest;
-  if (out.problem) out.kind = problemKind(normalize(out.problem));
+  if (out.problem) {
+    // Правила главнее; помощник — только если правила вид не определили.
+    const byRules = problemKind(normalize(out.problem));
+    const byAi = byRules ? null : hintKind(hint);
+    if (byRules || byAi) Object.assign(out, { kind: byRules ?? byAi, kindByAi: !byRules });
+    else if (!d.kindByAi) Object.assign(out, { kind: null, kindByAi: false });
+  }
+  if (hintHazard(hint)) out.aiHazard = true;
   return out;
 }
 
-async function withoutDraft(ports: Ports, state: DialogState, resident: Resident, raw: string, p: Parsed): Promise<Outcome> {
+async function withoutDraft(ports: Ports, state: DialogState, resident: Resident, raw: string, p: Parsed, hint: Hint | null): Promise<Outcome> {
   const n = normalize(p.rest || raw);
-  const ref = await ports.reference(normalize(raw));
-  const problem = looksLikeProblem(n);
-  if (ref && (looksLikeQuestion(raw) || !problem || REFERENCE_FIRST.has(ref.code))) {
+  const aiRef = hintReference(hint);
+  const ref = (await ports.reference(normalize(raw))) ?? (aiRef ? await referenceByCode(ports, aiRef) : null);
+  // Помощник уверенно видит вопрос, а правила — лишь слова-приметы без вида неисправности: это вопрос, не заявка.
+  const aiQuestion = hintSaysQuestion(hint) && problemKind(n) === null;
+  const problem = (looksLikeProblem(n) && !aiQuestion) || hintSaysProblem(hint);
+  if (ref && (looksLikeQuestion(raw) || aiQuestion || !problem || REFERENCE_FIRST.has(ref.code))) {
     return { state, replies: [reply(ref.answer.text, ...topicButtons(ref.answer.buttons))] };
   }
-  if (problem || p.houses.length > 0) return advance({ ...state, draft: merge(emptyDraft(), p, 'problem') }, resident);
-  if (looksLikeQuestion(raw)) {
+  if (problem || p.houses.length > 0) return advance({ ...state, draft: merge(emptyDraft(), p, 'problem', hint) }, resident);
+  if (looksLikeQuestion(raw) || aiQuestion) {
     const fallback = await ports.topic('fallback');
     return { state, replies: [fallback ? reply(fallback.text, ...topicButtons(fallback.buttons)) : T.noAnswer] };
   }
   return { state, replies: [T.notUnderstood] };
 }
 
-export async function onText(ports: Ports, state: DialogState, resident: Resident, raw: string): Promise<Outcome> {
+async function referenceByCode(ports: Ports, code: string) {
+  const answer = await ports.topic(code);
+  return answer ? { code, answer } : null;
+}
+
+export async function onText(ports: Ports, state: DialogState, resident: Resident, raw: string, hint: Hint | null = null): Promise<Outcome> {
   const n = normalize(raw);
-  const intent = intentOf(n);
-  const answered = stepAnswer(state, intent, raw);
+  const answered = stepAnswer(state, intentOf(n), raw);
   if (answered) return advance({ ...state, draft: answered }, resident);
+  // Короткие намерения — по правилам; помощник — только если правила не узнали и это не жалоба по правилам.
+  const intent = intentOf(n) ?? (looksLikeProblem(n) ? null : hintIntent(hint));
   if (intent && intent !== 'yes' && intent !== 'no' && intent !== 'dont_know') {
     const out = await onIntent(ports, state, intent);
     if (out) return out;
@@ -93,8 +111,8 @@ export async function onText(ports: Ports, state: DialogState, resident: Residen
   if (n === 'справка') return referenceList(ports, state);
   const p = await parse(ports, raw);
   if (p.otherCity) return { state, replies: [otherCityReply(p.otherCity)] };
-  if (!state.draft) return withoutDraft(ports, state, resident, raw, p);
-  const draft = merge(state.draft, p, state.step);
+  if (!state.draft) return withoutDraft(ports, state, resident, raw, p, hint);
+  const draft = merge(state.draft, p, state.step, hint);
   const noHouse = (state.step === 'address' || state.step === 'house_choice') && !draft.house && draft.options.length === 0;
   if (noHouse && draft.problem === state.draft.problem) return { state, replies: [T.houseNotFound] };
   const out = advance({ ...state, draft }, resident);

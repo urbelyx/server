@@ -5,6 +5,7 @@ import { staffStart } from '../../auth/index.ts';
 import { addPending, dueDialogs, lockDialog, saveDialog, seenEvent, type DialogRow } from '../repo/dialogs.ts';
 import { enqueue } from '../repo/outbox.ts';
 import { getResident, updateResident, upsertResident } from '../repo/residents.ts';
+import { assist } from './assist.ts';
 import { handle } from './engine.ts';
 import { detectHazard, HAZARD_REPLIES } from './hazard.ts';
 import { dbPorts, type DialogRef } from './ports.ts';
@@ -39,10 +40,17 @@ async function run(db: PoolClient, orgId: string, actorId: string, row: DialogRo
   row.state = out.state;
 }
 
-/** Разобрать накопленный текст, если он есть (перед кнопкой — чтобы порядок не нарушился). */
-async function flush(db: PoolClient, orgId: string, actorId: string, row: DialogRow) {
+/**
+ * Разобрать накопленный текст, если он есть. После паузы (mayWait) сначала спрашиваем помощника (ИИ) и, пока ждём,
+ * разбор откладывается. Перед кнопкой не ждём: порядок важнее (берётся готовый ответ помощника, если он уже есть).
+ */
+async function flush(db: PoolClient, orgId: string, actorId: string, row: DialogRow, mayWait: boolean) {
   if (row.pending.length === 0) return;
-  await run(db, orgId, actorId, row, { kind: 'text', text: row.pending.join('\n') }, true);
+  const state = stateOf(row);
+  const step = await assist(db, orgId, row, state, mayWait);
+  if (step.wait) return;
+  row.state = { ...stateOf(row), ai: null };
+  await run(db, orgId, actorId, row, { kind: 'text', text: row.pending.join('\n'), hint: step.hint }, true);
   row.pending = [];
 }
 
@@ -83,7 +91,7 @@ export async function acceptEvent(db: PoolClient, orgId: string, actorId: string
   const row = await lockDialog(db, orgId, e.channel, e.chat.id, resident.id);
   const now = immediateInput(e);
   if (now) {
-    await flush(db, orgId, actorId, row);
+    await flush(db, orgId, actorId, row, false);
     await run(db, orgId, actorId, row, now, false);
   } else if (e.text?.trim()) {
     await warn(db, orgId, row, e.text);
@@ -96,7 +104,7 @@ export async function acceptEvent(db: PoolClient, orgId: string, actorId: string
 export async function processDue(db: PoolClient, orgId: string, actorId: string, limit = 20): Promise<number> {
   const rows = await dueDialogs(db, limit);
   for (const row of rows) {
-    if (row.pending.length > 0) await flush(db, orgId, actorId, row);
+    if (row.pending.length > 0) await flush(db, orgId, actorId, row, true);
     else await saveDialog(db, row.id, stateOf(row), true);
   }
   return rows.length;

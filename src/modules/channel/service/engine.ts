@@ -15,6 +15,6 @@ export async function handle(ports: Ports, state: DialogState, resident: Residen
     case 'attachment':
       return { state, replies: [T.attachment] };
     case 'text':
-      return onText(ports, state, resident, input.text);
+      return onText(ports, state, resident, input.text, input.hint ?? null);
   }
 }

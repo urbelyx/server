@@ -52,3 +52,13 @@ export async function houseExists(db: Queryable, id: string): Promise<boolean> {
   const { rowCount } = await db.query(`select 1 from core.houses where id = $1`, [id]);
   return (rowCount ?? 0) > 0;
 }
+
+/** Слова улиц из реестра, которые есть среди слов текста (без номеров домов). Для обезличивания перед помощником. */
+export async function streetWordsAmong(db: Queryable, tokens: string[]): Promise<string[]> {
+  const { rows } = await db.query<{ word: string }>(
+    `select distinct t as word from core.houses h, unnest(h.address_tokens) t
+     where h.address_tokens && $1::text[] and t = any($1::text[]) and t !~ '^[0-9]' and length(t) >= 4 limit 50`,
+    [tokens],
+  );
+  return rows.map((r) => r.word);
+}
