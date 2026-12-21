@@ -2,6 +2,7 @@
 import type { PoolClient } from 'pg';
 import { housesInText } from '../../houses/index.ts';
 import { workTypeForTopic } from '../../integration/index.ts';
+import { residentMeters, submitReading } from '../../readings/index.ts';
 import { agreedTopic, matchTopic, menuTopics } from '../../reference/index.ts';
 import { taskBriefs, taskFromMessenger } from '../../tasks/index.ts';
 import { addLink, residentLinks } from '../repo/links.ts';
@@ -68,6 +69,10 @@ export function dbPorts(db: PoolClient, ref: DialogRef): Ports {
     topics: () => menuTopics(db),
     submit: (d, seq) => submit(db, ref, d, seq),
     myRequests: () => myRequests(db, ref.residentId),
+    readingMeters: async () => (await residentMeters(db, ref.residentId)).map((m) => ({
+      id: m.id, label: [m.service, m.serialNumber ? `№${m.serialNumber}` : null, m.premise ? `кв. ${m.premise}` : null].filter(Boolean).join(', '),
+    })),
+    readingSubmit: (meterId, text) => submitReading(db, { orgId: ref.orgId, residentId: ref.residentId }, meterId, text),
     ...dbAccountPorts(db, ref, () => verifiedPhone(db, ref.residentId)),
   };
 }

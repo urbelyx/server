@@ -1,5 +1,6 @@
 // Состояние диалога и порты движка. Движок не знает о базе: всё внешнее — через порты.
 import type { AccountPorts, AmountField } from './account-check.ts';
+import type { SubmitResult } from '../../readings/index.ts';
 import type { ProblemKind } from './problem.ts';
 
 export interface Button {
@@ -38,7 +39,7 @@ export interface Draft {
 
 export type Step =
   | 'idle' | 'problem' | 'address' | 'house_choice' | 'flat' | 'phone' | 'hazard' | 'confirm'
-  | 'acc_phone' | 'acc_number' | 'acc_amount';
+  | 'acc_phone' | 'acc_number' | 'acc_amount' | 'acc_reading';
 
 export interface DialogState {
   step: Step;
@@ -49,6 +50,8 @@ export interface DialogState {
   warned?: Record<string, string>;
   /** Проверка лицевого счёта: названный номер и какую сумму спросили. */
   acc?: { number: string; field: AmountField };
+  /** Передача показания: какой прибор выбран. */
+  rd?: { meterId: string; label: string };
   /** Запрос к помощнику по накопленному тексту: номер и сколько сообщений в нём было. */
   ai?: { id: string; batch: number } | null;
 }
@@ -69,6 +72,8 @@ export interface Resident {
   phoneVerified?: boolean;
   /** Галочка организации «счёт жителя в боте». Выключена — раздела счёта в боте нет. */
   accounts?: boolean;
+  /** Галочки «счёт жителя в боте» и «файл показаний» обе включены: бот принимает показания. */
+  readings?: boolean;
 }
 
 export interface Answer {
@@ -98,6 +103,9 @@ export interface Ports extends AccountPorts {
   topics(): Promise<{ code: string; title: string }[]>;
   submit(draft: Draft, seq: number): Promise<{ number: number }>;
   myRequests(): Promise<MyRequest[]>;
+  /** Действующие приборы на подтверждённых счетах жителя. */
+  readingMeters(): Promise<{ id: string; label: string }[]>;
+  readingSubmit(meterId: string, text: string): Promise<SubmitResult>;
 }
 
 export type Input =

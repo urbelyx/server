@@ -1,6 +1,7 @@
 // «Мой лицевой счёт» в боте: проверка личности и сводка. Работает только с галочкой организации residentAccounts.
 // Номер телефона — только кнопкой мессенджера (набранный руками не годится для проверки личности).
 import type { AccountSummary } from '../repo/account-summary.ts';
+import { onReadingButton, onReadingText, RD } from './account-readings.ts';
 import { parseAccountNumber, parseAmount } from './account-check.ts';
 import { B, btn, menu, reply } from './replies.ts';
 import type { DialogState, Outcome, Ports, Reply, Resident } from './types.ts';
@@ -48,13 +49,14 @@ function summaryText(s: AccountSummary): string {
   return lines.join('\n');
 }
 
-async function show(ports: Ports, state: DialogState, before: string[] = []): Promise<Outcome> {
+async function show(ports: Ports, state: DialogState, readings: boolean, before: string[] = []): Promise<Outcome> {
   const s = await ports.accountSummary();
   const head = [...before, ...(s.revoked > 0 ? [AT.revoked] : []), ...(s.rejected && s.confirmed.length === 0 ? [AT.rejected] : [])];
   if (s.confirmed.length === 0 && s.pending > 0) return { state, replies: [{ ...AT.waiting, text: [...head, AT.waiting.text].join('\n\n') }] };
   if (s.confirmed.length === 0) return { state, replies: [{ ...AT.intro, text: [...head, AT.intro.text].join('\n\n') }] };
   const text = [...head, ...s.confirmed.map(summaryText), 'Данные — на дату последней выгрузки из учётной системы организации.'].join('\n\n');
-  return { state: { ...state, step: 'idle', acc: undefined }, replies: [reply(text, [ACC.another], [ACC.unlink], [B.menu])] };
+  const rows = readings ? [[RD.open], [ACC.another], [ACC.unlink], [B.menu]] : [[ACC.another], [ACC.unlink], [B.menu]];
+  return { state: { ...state, step: 'idle', acc: undefined }, replies: [reply(text, ...rows)] };
 }
 
 function start(state: DialogState, resident: Resident): Outcome {
@@ -65,7 +67,8 @@ function start(state: DialogState, resident: Resident): Outcome {
 /** Кнопки «acc…». Галочка выключена — как будто кнопки нет. */
 export async function onAccountButton(ports: Ports, state: DialogState, resident: Resident, action: string): Promise<Outcome> {
   if (!resident.accounts) return { state, replies: [menu(Boolean(state.draft))] };
-  if (action === 'acc') return show(ports, state);
+  if (action === 'acc') return show(ports, state, Boolean(resident.readings));
+  if (action === 'acc:rd' || action.startsWith('acc:rd:')) return onReadingButton(ports, state, resident, action);
   if (action === 'acc:start') return start(state, resident);
   if (action === 'acc:unlink') {
     await ports.accountUnlink();
@@ -81,7 +84,8 @@ export function onAccountContact(state: DialogState, verified: boolean): Outcome
 }
 
 /** Текст на шагах проверки: номер счёта, затем сумма. */
-export async function onAccountText(ports: Ports, state: DialogState, text: string): Promise<Outcome> {
+export async function onAccountText(ports: Ports, state: DialogState, text: string, readings = false): Promise<Outcome> {
+  if (state.step === 'acc_reading') return readings ? onReadingText(ports, state, text) : { state: { ...state, step: 'idle', rd: undefined }, replies: [menu(Boolean(state.draft), true)] };
   if (state.step === 'acc_phone') return { state, replies: [AT.askContact] };
   if (state.step === 'acc_number') {
     const number = parseAccountNumber(text);
@@ -94,7 +98,7 @@ export async function onAccountText(ports: Ports, state: DialogState, text: stri
   if (amount === null || !state.acc) return { state, replies: [AT.badAmount] };
   const r = await ports.accountVerify(state.acc.number, amount, state.acc.field);
   const idle = { ...state, step: 'idle' as const, acc: undefined };
-  if (r.kind === 'confirmed') return show(ports, idle, [AT.confirmed]);
+  if (r.kind === 'confirmed') return show(ports, idle, readings, [AT.confirmed]);
   if (r.kind === 'pending') return { state: idle, replies: [AT.pending] };
   if (r.kind === 'locked') return { state: idle, replies: [AT.locked] };
   return {

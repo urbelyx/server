@@ -47,6 +47,15 @@ export function fakePorts(agreedCodes: string[] = ['emergency_phones', 'intercom
     async myRequests() {
       return requests;
     },
+    async readingMeters() {
+      return [{ id: 'm1', label: 'Х/вода, кв. 7' }];
+    },
+    async readingSubmit(meterId, text) {
+      const v = text.trim().replace(',', '.');
+      if (!/^\d+(\.\d+)?$/.test(v)) return { kind: 'bad_value' as const };
+      if (Number(v) < 100) return { kind: 'done' as const, status: 'rejected' as const, problem: 'less_than_previous' as const, value: v, service: 'Х/вода', previous: { value: '100', readOn: '2026-11-20' }, digits: 5 };
+      return { kind: 'done' as const, status: 'accepted' as const, problem: null, value: v, service: 'Х/вода', previous: { value: '100', readOn: '2026-11-20' }, digits: 5 };
+    },
   };
 }
 

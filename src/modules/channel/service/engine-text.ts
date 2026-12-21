@@ -107,8 +107,8 @@ async function accountText(ports: Ports, state: DialogState, resident: Resident,
   if (!resident.accounts) return null;
   if (state.step.startsWith('acc_')) {
     const intent = intentOf(n);
-    if (intent === 'menu' || intent === 'start' || intent === 'cancel') return { state: { ...state, step: 'idle', acc: undefined }, replies: [menu(Boolean(state.draft), true)] };
-    return onAccountText(ports, state, raw);
+    if (intent === 'menu' || intent === 'start' || intent === 'cancel') return { state: { ...state, step: 'idle', acc: undefined, rd: undefined }, replies: [menu(Boolean(state.draft), true)] };
+    return onAccountText(ports, state, raw, Boolean(resident.readings));
   }
   return MY_ACCOUNT.test(n) ? onAccountButton(ports, state, resident, 'acc') : null;
 }
