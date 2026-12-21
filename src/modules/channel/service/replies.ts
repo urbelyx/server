@@ -72,7 +72,7 @@ export function confirmCard(d: Draft): Reply {
 }
 
 export const submitted = (n: number): Reply =>
-  reply(`Заявка №${n} принята и передана диспетчеру. О ходе работ я напишу сюда. Узнать, что с заявкой, можно кнопкой «Мои заявки».`, [B.my], [B.menu]);
+  reply(`Заявка №${n} принята. О ходе работ я напишу сюда. Узнать, что с заявкой, можно кнопкой «Мои заявки».`, [B.my], [B.menu]);
 
 export const STATUS_WORD: Record<string, string> = {
   new: 'принята', assigned: 'передана исполнителю', in_progress: 'в работе', done: 'выполнена, ждёт проверки',
