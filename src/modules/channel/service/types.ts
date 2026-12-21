@@ -30,6 +30,10 @@ export interface Draft {
   phone: string | null;
   noPhone: boolean;
   hazard: HazardAnswer | null;
+  /** Вид неисправности определил помощник (ИИ), а не правила. */
+  kindByAi?: boolean;
+  /** Помощник видит возможную опасность — пометка для диспетчера (вопрос жителю задают правила). */
+  aiHazard?: boolean;
 }
 
 export type Step =
@@ -45,6 +49,17 @@ export interface DialogState {
   warned?: Record<string, string>;
   /** Проверка лицевого счёта: названный номер и какую сумму спросили. */
   acc?: { number: string; field: AmountField };
+  /** Запрос к помощнику по накопленному тексту: номер и сколько сообщений в нём было. */
+  ai?: { id: string; batch: number } | null;
+}
+
+/** Что понял помощник (ИИ) — уже проверено ядром по спискам и порогам (assist.ts). Только подсказка правилам. */
+export interface Hint {
+  intent: 'problem' | 'question' | 'application_status' | 'human' | 'thanks' | 'no_problem' | 'other';
+  problem: ProblemKind | null;
+  hazard: boolean;
+  reference: string | null;
+  confidence: number;
 }
 
 export interface Resident {
@@ -86,7 +101,7 @@ export interface Ports extends AccountPorts {
 }
 
 export type Input =
-  | { kind: 'text'; text: string }
+  | { kind: 'text'; text: string; hint?: Hint | null }
   | { kind: 'button'; action: string }
   | { kind: 'contact'; phone: string; verified?: boolean }
   | { kind: 'attachment' }

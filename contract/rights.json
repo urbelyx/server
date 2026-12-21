@@ -1,5 +1,5 @@
 {
-  "contract": "0.29.0",
+  "contract": "0.30.0",
   "permissions": [
     {
       "code": "self.view",
@@ -136,6 +136,13 @@
     {
       "code": "ai.propose",
       "title": "Предлагать подсказки к задачам (только учётка помощника)",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "ai.understand",
+      "title": "Забирать обезличенные тексты на разбор и возвращать ярлыки (только учётка помощника)",
       "scopes": [
         "org"
       ]
@@ -448,6 +455,10 @@
         {
           "permission": "ai.propose",
           "scope": "org"
+        },
+        {
+          "permission": "ai.understand",
+          "scope": "org"
         }
       ]
     }
@@ -612,6 +623,20 @@
       "method": "POST",
       "path": "/ai/suggestions/{suggestionId}/decision",
       "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "takeAiRequests",
+      "method": "GET",
+      "path": "/ai/requests",
+      "permission": "ai.understand",
+      "public": false
+    },
+    {
+      "operationId": "answerAiRequest",
+      "method": "POST",
+      "path": "/ai/requests/{requestId}/answer",
+      "permission": "ai.understand",
       "public": false
     },
     {
