@@ -7,6 +7,7 @@ import { taskBriefs, taskFromMessenger } from '../../tasks/index.ts';
 import { addLink, residentLinks } from '../repo/links.ts';
 import { kindTitle } from './problem.ts';
 import { clip } from './text.ts';
+import { messengerTopic } from './topic-code.ts';
 import type { Draft, Ports } from './types.ts';
 
 export interface DialogRef {
@@ -30,7 +31,10 @@ function description(d: Draft): string {
 }
 
 async function submit(db: PoolClient, ref: DialogRef, d: Draft, seq: number) {
-  const workTypeId = d.kind ? await workTypeForTopic(db, 'messenger', d.kind) : null;
+  // Сначала уточнённая тема («pipe_leak.heating»); если её нет в словаре — сам вид неисправности.
+  const topic = d.kind ? messengerTopic(d.kind, d.problem ?? '') : null;
+  let workTypeId = topic ? await workTypeForTopic(db, 'messenger', topic) : null;
+  if (!workTypeId && d.kind && topic !== d.kind) workTypeId = await workTypeForTopic(db, 'messenger', d.kind);
   const taskId = await taskFromMessenger(db, ref.orgId, ref.actorId, {
     sourceId: `${ref.channel}:${ref.dialogId}:${seq}`, receivedAt: new Date().toISOString(), workTypeId,
     fallbackTitle: kindTitle(d.kind), text: description(d),

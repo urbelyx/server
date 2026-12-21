@@ -8,7 +8,7 @@ export interface Parsed {
   flat: string | null;
   phone: string | null;
   otherCity: string | null;
-  /** Текст без адреса, квартиры и телефона. */
+  /** Текст без адреса, квартиры, телефона и приветствия. */
   rest: string;
 }
 
@@ -32,6 +32,6 @@ export async function parse(ports: Ports, raw: string): Promise<Parsed> {
   const tokens = city ? [] : (found[0]?.tokens ?? []);
   return {
     houses, flat: flat?.flat ?? dashFlat, phone: phone?.phone ?? null, otherCity: city,
-    rest: stripParts(raw, parts, tokens),
+    rest: stripParts(raw, parts, tokens, city ? null : (found[0]?.text ?? null)),
   };
 }

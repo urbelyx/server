@@ -35,6 +35,7 @@ beforeAll(async () => {
   ids.leak = (await admin('POST', '/work-types', { code: 'leak', title: 'Течь', dueMinutes: 120 })).body.id;
   const house = { externalId: 'h1', address: { text: 'ул. Выдуманная, 15', street: 'Выдуманная', number: '15' }, active: true };
   await t.api.raw('POST', '/integration/houses', { connector: 'accounting', readAt: new Date().toISOString(), items: [house] }, agent);
+  // Только код без уточнения: «течёт батарея» даёт pipe_leak.heating, его нет в словаре — берётся pipe_leak.
   await admin('PUT', '/integration/topic-codes', { items: [{ connector: 'messenger', topicCode: 'pipe_leak', workTypeId: ids.leak }] });
   const topic = { title: 'Аварийные телефоны', answer: 'Тест: 112, диспетчерская 0-00-00', buttons: ['new_request'], status: 'agreed' };
   const saved = await admin('PUT', '/reference/topics/emergency_phones', topic);

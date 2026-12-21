@@ -34,15 +34,41 @@ export function otherCity(raw: string, houseAddress: string | null): string | nu
   return houseAddress && normalize(houseAddress).includes(m[0].slice(0, 4)) ? null : m[0];
 }
 
-/** Убрать из текста жителя адрес, квартиру и телефон — остаётся описание неисправности. */
-export function stripParts(raw: string, parts: string[], houseTokens: string[]): string {
+/** Приветствие в начале фразы («Здравствуйте!», «Добрый день,») — в описание задачи не идёт. */
+const GREETING =
+  /(?<![\p{L}])(?:здравствуй\p{L}*|здрасьте|здрасте|привет\p{L}*|салам\p{L}*|ассаляму?\s+алейкум|добр(?:ый|ого)\s+(?:день|дня|вечер|вечера)|доброе\s+утро|доброго\s+(?:утра|времени\s+суток))(?![\p{L}])[\s!.,]*/giu;
+/** Слова вокруг адреса, которые остаются после него: «пишу по адресу», «адрес:». */
+const ADDRESS_WORDS = /(?<![\p{L}])(?:(?:пишу|обращаюсь)\s+)?(?:по|на)\s+адрес[уеа]?(?![\p{L}])|(?<![\p{L}])(?:мой\s+|наш\s+)?адрес(?![\p{L}])\s*[:—-]?/giu;
+const PREFIX = '(?:ул|улица|пр|просп|проспект|пер|д|дом|г|город)';
+
+/** Слова дома: название улицы и номер, а также город из адреса дома («г. Сибай»), если житель его написал. */
+function houseWordRe(word: string, wholeWord: boolean): RegExp {
+  const tail = wholeWord ? '' : '\\p{L}{0,3}';
+  return new RegExp(`(?:(?<![\\p{L}\\d])${PREFIX}\\.?\\s*)?(?<![\\p{L}\\d])${escape(word)}${tail}(?![\\p{L}\\d])`, 'iu');
+}
+
+/**
+ * Убрать из текста жителя адрес, квартиру, телефон и приветствие — остаётся описание неисправности.
+ * houseText — адрес найденного дома: слова из него (город) убираются, только если они есть в тексте целиком.
+ */
+export function stripParts(raw: string, parts: string[], houseTokens: string[], houseText: string | null = null): string {
   let t = raw;
   for (const p of parts) t = t.replace(p, ' ');
-  for (const token of houseTokens) {
-    const re = new RegExp(`(?:(?:ул|улица|пр|просп|проспект|пер|д|дом|г|город)\\.?\\s*)?(?<![\\p{L}\\d])${escape(token)}\\p{L}{0,3}(?![\\p{L}\\d])`, 'iu');
-    t = t.replace(re, ' ');
+  for (const token of houseTokens) t = t.replace(houseWordRe(token, false), ' ');
+  if (houseTokens.length > 0) {
+    const extra = normalize(houseText).split(' ').filter((w) => w.length >= 4 && /^\p{L}+$/u.test(w) && !houseTokens.includes(w));
+    for (const w of extra) t = t.replace(houseWordRe(w, true), ' ');
+    t = t.replace(ADDRESS_WORDS, ' ');
   }
-  return t.replace(OTHER_CITIES_RAW, ' ').replace(/\s+([,.!?])/g, '$1').replace(/^[\s,.;:—-]+|[\s,;:—-]+$/g, '').replace(/\s{2,}/g, ' ').trim();
+  return t
+    .replace(GREETING, ' ')
+    .replace(OTHER_CITIES_RAW, ' ')
+    .replace(/\s+([,.!?:;])/g, '$1')
+    .replace(/([,;:])(?:\s*[,;:])+/g, '$1')
+    .replace(/[,;:]\s*([.!?])/g, '$1')
+    .replace(/^[\s,.;:!—-]+|[\s,;:—-]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 const OTHER_CITIES_RAW = new RegExp(OTHER_CITIES.source, 'giu');
