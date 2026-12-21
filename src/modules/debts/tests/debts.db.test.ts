@@ -85,7 +85,8 @@ describe.skipIf(!url)('должники по квартирам', () => {
     const r = await dir('/debts/premises');
     expect(r.body.total).toBe(4);
     expect(r.body.items[0]).toEqual({
-      houseId: ids.h1, address: 'ул. Выдуманная, 1', premise: '1', serviceName: 'ЖЭУ-1', amount: 1000.5, months: 14, powerOffSince: null,
+      id: expect.any(String), houseId: ids.h1, address: 'ул. Выдуманная, 1', premise: '1', serviceName: 'ЖЭУ-1',
+      amount: 1000.5, months: 14, powerOffSince: null, firstSeenAt: '2026-12-10T08:00:00.000Z',
     });
     expect(r.body.items).toContainEqual(expect.objectContaining({ houseId: null, address: '', amount: 70 }));
     expect(JSON.stringify(r.body)).not.toMatch(/00a\d/);
@@ -94,5 +95,29 @@ describe.skipIf(!url)('должники по квартирам', () => {
     expect((await dir('/debts/premises?q=придуманная кв 1')).body.total).toBe(2);
     expect((await dir('/debts/premises?q=выдуманная кв 7')).body.total).toBe(0);
     expect((await t.api.call('disp', 'GET', '/debts/premises')).status).toBe(403);
+  });
+});
+
+describe.skipIf(!url)('должники как в старом приложении', () => {
+  it('свет отключён, новые за неделю, карточка помещения по постоянному номеру', async () => {
+    const before = (await dir('/debts/premises?q=выдуманная кв 1')).body.items[0];
+    await push('/integration/accounts', { items: [{ externalId: 'a7', number: '00a7', houseExternalId: 'h2', premise: '7', entrance: '2', floor: '3', active: true }] });
+    await t.api.raw('POST', '/integration/debt-snapshots', { connector: 'accounting', readAt: new Date().toISOString(), cursor: 's2', fullEnd: true, period: '2026-12', complete: true, items: [
+      { accountExternalId: 'a1', amount: '1100', overdueMonths: 15 },
+      { accountExternalId: 'a2', amount: '0', overdueMonths: 0, powerOffSince: '2026-11-01' },
+      { accountExternalId: 'a7', amount: '900', overdueMonths: 3 },
+    ] }, token);
+    const off = (await dir('/debts/premises?power=off')).body;
+    expect(off.items.map((x: { powerOffSince: string }) => x.powerOffSince)).toEqual(['2026-11-01']);
+    const fresh = (await dir('/debts/premises?newDays=7&power=off')).body.total + (await dir('/debts/premises?newDays=7')).body.total;
+    expect(fresh).toBe(2);
+    const a1 = (await dir('/debts/premises?q=выдуманная кв 1')).body.items[0];
+    expect([a1.id, a1.firstSeenAt]).toEqual([before.id, before.firstSeenAt]);
+    const a7 = (await dir('/debts/premises?sort=seen&limit=1')).body.items[0];
+    const card = (await dir(`/debts/premises/${a7.id}`)).body;
+    expect(card).toMatchObject({ premise: '7', entrance: '2', floor: '3', period: '2026-12', amount: 900, months: 3 });
+    expect(JSON.stringify(card)).not.toContain('00a7');
+    expect((await dir('/debts/premises/00000000-0000-4000-8000-000000000000')).status).toBe(404);
+    expect((await t.api.call('disp', 'GET', `/debts/premises/${a7.id}`)).status).toBe(403);
   });
 });
