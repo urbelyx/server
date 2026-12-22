@@ -10,3 +10,4 @@ export async function integrationRoutes(app: FastifyInstance, ctx: ModuleContext
   await pushRoutes(app, ctx);
   await mappingRoutes(app, ctx);
 }
+export { retokenizeHouses } from './service/retokenize.ts';

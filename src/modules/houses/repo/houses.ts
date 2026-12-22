@@ -17,7 +17,7 @@ const SELECT = `select id, address->>'text' as "addressText", entrances, floors,
 export async function searchHouses(db: Queryable, words: string[], limit: number): Promise<HouseRef[]> {
   const patterns = words.map((w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
   const { rows } = await db.query<HouseRef>(
-    `${SELECT} where address_norm like all ($1::text[]) order by active desc, address_norm limit $2`,
+    `${SELECT} where merged_into is null and address_norm like all ($1::text[]) order by active desc, address_norm limit $2`,
     [patterns, limit],
   );
   return rows;

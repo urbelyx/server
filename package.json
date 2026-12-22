@@ -25,7 +25,8 @@
     "check": "npm run rules && npm run lint && npm run typecheck && npm test",
     "org": "node dist/cli/org.js",
     "people": "node dist/cli/people.js",
-    "legacy-tasks": "node dist/cli/legacy-tasks.js"
+    "legacy-tasks": "node dist/cli/legacy-tasks.js",
+    "houses-merge": "node dist/cli/houses-merge.js"
   },
   "dependencies": {
     "ajv": "8.20.0",
