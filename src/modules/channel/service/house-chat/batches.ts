@@ -77,11 +77,18 @@ export interface BatchAnswer {
   outputTokens?: number;
 }
 
-/** Ссылки — только на сообщения и темы этой пачки, без повторов; иначе ответ не принимается. Незнакомый ярлык — «не определено». */
+/** В одном сообщении бывает две поломки — тогда оно повторяется с разными темами. Дважды в одну тему или рядом с «без темы» — ошибка. */
+function repeatedWrongly(messages: BatchResult['messages']): boolean {
+  const pairs = new Set(messages.map((m) => `${m.n}:${m.topic}`));
+  const plain = new Set(messages.filter((m) => m.topic === null).map((m) => m.n));
+  return pairs.size !== messages.length || messages.some((m) => m.topic !== null && plain.has(m.n));
+}
+
+/** Ссылки — только на сообщения и темы этой пачки; иначе ответ не принимается. Незнакомый ярлык — «не определено». */
 export function checkResult(r: NonNullable<BatchAnswer['result']>, count: number, known: Map<string, TopicState>): BatchResult | null {
   const topicRefs = new Set(r.topics.map((t) => t.ref));
   if (topicRefs.size !== r.topics.length || r.topics.some((t) => t.ref.startsWith('T') && !known.has(t.ref))) return null;
-  if (new Set(r.messages.map((m) => m.n)).size !== r.messages.length) return null;
+  if (repeatedWrongly(r.messages)) return null;
   if (r.messages.some((m) => m.n < 1 || m.n > count || (m.topic !== null && !topicRefs.has(m.topic) && !known.has(m.topic)))) return null;
   return {
     messages: r.messages,
