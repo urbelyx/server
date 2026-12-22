@@ -8999,7 +8999,8 @@
         "properties": {
           "messages": {
             "type": "array",
-            "maxItems": 50,
+            "maxItems": 90,
+            "description": "Сообщение о нескольких проблемах повторяется, по разу на каждую тему. Повтор с той же темой или без темы — ошибка.",
             "items": {
               "type": "object",
               "additionalProperties": false,
