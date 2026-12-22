@@ -7,6 +7,7 @@ import { hintHazard, hintIntent, hintKind, hintReference, hintRefines, hintSaysP
 import { advance } from './flow.ts';
 import { intentOf, type Intent } from './intent.ts';
 import { looksLikeProblem, problemKind } from './problem.ts';
+import { humanReply, openRequests } from './talk-replies.ts';
 import { menu, myRequests, otherCityReply, reply, T, topicButtons } from './replies.ts';
 import { looksLikeQuestion, normalize } from './text.ts';
 import { emptyDraft, type DialogState, type Draft, type Hint, type Outcome, type Ports, type Resident } from './types.ts';
@@ -28,7 +29,7 @@ async function onIntent(ports: Ports, state: DialogState, resident: Resident, in
   if (intent === 'thanks' && !draft) return { state, replies: [T.thanks] };
   if (intent === 'status') return { state, replies: [myRequests(await ports.myRequests())] };
   if (intent === 'cancel') return { state: { ...state, step: 'idle', draft: null }, replies: [draft ? T.dropped : T.nothingToCancel] };
-  if (intent === 'human') return { state, replies: [reply(`Чат ведёт бот. Чтобы поговорить с диспетчером, позвоните:\n${await emergencyText(ports)}`, ...topicButtons(['new_request']))] };
+  if (intent === 'human') return { state, replies: [humanReply(await emergencyText(ports), openRequests(await ports.myRequests()))] };
   if (intent === 'urgent') {
     const s = { ...state, step: 'problem' as const, draft: state.draft ?? emptyDraft() };
     return { state: s, replies: [reply(`${await emergencyText(ports)}\n\n${T.urgent}`)] };

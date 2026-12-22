@@ -37,6 +37,8 @@ export interface Task {
   needsAttention: boolean;
   attentionReason: string | null;
   quiet: boolean;
+  /** Житель написал, сотрудник ещё не ответил. */
+  residentWaiting: boolean;
   escalationLevel: number;
   escalatedAt: string | null;
   startedAt: string | null;
@@ -66,6 +68,7 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   applicant_phone as "applicantPhone", service_id as "serviceId", status,
   json_build_object('kind', source_kind, 'externalId', source_external_id) as source,
   assignee_id as "assigneeId", needs_attention as "needsAttention", attention_reason as "attentionReason", quiet,
+  resident_waiting as "residentWaiting",
   escalation_level as "escalationLevel", escalated_at as "escalatedAt", started_at as "startedAt",
   due_at as "dueAt", received_at as "receivedAt", emergency_group as "emergencyGroup", external_due_at as "externalDueAt",
   external_state as "externalState", result_note as "resultNote", resolution_kind as resolution,
@@ -76,7 +79,7 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
 export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
-  | 'emergencyGroup' | 'quiet' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'cancelReason'
+  | 'emergencyGroup' | 'quiet' | 'residentWaiting' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'cancelReason'
   | 'returnReason' | 'transferReason' | 'fieldWork'
 > & {
   createdAt: string;
@@ -132,6 +135,7 @@ export async function updateTask(db: Queryable, id: string, c: TaskChange): Prom
        result_note = coalesce($6, result_note),
        cancel_reason = coalesce($7, cancel_reason),
        closed_at = case when $8 then now() else closed_at end,
+       resident_waiting = resident_waiting and not $8,
        started_at = case when $9 then now() else started_at end,
        resolution_kind = coalesce($10, resolution_kind),
        return_reason = coalesce($11, return_reason),
@@ -203,4 +207,9 @@ export async function setTransfer(db: Queryable, id: string, t: Transfer): Promi
      where id = $1`,
     [id, t.serviceId, t.workTypeId, t.title, t.dueAt, t.status, t.assigneeId, t.needsAttention, t.attentionReason, t.reason],
   );
+}
+
+/** Отметка «житель написал»: версию задачи не меняет — чужое открытое действие не сбивается. */
+export async function setResidentWaiting(db: Queryable, id: string, waiting: boolean): Promise<void> {
+  await db.query(`update core.tasks set resident_waiting = $2 where id = $1 and resident_waiting <> $2`, [id, waiting]);
 }

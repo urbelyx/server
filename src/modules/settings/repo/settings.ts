@@ -1,4 +1,5 @@
 import type { Queryable } from '../../../db/pool.ts';
+import { DEFAULT_HOURS, type BotHours } from '../service/bot-hours.ts';
 
 export interface OrgSettings {
   /** Учитывать отметку «закрыто диспетчером» из учётной системы: задача создаётся уже закрытой. */
@@ -30,11 +31,13 @@ export interface OrgSettings {
   houseChatWindowMinutes: number;
   /** Не больше стольких задач из одного чата в сутки. */
   houseChatDailyTasks: number;
+  /** Часы приёма заявок ботом. */
+  botHours: BotHours;
 }
 
 export const DEFAULTS: OrgSettings = { honorDispatcherClosed: false, emergencyThreshold: 3, emergencyWindowMinutes: 60, secondFactorRoles: [],
   messengerLogin: false, aiSuggestions: false, residentReplies: false, residentAi: false, residentAccounts: false, meterReminders: false, readingsExport: false,
-  houseChats: false, houseChatReporters: 3, houseChatHazardReporters: 2, houseChatWindowMinutes: 120, houseChatDailyTasks: 3 };
+  houseChats: false, houseChatReporters: 3, houseChatHazardReporters: 2, houseChatWindowMinutes: 120, houseChatDailyTasks: 3, botHours: DEFAULT_HOURS };
 
 /** Настройка → столбец core.org_settings. */
 const COLUMNS: Record<keyof OrgSettings, string> = {
@@ -42,14 +45,14 @@ const COLUMNS: Record<keyof OrgSettings, string> = {
   secondFactorRoles: 'second_factor_roles', messengerLogin: 'messenger_login', aiSuggestions: 'ai_suggestions', residentReplies: 'resident_replies',
   residentAi: 'resident_ai', residentAccounts: 'resident_accounts', meterReminders: 'meter_reminders', readingsExport: 'readings_export',
   houseChats: 'house_chats', houseChatReporters: 'house_chat_reporters', houseChatHazardReporters: 'house_chat_hazard_reporters',
-  houseChatWindowMinutes: 'house_chat_window_minutes', houseChatDailyTasks: 'house_chat_daily_tasks',
+  houseChatWindowMinutes: 'house_chat_window_minutes', houseChatDailyTasks: 'house_chat_daily_tasks', botHours: 'bot_hours',
 };
 const KEYS = Object.keys(COLUMNS) as (keyof OrgSettings)[];
 
 /** Настройки организации (видна одна организация — правило строк). Нет строки — значения по умолчанию. */
 export async function getOrgSettings(db: Queryable): Promise<OrgSettings> {
   const { rows } = await db.query<OrgSettings>(`select ${KEYS.map((k) => `${COLUMNS[k]} as "${k}"`).join(', ')} from core.org_settings`);
-  return rows[0] ?? DEFAULTS;
+  return rows[0] ? { ...rows[0], botHours: rows[0].botHours ?? DEFAULT_HOURS } : DEFAULTS;
 }
 
 export async function saveOrgSettings(db: Queryable, orgId: string, s: OrgSettings): Promise<void> {
@@ -57,6 +60,6 @@ export async function saveOrgSettings(db: Queryable, orgId: string, s: OrgSettin
     `insert into core.org_settings (org_id, ${KEYS.map((k) => COLUMNS[k]).join(', ')})
      values ($1, ${KEYS.map((_, i) => `$${i + 2}`).join(', ')})
      on conflict (org_id) do update set ${KEYS.map((k) => `${COLUMNS[k]} = excluded.${COLUMNS[k]}`).join(', ')}, updated_at = now()`,
-    [orgId, ...KEYS.map((k) => s[k])],
+    [orgId, ...KEYS.map((k) => (k === 'botHours' ? JSON.stringify(s[k]) : s[k]))],
   );
 }

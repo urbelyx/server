@@ -1,20 +1,58 @@
 // Движок диалога с жителем: вход — событие, выход — новое состояние и ответы. Без базы и сети (всё через порты).
 import { onButton, onContact } from './engine-buttons.ts';
 import { onText } from './engine-text.ts';
-import { menu, T } from './replies.ts';
-import type { DialogState, Input, Outcome, Ports, Resident } from './types.ts';
+import { closedText, isUrgent } from './hours.ts';
+import { menu, reply, T } from './replies.ts';
+import { dropStale, leaveTalk, photoOnly, talkButton, talkText, withPhotos } from './talk.ts';
+import { TT } from './talk-replies.ts';
+import type { DialogState, Hint, Input, Outcome, Ports, Resident } from './types.ts';
 
-export async function handle(ports: Ports, state: DialogState, resident: Resident, input: Input): Promise<Outcome> {
+async function onMessage(ports: Ports, state: DialogState, resident: Resident, text: string, photos: string[], hint: Hint | null): Promise<Outcome> {
+  const talk = await talkText(ports, state, resident, text, photos);
+  if ('replies' in talk) return talk;
+  const s = talk;
+  if (photos.length === 0) return onText(ports, s, resident, text, hint);
+  if (!text.trim()) return photoOnly(ports, s, resident, photos, '');
+  const out = await onText(ports, s.draft ? { ...s, draft: withPhotos(s, photos) } : s, resident, text, hint);
+  if (s.draft) return out;
+  if (out.state.draft) return { ...out, state: { ...out.state, draft: withPhotos(out.state, photos) } };
+  // Подпись к фото ничего не объяснила («вот») — вопрос про само фото.
+  if (out.replies[0] === T.notUnderstood) return photoOnly(ports, s, resident, photos, text);
+  return { ...out, state: { ...out.state, held: { text, photos } } };
+}
+
+async function onAction(ports: Ports, state: DialogState, resident: Resident, action: string): Promise<Outcome> {
+  const talk = await talkButton(ports, state, resident, action);
+  if (talk) return talk;
+  const s = leaveTalk(state);
+  if (action === 'new' && state.held) return onButton(ports, { ...s, draft: withPhotos(s, state.held.photos) }, resident, action);
+  return onButton(ports, s, resident, action);
+}
+
+async function route(ports: Ports, state: DialogState, resident: Resident, input: Input): Promise<Outcome> {
   switch (input.kind) {
     case 'started':
       return { state, replies: [{ ...menu(Boolean(state.draft), resident.accounts), text: `${T.greeting} ${menu(false).text}` }] };
     case 'button':
-      return onButton(ports, state, resident, input.action);
+      return onAction(ports, state, resident, input.action);
     case 'contact':
-      return onContact(state, resident, input.phone, input.verified ?? false);
+      return onContact(leaveTalk(state), resident, input.phone, input.verified ?? false);
     case 'attachment':
-      return { state, replies: [T.attachment] };
+      return { state, replies: [input.image ? TT.photoFailed : TT.onlyPhotos] };
     case 'text':
-      return onText(ports, state, resident, input.text, input.hint ?? null);
+      return onMessage(ports, state, resident, input.text, input.photos ?? [], input.hint ?? null);
   }
+}
+
+export async function handle(ports: Ports, state: DialogState, resident: Resident, input: Input): Promise<Outcome> {
+  const before = dropStale(state);
+  const out = await route(ports, before, resident, input);
+  // Фото, про которое спросили «к какой заявке», ждёт только один ответ — в чужую заявку потом не попадёт.
+  if (out.state.held && out.state.held === before.held) out.state = { ...out.state, held: undefined };
+  // Приём закрыт: сказать сразу, как начали заявку, а не в конце.
+  if (!before.draft && out.state.draft && !isUrgent(out.state.draft)) {
+    const closed = await closedText(ports);
+    if (closed) out.replies.unshift(reply(`${closed}\n\nЗаявку можно подготовить сейчас — я её сохраню.`));
+  }
+  return out;
 }

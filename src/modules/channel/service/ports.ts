@@ -2,12 +2,14 @@
 import type { PoolClient } from 'pg';
 import { housesInText } from '../../houses/index.ts';
 import { workTypeForTopic } from '../../integration/index.ts';
+import { getOrgSettings, intakeAt } from '../../settings/index.ts';
 import { residentMeters, submitReading } from '../../readings/index.ts';
 import { agreedTopic, matchTopic, menuTopics } from '../../reference/index.ts';
 import { taskBriefs, taskFromMessenger } from '../../tasks/index.ts';
 import { addLink, residentLinks } from '../repo/links.ts';
 import { verifiedPhone } from '../repo/residents.ts';
 import { dbAccountPorts } from './account-check.ts';
+import { dbTalkPorts, photosWithRequest } from './requests.ts';
 import { kindTitle, type ProblemKind } from './problem.ts';
 import { clip } from './text.ts';
 import { messengerTopic } from './topic-code.ts';
@@ -49,6 +51,7 @@ async function submit(db: PoolClient, ref: DialogRef, d: Draft, seq: number) {
     address: { houseId: d.house!.houseId, text: d.house!.text, premise: d.flat }, applicantPhone: d.phone,
   });
   const number = await addLink(db, ref.orgId, { taskId, channel: ref.channel, chatId: ref.chatId, residentId: ref.residentId });
+  await photosWithRequest(db, ref, taskId, d.photos ?? []);
   return { number };
 }
 
@@ -76,6 +79,8 @@ export function dbPorts(db: PoolClient, ref: DialogRef): Ports {
       id: m.id, label: [m.service, m.serialNumber ? `№${m.serialNumber}` : null, m.premise ? `кв. ${m.premise}` : null].filter(Boolean).join(', '),
     })),
     readingSubmit: (meterId, text) => submitReading(db, { orgId: ref.orgId, residentId: ref.residentId }, meterId, text),
+    intake: async () => intakeAt((await getOrgSettings(db)).botHours, new Date()),
+    ...dbTalkPorts(db, ref),
     ...dbAccountPorts(db, ref, () => verifiedPhone(db, ref.residentId)),
   };
 }
