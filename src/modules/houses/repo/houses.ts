@@ -62,3 +62,10 @@ export async function streetWordsAmong(db: Queryable, tokens: string[]): Promise
   );
   return rows.map((r) => r.word);
 }
+
+/** Адрес и участок дома. */
+export async function houseBrief(db: Queryable, id: string): Promise<{ addressText: string; serviceId: string | null } | null> {
+  const { rows } = await db.query<{ addressText: string; serviceId: string | null }>(
+    `select coalesce(address->>'text', '') as "addressText", service_id as "serviceId" from core.houses where id = $1`, [id]);
+  return rows[0] ?? null;
+}

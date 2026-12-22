@@ -10,6 +10,7 @@ import { getResident, updateResident, upsertResident } from '../repo/residents.t
 import { assist } from './assist.ts';
 import { handle } from './engine.ts';
 import { detectHazard, HAZARD_REPLIES } from './hazard.ts';
+import { acceptGroupEvent } from './house-chat/intake.ts';
 import { dbPorts, type DialogRef } from './ports.ts';
 import { skipsAssistant } from './talk.ts';
 import { normalize } from './text.ts';
@@ -21,8 +22,8 @@ const WARN_EVERY_MS = 10 * 60_000;
 export interface ChannelEvent {
   eventId: string;
   channel: 'max';
-  kind: 'message' | 'button' | 'started';
-  chat: { id: string; kind: 'dialog' | 'group' };
+  kind: 'message' | 'button' | 'started' | 'chat_joined' | 'chat_left';
+  chat: { id: string; kind: 'dialog' | 'group'; title?: string | null };
   sender: { id: string; name?: string | null };
   text?: string | null;
   button?: string | null;
@@ -84,8 +85,12 @@ function immediateInput(e: ChannelEvent, photos: boolean): Input | null {
 
 export async function acceptEvent(db: PoolClient, orgId: string, actorId: string, e: ChannelEvent) {
   if (await seenEvent(db, orgId, e.channel, e.eventId)) return { accepted: true, duplicate: true };
-  // Домовые чаты пока не разбираем: бот в них молчит.
-  if (e.chat.kind === 'group') return { accepted: true, duplicate: false };
+  // Групповые чаты: бот в них молчит; привязанные к дому разбирает помощник (галочка houseChats).
+  if (e.chat.kind === 'group') {
+    await acceptGroupEvent(db, orgId, e);
+    return { accepted: true, duplicate: false };
+  }
+  if (e.kind === 'chat_joined' || e.kind === 'chat_left') return { accepted: true, duplicate: false };
   // Сотрудник открыл ссылку входа или привязки MAX из приложения — это не житель.
   const text = e.kind === 'button' ? e.button : e.text;
   const staff = await staffStart(db, { orgId, channel: e.channel, senderId: e.sender.id, chatId: e.chat.id, text });
