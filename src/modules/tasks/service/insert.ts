@@ -50,7 +50,7 @@ async function delivery(db: PoolClient, p: Planned): Promise<Delivery> {
 
 export async function insertPlanned(db: PoolClient, orgId: string, actorId: string | null, planned: Planned): Promise<string> {
   // Дом не указан — пробуем определить по тексту адреса (для «возможной аварии» и карточки дома).
-  // Склеенный дом (миграция 0033) ведёт к главному: бот и старые ссылки могут помнить прежний номер.
+  // Склеенный дом (миграция 0034) ведёт к главному: бот и старые ссылки могут помнить прежний номер.
   const given = planned.address.houseId;
   const houseId = given ? await canonicalHouseId(db, given) : await resolveHouse(db, planned.address.text);
   const p = { ...planned, address: { ...planned.address, houseId } };

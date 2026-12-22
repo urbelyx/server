@@ -3,7 +3,7 @@ import type { Queryable } from '../../../db/pool.ts';
 import type { MergeCandidate } from '../service/merge-plan.ts';
 
 /** Все несклеенные дома организации с числами для выбора главного дома.
- *  merged_into читается через to_jsonb: пробный прогон работает и до миграции 0033. */
+ *  merged_into читается через to_jsonb: пробный прогон работает и до миграции 0034. */
 export async function mergeCandidates(db: Queryable): Promise<MergeCandidate[]> {
   const { rows } = await db.query<MergeCandidate & { createdAt: Date }>(
     `select h.id, h.address, h.active, h.service_id as "serviceId", h.created_at as "createdAt",

@@ -34,7 +34,7 @@ const FIELDS = DATA.filter((c) => c !== 'active');
 
 /**
  * Данные домов, у которых главная связь — это подключение, берутся из его копии.
- * Активен дом, если активен хоть один связанный объект: у склеенного дома объектов несколько (миграция 0033).
+ * Активен дом, если активен хоть один связанный объект: у склеенного дома объектов несколько (миграция 0034).
  */
 export async function refreshFromPrimary(db: Queryable, orgId: string, connector: string): Promise<number> {
   const { rowCount } = await db.query(
