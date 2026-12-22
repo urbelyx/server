@@ -15,3 +15,4 @@ export { photosDir, readPhotoFile, removeFile, saveFile } from './service/storag
 export { smallOf, smallPath } from './service/small.ts';
 export { acting } from './routes/common.ts';
 export { importLegacy, type LegacyRequest, type LegacyResult } from './service/from-legacy.ts';
+export { moveTasksHouse, restoreTasksHouse } from './repo/house-move.ts';
