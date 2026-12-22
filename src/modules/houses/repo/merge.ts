@@ -2,7 +2,8 @@
 import type { Queryable } from '../../../db/pool.ts';
 import type { MergeCandidate } from '../service/merge-plan.ts';
 
-/** Все несклеенные дома организации с числами для выбора главного дома. */
+/** Все несклеенные дома организации с числами для выбора главного дома.
+ *  merged_into читается через to_jsonb: пробный прогон работает и до миграции 0033. */
 export async function mergeCandidates(db: Queryable): Promise<MergeCandidate[]> {
   const { rows } = await db.query<MergeCandidate & { createdAt: Date }>(
     `select h.id, h.address, h.active, h.service_id as "serviceId", h.created_at as "createdAt",
@@ -10,7 +11,7 @@ export async function mergeCandidates(db: Queryable): Promise<MergeCandidate[]> 
           on a.org_id = l.org_id and a.connector = l.connector and a.house_external_id = l.external_id and a.active
         where l.house_id = h.id)::int as "openAccounts",
        (select count(*) from core.tasks t where t.house_id = h.id)::int as tasks
-     from core.houses h where h.merged_into is null order by h.created_at, h.id`,
+     from core.houses h where to_jsonb(h)->>'merged_into' is null order by h.created_at, h.id`,
   );
   return rows.map((r) => ({ ...r, createdAt: new Date(r.createdAt).toISOString() }));
 }
