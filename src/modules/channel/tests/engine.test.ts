@@ -127,9 +127,9 @@ describe('вопросы и короткие слова', () => {
     expect((await talk(fakePorts(), ['отменить'])).replies[0]!.text).toContain('только диспетчер');
   });
 
-  it('вложение — просим словами', async () => {
-    const o = await handle(fakePorts(), emptyState(), nobody, { kind: 'attachment' });
-    expect(o.replies[0]!.text).toContain('Фото');
+  it('голос или файл — просим словами', async () => {
+    const o = await handle(fakePorts(), emptyState(), nobody, { kind: 'attachment', image: false });
+    expect(o.replies[0]!.text).toContain('только текст и фото');
   });
 });
 

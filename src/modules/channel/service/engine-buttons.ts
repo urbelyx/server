@@ -1,6 +1,7 @@
 // Нажатия кнопок и контакт. Кнопки отвечают сразу, без паузы на дописывание.
 import { onAccountButton, onAccountContact } from './account-engine.ts';
 import { advance } from './flow.ts';
+import { closedText, isUrgent } from './hours.ts';
 import { B, menu, myRequests, reply, submitted, T, topicButtons } from './replies.ts';
 import { emptyDraft, type DialogState, type HazardAnswer, type Outcome, type Ports, type Resident } from './types.ts';
 
@@ -21,6 +22,9 @@ async function topicReply(ports: Ports, state: DialogState, code: string): Promi
 async function send(ports: Ports, state: DialogState): Promise<Outcome> {
   const d = state.draft;
   if (!d || state.step !== 'confirm') return { state, replies: [menu(Boolean(d))] };
+  // Черновик остаётся на шаге проверки: когда приём откроется, житель нажмёт «Отправить» ещё раз.
+  const closed = isUrgent(d) ? null : await closedText(ports);
+  if (closed) return { state, replies: [reply(`${closed}\n\nЗаявку я сохранил. Когда приём откроется, нажмите «Отправить».`, [B.send], [B.menu])] };
   const { number } = await ports.submit(d, state.seq + 1);
   const resident: Partial<Resident> = { lastAddress: d.house, ...(d.phone ? { phone: d.phone } : {}) };
   return { state: { step: 'idle', draft: null, seq: state.seq + 1 }, replies: [submitted(number)], resident };

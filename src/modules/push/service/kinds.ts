@@ -2,7 +2,7 @@
 // заблокированном экране). В уведомлении нет адреса, телефона, имени и текста жителя — только номер и вид работ.
 import type { PushBrief } from '../../tasks/index.ts';
 
-export type PushKind = 'assigned' | 'unassigned' | 'returned' | 'review' | 'escalated' | 'emergency' | 'login_request' | 'device_pending';
+export type PushKind = 'assigned' | 'unassigned' | 'returned' | 'review' | 'escalated' | 'emergency' | 'login_request' | 'device_pending' | 'resident_reply';
 
 interface Spec {
   title: string;
@@ -19,6 +19,8 @@ export const KINDS: Record<PushKind, Spec> = {
   review: { title: 'Заявка выполнена — проверьте', lockText: 'Ждёт проверки', highPriority: false, ttlSeconds: 24 * HOUR },
   escalated: { title: 'Заявку никто не взял', lockText: 'Заявка ждёт', highPriority: true, ttlSeconds: 12 * HOUR },
   emergency: { title: 'Похоже на аварию', lockText: 'Возможная авария', highPriority: true, ttlSeconds: 2 * HOUR },
+  // Вид и канал «Ответы жителей» в приложении уже есть.
+  resident_reply: { title: 'Житель написал по заявке', lockText: 'Сообщение жителя', highPriority: true, ttlSeconds: 24 * HOUR },
   login_request: { title: 'Вход в панель', lockText: 'Вход в панель', highPriority: true, ttlSeconds: 120 },
   device_pending: { title: 'Новый телефон ждёт подтверждения', lockText: 'Подтвердите телефон', highPriority: false, ttlSeconds: 24 * HOUR },
 };

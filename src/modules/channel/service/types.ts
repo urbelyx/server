@@ -1,6 +1,7 @@
 // Состояние диалога и порты движка. Движок не знает о базе: всё внешнее — через порты.
 import type { AccountPorts, AmountField } from './account-check.ts';
 import type { SubmitResult } from '../../readings/index.ts';
+import type { Intake } from '../../settings/index.ts';
 import type { ProblemKind } from './problem.ts';
 
 export interface Button {
@@ -35,11 +36,14 @@ export interface Draft {
   kindByAi?: boolean;
   /** Помощник видит возможную опасность — пометка для диспетчера (вопрос жителю задают правила). */
   aiHazard?: boolean;
+  /** Номера присланных фото. */
+  photos?: string[];
 }
 
 export type Step =
   | 'idle' | 'problem' | 'address' | 'house_choice' | 'flat' | 'phone' | 'hazard' | 'confirm'
-  | 'acc_phone' | 'acc_number' | 'acc_amount' | 'acc_reading';
+  | 'acc_phone' | 'acc_number' | 'acc_amount' | 'acc_reading'
+  | 'note' | 'rate_comment' | 'jeu';
 
 export interface DialogState {
   step: Step;
@@ -54,6 +58,12 @@ export interface DialogState {
   rd?: { meterId: string; label: string };
   /** Запрос к помощнику по накопленному тексту: номер и сколько сообщений в нём было. */
   ai?: { id: string; batch: number } | null;
+  /** Дополнение заявки, слова к оценке или поиск ЖЭУ: номер заявки, куда вернуться и до какого времени ждём. */
+  talk?: { number: number; back: Step; until: string };
+  /** Сотрудник написал жителю по заявке (или житель её дополнял): до этого времени его слова идут в заявку. */
+  ask?: { number: number; until: string };
+  /** Фото, про которое спросили «к какой заявке»: ждёт один ответ. */
+  held?: { text: string; photos: string[] };
 }
 
 /** Что понял помощник (ИИ) — уже проверено ядром по спискам и порогам (assist.ts). Только подсказка правилам. */
@@ -95,7 +105,30 @@ export interface FoundHouse {
   tokens: string[];
 }
 
-export interface Ports extends AccountPorts {
+export interface HouseService {
+  title: string;
+  phone: string | null;
+}
+export interface RequestAddition {
+  kind: 'message' | 'call_request';
+  text: string;
+  photos: string[];
+}
+/** already — просьба связаться уже есть и без ответа; closed — заявка завершена; none — не его заявка. */
+export type AddResult = 'added' | 'already' | 'closed' | 'none';
+export type RateResult = 'saved' | 'already' | 'not_closed' | 'none';
+
+export interface TalkPorts {
+  addToRequest(number: number, addition: RequestAddition): Promise<AddResult>;
+  rate(number: number, score: number): Promise<RateResult>;
+  rateComment(number: number, text: string): Promise<void>;
+  /** Кто обслуживает дом. null — дом ни за кем не закреплён. */
+  houseService(houseId: string): Promise<HouseService | null>;
+}
+
+export interface Ports extends AccountPorts, TalkPorts {
+  /** Открыт ли приём заявок по часам организации. */
+  intake(): Promise<Intake>;
   housesIn(text: string): Promise<FoundHouse[]>;
   /** Согласованная тема справки по словам вопроса. */
   reference(normalized: string): Promise<{ code: string; answer: Answer } | null>;
@@ -109,10 +142,10 @@ export interface Ports extends AccountPorts {
 }
 
 export type Input =
-  | { kind: 'text'; text: string; hint?: Hint | null }
+  | { kind: 'text'; text: string; photos?: string[]; hint?: Hint | null }
   | { kind: 'button'; action: string }
   | { kind: 'contact'; phone: string; verified?: boolean }
-  | { kind: 'attachment' }
+  | { kind: 'attachment'; image: boolean }
   | { kind: 'started' };
 
 export interface Outcome {
