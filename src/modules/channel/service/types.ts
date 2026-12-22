@@ -97,6 +97,8 @@ export interface MyRequest {
   title: string;
   status: string;
   addressText: string;
+  /** Закрыта без выезда мастера. */
+  withoutVisit?: boolean;
 }
 
 export interface FoundHouse {

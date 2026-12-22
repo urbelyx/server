@@ -8,12 +8,11 @@ export interface LinkRow {
   notifiedStatus: string;
 }
 
-/** Связать задачу с диалогом. Номер для жителя — следующий в организации. */
+/** Связать задачу с диалогом. Житель видит тот же номер, что и сотрудники в панели и приложении. */
 export async function addLink(db: Queryable, orgId: string, l: { taskId: string; channel: string; chatId: string; residentId: string }): Promise<number> {
-  await db.query(`select pg_advisory_xact_lock(hashtext('channel.task_links:' || $1))`, [orgId]);
   const { rows } = await db.query<{ number: number }>(
     `insert into channel.task_links (task_id, org_id, channel, chat_id, resident_id, number)
-     select $1, $2, $3, $4, $5, coalesce(max(number), 0) + 1 from channel.task_links
+     select t.id, $2, $3, $4, $5, t.number from core.tasks t where t.id = $1
      returning number`,
     [l.taskId, orgId, l.channel, l.chatId, l.residentId],
   );
@@ -29,12 +28,29 @@ export async function residentLinks(db: Queryable, residentId: string, limit: nu
   return rows;
 }
 
-/** Заявки, о ходе которых жителю ещё будет что сказать (за последние 30 дней). Занятые другим запросом пропускаются. */
-export async function openLinks(db: Queryable, limit: number): Promise<LinkRow[]> {
-  const { rows } = await db.query<LinkRow>(
-    `select task_id as "taskId", channel, chat_id as "chatId", number, notified_status as "notifiedStatus"
-     from channel.task_links where notified_status not in ('closed', 'cancelled') and created_at > now() - interval '30 days'
-     order by created_at desc limit $1 for update skip locked`,
+export interface NewsRow {
+  taskId: string;
+  channel: string;
+  chatId: string;
+  number: number;
+  title: string;
+  status: 'in_progress' | 'closed' | 'cancelled';
+  resolution: 'consultation' | 'solved_by_phone' | null;
+}
+
+/**
+ * Заявки, о которых жителю есть что сказать: сейчас в работе, закрыты или отменены, а он этого ещё не знает.
+ * Сколько бы ни было других открытых заявок и как давно ни подана эта — она в выборке; сначала давние новости.
+ * notified_status — последнее, о чём сказано: после возврата на доработку «взята в работу» не повторяется.
+ * «Тихие» (перенесённые, только учёт) — никогда. Занятые другим запросом пропускаются.
+ */
+export async function linksWithNews(db: Queryable, limit: number): Promise<NewsRow[]> {
+  const { rows } = await db.query<NewsRow>(
+    `select l.task_id as "taskId", l.channel, l.chat_id as "chatId", l.number, t.title, t.status, t.resolution_kind as resolution
+     from channel.task_links l join core.tasks t on t.id = l.task_id
+     where l.notified_status not in ('closed', 'cancelled') and not t.quiet
+       and t.status in ('in_progress', 'closed', 'cancelled') and t.status <> l.notified_status
+     order by t.updated_at, l.task_id limit $1 for update of l skip locked`,
     [limit],
   );
   return rows;

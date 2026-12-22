@@ -37,6 +37,8 @@ export interface TaskBrief {
   id: string;
   title: string;
   status: TaskStatus;
+  /** Закрыта без выезда: консультация или решено по телефону. */
+  resolution: repo.ResolutionKind | null;
   addressText: string;
 }
 
@@ -44,7 +46,7 @@ export interface TaskBrief {
 export async function taskBriefs(db: PoolClient, ids: string[]): Promise<TaskBrief[]> {
   if (ids.length === 0) return [];
   const { rows } = await db.query<TaskBrief>(
-    `select id, title, status, address->>'text' as "addressText" from core.tasks where id = any($1::uuid[])`,
+    `select id, title, status, resolution_kind as resolution, address->>'text' as "addressText" from core.tasks where id = any($1::uuid[])`,
     [ids],
   );
   return rows;

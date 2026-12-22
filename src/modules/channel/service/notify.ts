@@ -1,23 +1,16 @@
-// Сообщения жителю о ходе его заявки: взята в работу, выполнена, отменена. Без имени исполнителя и без фото.
+// Сообщения жителю о ходе его заявки: взята в работу, выполнена, закрыта без выезда, отменена. Без имени исполнителя и без фото.
 import type { PoolClient } from 'pg';
-import { taskBriefs } from '../../tasks/index.ts';
-import { markNotified, openLinks } from '../repo/links.ts';
+import { linksWithNews, markNotified } from '../repo/links.ts';
 import { enqueue } from '../repo/outbox.ts';
 import { statusNotice } from './replies.ts';
 
+/** Рассказать жителям новости. limit — только размер одного прохода: остальные уйдут в следующий. */
 export async function notifyStatuses(db: PoolClient, orgId: string, limit = 200): Promise<number> {
-  const links = await openLinks(db, limit);
-  const briefs = new Map((await taskBriefs(db, links.map((l) => l.taskId))).map((b) => [b.id, b]));
-  let sent = 0;
-  for (const l of links) {
-    const b = briefs.get(l.taskId);
-    if (!b || b.status === l.notifiedStatus) continue;
-    const notice = statusNotice(l.number, b.title, b.status);
-    if (notice) {
-      await enqueue(db, orgId, l.channel, l.chatId, [notice]);
-      sent++;
-    }
-    await markNotified(db, l.taskId, b.status);
+  const news = await linksWithNews(db, limit);
+  for (const n of news) {
+    const notice = statusNotice(n.number, n.title, n.status, n.resolution);
+    if (notice) await enqueue(db, orgId, n.channel, n.chatId, [notice]);
+    await markNotified(db, n.taskId, n.status);
   }
-  return sent;
+  return news.length;
 }
