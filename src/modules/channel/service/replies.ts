@@ -83,14 +83,18 @@ export const STATUS_WORD: Record<string, string> = {
 
 export function myRequests(items: MyRequest[]): Reply {
   if (items.length === 0) return T.noRequests;
-  const lines = items.map((r) => `№${r.number} — ${r.title} (${r.addressText}): ${STATUS_WORD[r.status] ?? r.status}`);
+  const lines = items.map((r) => `№${r.number} — ${r.title} (${r.addressText}): ${r.withoutVisit ? 'закрыта без выезда' : (STATUS_WORD[r.status] ?? r.status)}`);
   const open = items.filter((r) => r.status !== 'closed' && r.status !== 'cancelled').slice(0, 5);
   const add = open.map((r) => [btn(`Дополнить №${r.number}`, `add:${r.number}`)]);
   return reply(['Ваши последние заявки:', ...lines].join('\n'), ...add, [B.newRequest], [B.menu]);
 }
 
 /** Сообщение жителю о ходе работ. Только смена статуса, без имени исполнителя и без фото. */
-export function statusNotice(number: number, title: string, status: string): Reply | null {
+export function statusNotice(number: number, title: string, status: string, resolution: string | null = null): Reply | null {
+  if (status === 'closed' && resolution) {
+    const how = resolution === 'solved_by_phone' ? 'вопрос решён по телефону' : 'вам ответил диспетчер';
+    return reply(`Заявка №${number} (${title}) закрыта без выезда мастера: ${how}. Если вопрос остался — напишите сюда.`, [B.my]);
+  }
   const text: Record<string, string> = {
     in_progress: `Заявка №${number} (${title}) взята в работу.`,
     closed: `Заявка №${number} (${title}) выполнена. Оцените работу от 1 до 5, где 5 — отлично.`,
