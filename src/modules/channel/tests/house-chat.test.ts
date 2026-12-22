@@ -94,7 +94,13 @@ describe('проверка ответа помощника', () => {
     expect(checkResult({ messages: [say(2, 'T1')], topics: [] }, 1, known)).toBeNull();
     expect(checkResult({ messages: [say(1, 'T2')], topics: [] }, 1, known)).toBeNull();
     expect(checkResult({ messages: [say(1, 'T1'), say(1, 'T1')], topics: [] }, 1, known)).toBeNull();
+    expect(checkResult({ messages: [say(1, 'T1'), say(1, null, 'other')], topics: [] }, 1, known)).toBeNull();
     expect(checkResult({ messages: [], topics: [topic('T1'), topic('T1')] }, 1, known)).toBeNull();
+  });
+  it('две поломки в одном сообщении: житель засчитан в обе темы, но в каждую один раз', () => {
+    const lift = topic('new2', { problem: 'lift_failure', summary: 'Лифт стоит' });
+    const r = checkResult({ messages: [say(1, 'new1'), say(2, 'new2'), say(3, 'new1'), say(3, 'new2')], topics: [topic('new1'), lift] }, 3, new Map())!;
+    expect(fold(new Map(), from('а', 'б', 'в'), r, NOW).map((t) => [t.problem, t.reporters.map((x) => x.key)])).toEqual([['no_water', ['а', 'в']], ['lift_failure', ['б', 'в']]]);
   });
 });
 
