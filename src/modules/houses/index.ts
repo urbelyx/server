@@ -8,3 +8,4 @@ export { serviceOfHouse } from './repo/services.ts';
 export { previewMerges, applyMerges, undoMerges } from './service/merge.ts';
 export { planMerges, summarize, type MergeCandidate, type MergeGroup } from './service/merge-plan.ts';
 export { canonicalHouseId } from './repo/merge.ts';
+export { ownSections, setOwnSections } from './repo/scope.ts';

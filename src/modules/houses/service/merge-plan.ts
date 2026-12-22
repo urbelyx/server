@@ -1,6 +1,6 @@
 // План склейки домов: один физический дом, заведённый в учётной системе несколькими объектами.
 // Чистые функции без базы: одинаково считают пробный прогон и настоящую склейку.
-import { SERVICE_SECTION, houseTokens, isUnusedMark, normalizeAddress, settlementOf } from './address.ts';
+import { SERVICE_SECTION, houseTokens, inSections, isUnusedMark, normalizeAddress, settlementOf } from './address.ts';
 
 export interface MergeCandidate {
   id: string;
@@ -34,13 +34,13 @@ function inServiceSection(text: string): boolean {
 }
 
 /**
- * Главный дом группы: используемый, со счетами, не из служебного раздела, активный, с участком,
- * с большим числом открытых счетов, с ЖЭУ в учётной системе, с задачами, старший.
+ * Главный дом группы: используемый, из своего раздела организации (own), со счетами, не из служебного раздела,
+ * активный, с участком, с большим числом открытых счетов, с ЖЭУ в учётной системе, с задачами, старший.
  */
-function rank(a: MergeCandidate, b: MergeCandidate): number {
+function rank(a: MergeCandidate, b: MergeCandidate, own: string[] | null): number {
   const score = (h: MergeCandidate) => [
-    isUnusedMark(h.address.text) ? 0 : 1, h.openAccounts > 0 ? 1 : 0, inServiceSection(h.address.text) ? 0 : 1,
-    h.active ? 1 : 0, h.serviceId ? 1 : 0, h.openAccounts, h.units?.length ? 1 : 0, h.tasks,
+    isUnusedMark(h.address.text) ? 0 : 1, own && inSections(h.address.text, own) ? 1 : 0,
+    h.openAccounts > 0 ? 1 : 0, inServiceSection(h.address.text) ? 0 : 1, h.active ? 1 : 0, h.serviceId ? 1 : 0, h.openAccounts, h.units?.length ? 1 : 0, h.tasks,
   ];
   const sa = score(a);
   const sb = score(b);
@@ -48,8 +48,8 @@ function rank(a: MergeCandidate, b: MergeCandidate): number {
   return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 }
 
-function group(key: string, members: MergeCandidate[]): MergeGroup {
-  const sorted = [...members].sort(rank);
+function group(key: string, members: MergeCandidate[], own: string[] | null): MergeGroup {
+  const sorted = [...members].sort((a, b) => rank(a, b, own));
   const into = sorted[0]!;
   const services = [...new Set(members.map((m) => m.serviceId).filter((s): s is string => Boolean(s)))];
   const places = new Set(members.map((m) => settlementOf(m.address)));
@@ -57,7 +57,10 @@ function group(key: string, members: MergeCandidate[]): MergeGroup {
   if (services.length > 1) disputes.push('services_differ');
   if (places.size > 1) disputes.push('settlements_differ');
   // ЖЭУ из учётной системы сверяются только у используемых объектов: у «не исп.» он бывает старым.
-  const units = new Set(members.filter((m) => !isUnusedMark(m.address.text)).flatMap((m) => m.units ?? []));
+  // Если у группы есть свои объекты (Район 1 и 4 у ИРКЦ), сверяется только их ЖЭУ: чужие разделы его не задают.
+  const used = members.filter((m) => !isUnusedMark(m.address.text));
+  const mine = own ? used.filter((m) => inSections(m.address.text, own)) : [];
+  const units = new Set((mine.length > 0 ? mine : used).flatMap((m) => m.units ?? []));
   if (units.size > 1) disputes.push('units_differ');
   return {
     key, into, from: sorted.slice(1), disputes,
@@ -70,7 +73,7 @@ function group(key: string, members: MergeCandidate[]): MergeGroup {
  * Группы одного физического дома: одинаковые слова дома (улица и номер с корпусом и литерой),
  * посчитанные заново из адреса, а не из сохранённых слов (они могли устареть).
  */
-export function planMerges(houses: MergeCandidate[]): MergeGroup[] {
+export function planMerges(houses: MergeCandidate[], own: string[] | null = null): MergeGroup[] {
   const byKey = new Map<string, MergeCandidate[]>();
   for (const h of houses) {
     const tokens = houseTokens(h.address);
@@ -80,7 +83,7 @@ export function planMerges(houses: MergeCandidate[]): MergeGroup[] {
   }
   return [...byKey.entries()]
     .filter(([, m]) => m.length > 1)
-    .map(([key, m]) => group(key, m))
+    .map(([key, m]) => group(key, m, own))
     .sort((a, b) => a.key.localeCompare(b.key));
 }
 
