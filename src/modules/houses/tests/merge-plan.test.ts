@@ -19,6 +19,7 @@ describe('слова дома: литера и корпус из текста', 
     expect(houseTokens({ text: 'Район 3, Буфер, Белова ул, д.14 не испол', street: 'Белова ул', number: '14' })).toEqual(['белова', '14']);
     expect(houseTokens({ text: 'Район 3, 8 Марта ул, д.8', street: '8 Марта ул', number: '8' })).toEqual(['8', 'марта']);
     expect(houseTokens({ text: 'Район 3, Буфер, Белова ул, д.10/1 не испол', street: 'Белова ул', number: '10' })).toEqual(['белова', '10/1']);
+    expect(houseTokens({ text: 'Район 3, Буфер, БЕЛОВА, д.24 /1', street: 'БЕЛОВА', number: '24' })).toEqual(['белова', '24/1']);
   });
   it('пометка «не исп.» и населённый пункт', () => {
     expect(isUnusedMark('Район 3, Белова ул, д.14 не испол')).toBe(true);

@@ -52,6 +52,7 @@ export function houseTokens(address: { text: string; street?: string | null; num
 /**
  * Номер дома с корпусом или литерой: учётная система пишет «8» в поле номера, а «8/1» или «53а» — только в тексте адреса.
  * Без этого «8» и «8/1» (сверка 21.12: 59 домов), «53» и «53а» (сверка 22.12: 11 групп) получают одинаковые слова и путаются.
+ * Пробелы вокруг дроби убираются («24 /1» = «24/1», сверка 22.12).
  * Берётся последнее упоминание в тексте: номер дома стоит в конце, а улица может начинаться с числа («8 Марта»).
  */
 function fullNumber(number: string, text: string): string {
@@ -59,7 +60,7 @@ function fullNumber(number: string, text: string): string {
   if (n.includes('/') || /\d[а-я]$/.test(n)) return number;
   const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(`(?<![\\p{L}\\d/])${esc}(?:/[\\dа-я]+|[а-я])(?![\\p{L}\\d/])`, 'gu');
-  const found = [...normalizeAddress(text).matchAll(re)];
+  const found = [...normalizeAddress(text).replace(/ *\/ */g, '/').matchAll(re)];
   return found.length > 0 ? found[found.length - 1]![0] : number;
 }
 
