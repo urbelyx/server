@@ -20,11 +20,17 @@ describe('слова дома: литера и корпус из текста', 
     expect(houseTokens({ text: 'Район 3, 8 Марта ул, д.8', street: '8 Марта ул', number: '8' })).toEqual(['8', 'марта']);
     expect(houseTokens({ text: 'Район 3, Буфер, Белова ул, д.10/1 не испол', street: 'Белова ул', number: '10' })).toEqual(['белова', '10/1']);
     expect(houseTokens({ text: 'Район 3, Буфер, БЕЛОВА, д.24 /1', street: 'БЕЛОВА', number: '24' })).toEqual(['белова', '24/1']);
+    expect(houseTokens({ text: 'Баймак, ООО "Теплосеть", Баймак, ЧЕКМАРЕВА, д.5/ 1', street: 'ЧЕКМАРЕВА', number: '5' })).toEqual(['чекмарева', '5/1']);
+    expect(houseTokens({ text: 'Район 3, Буфер, Горняков пр-кт, д.13не исп с 01.05.2015', street: 'Горняков пр-кт', number: '13' })).toEqual(['горняков', '13']);
   });
   it('пометка «не исп.» и населённый пункт', () => {
     expect(isUnusedMark('Район 3, Белова ул, д.14 не испол')).toBe(true);
     expect(isUnusedMark('Район 3, Белова ул, д.14 не испс 01.02.2020')).toBe(true);
     expect(isUnusedMark('Район 3, Неисправная ул, д.1')).toBe(false);
+    expect(isUnusedMark('Район 3, Буфер, Горняков пр-кт, д.13не исп с 01.05.2015')).toBe(true);
+    expect(isUnusedMark('Район 3, Кирова ул, д.23 не использ с 01.08.14')).toBe(true);
+    expect(settlementOf({ text: 'Мусор, Булякова ул, д.1', street: 'Булякова ул' })).toBe('');
+    expect(settlementOf({ text: 'Мусор, Учалинская ул, д.14', street: 'Учалинская ул' })).toBe('');
     expect(settlementOf({ text: 'Баймак, ООО "Теплосеть", Баймак, АЛИБАЕВА, д.53' })).toBe('баймак');
     expect(settlementOf({ text: 'Район 4 ООО "ИРКЦ", Участок 6, Белова ул, д.14' })).toBe('');
     expect(settlementOf({ text: 'с. Другое, ул. Садовая, д. 9', settlement: 'с. Другое' })).toBe('с другое');

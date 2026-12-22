@@ -64,10 +64,16 @@ function fullNumber(number: string, text: string): string {
   return found.length > 0 ? found[found.length - 1]![0] : number;
 }
 
-/** Пометка учётной системы «не исп.», «не испол», «не испс»: объект дома больше не используется. */
+/**
+ * Пометка учётной системы «не исп.», «не испол», «не испс»: объект дома больше не используется.
+ * Бывает слитно с номером: «д.13не исп с 01.05.2015» (сверка 22.12: так у большинства из 192).
+ */
 export function isUnusedMark(text: string): boolean {
-  return /(^| )не ?исп(ол\S*|с\S*)?( |$)/.test(normalizeAddress(text));
+  return /(^|[ \d])не ?исп(ол\S*|с\S*)?( |$)/.test(normalizeAddress(text));
 }
+
+/** Служебные разделы учётной системы в начале адреса, а не населённые пункты («Мусор, Булякова ул, д.1»). */
+const NOT_PLACE = /^(район|участок|рн|р-н|мусор|буфер|закрыт\S*)( |$)/;
 
 /**
  * Населённый пункт дома для сверки дублей: поле учётной системы или первая часть адреса до запятой,
@@ -77,6 +83,6 @@ export function settlementOf(address: { text: string; settlement?: string | null
   if (address.settlement) return normalizeAddress(address.settlement);
   const first = normalizeAddress(address.text.split(',')[0] ?? '');
   const street = address.street ? normalizeAddress(address.street) : '';
-  if (!first || /^(район|участок|рн|р-н)( |$)/.test(first) || first === street || /\d/.test(first)) return '';
+  if (!first || NOT_PLACE.test(first) || first === street || /\d/.test(first)) return '';
   return first.split(' ').filter((w) => !CITY.has(w)).join(' ');
 }
