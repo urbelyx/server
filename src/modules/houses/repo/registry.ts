@@ -30,17 +30,30 @@ export async function addUnlinked(db: Queryable, orgId: string, connector: strin
   return rowCount ?? 0;
 }
 
-/** Данные домов, у которых главная связь — это подключение, берутся из его копии. */
+const FIELDS = DATA.filter((c) => c !== 'active');
+
+/**
+ * Данные домов, у которых главная связь — это подключение, берутся из его копии.
+ * Активен дом, если активен хоть один связанный объект: у склеенного дома объектов несколько (миграция 0033).
+ */
 export async function refreshFromPrimary(db: Queryable, orgId: string, connector: string): Promise<number> {
   const { rowCount } = await db.query(
-    `update core.houses h set ${DATA.map((c) => `${c} = i.${c}`).join(', ')}, updated_at = now()
+    `update core.houses h set ${FIELDS.map((c) => `${c} = i.${c}`).join(', ')}, updated_at = now()
      from core.house_links l
      join integration.houses i on i.org_id = l.org_id and i.connector = l.connector and i.external_id = l.external_id
      where l.house_id = h.id and l.is_primary and l.org_id = $1 and l.connector = $2
-       and row(${DATA.map((c) => `h.${c}`).join(', ')})::text is distinct from row(${DATA.map((c) => `i.${c}`).join(', ')})::text`,
+       and row(${FIELDS.map((c) => `h.${c}`).join(', ')})::text is distinct from row(${FIELDS.map((c) => `i.${c}`).join(', ')})::text`,
     [orgId, connector],
   );
-  return rowCount ?? 0;
+  const active = await db.query(
+    `update core.houses h set active = x.active, updated_at = now()
+     from (select l.house_id, bool_or(i.active) as active from core.house_links l
+           join integration.houses i on i.org_id = l.org_id and i.connector = l.connector and i.external_id = l.external_id
+           where l.org_id = $1 group by l.house_id) x
+     where h.id = x.house_id and h.merged_into is null and h.active is distinct from x.active`,
+    [orgId],
+  );
+  return (rowCount ?? 0) + (active.rowCount ?? 0);
 }
 
 /** Дом Urbelyx по внешнему номеру. */

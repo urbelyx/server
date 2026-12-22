@@ -12,3 +12,4 @@ export { FIELD_WORK_JSON } from './repo/field-work.ts';
 export { taskForAction } from './service/lookup.ts';
 export { acting } from './routes/common.ts';
 export { importLegacy, type LegacyRequest, type LegacyResult } from './service/from-legacy.ts';
+export { moveTasksHouse, restoreTasksHouse } from './repo/house-move.ts';
