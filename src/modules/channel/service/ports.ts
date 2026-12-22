@@ -8,7 +8,7 @@ import { taskBriefs, taskFromMessenger } from '../../tasks/index.ts';
 import { addLink, residentLinks } from '../repo/links.ts';
 import { verifiedPhone } from '../repo/residents.ts';
 import { dbAccountPorts } from './account-check.ts';
-import { kindTitle } from './problem.ts';
+import { kindTitle, type ProblemKind } from './problem.ts';
 import { clip } from './text.ts';
 import { messengerTopic } from './topic-code.ts';
 import type { Draft, Ports } from './types.ts';
@@ -35,11 +35,14 @@ function description(d: Draft): string {
   return lines.join('\n');
 }
 
+/** Вид работ: сначала уточнённая тема («pipe_leak.heating»); если её нет в словаре — сам вид неисправности. */
+export async function workTypeOf(db: PoolClient, kind: ProblemKind, text: string): Promise<string | null> {
+  const topic = messengerTopic(kind, text);
+  return (await workTypeForTopic(db, 'messenger', topic)) ?? (topic !== kind ? workTypeForTopic(db, 'messenger', kind) : null);
+}
+
 async function submit(db: PoolClient, ref: DialogRef, d: Draft, seq: number) {
-  // Сначала уточнённая тема («pipe_leak.heating»); если её нет в словаре — сам вид неисправности.
-  const topic = d.kind ? messengerTopic(d.kind, d.problem ?? '') : null;
-  let workTypeId = topic ? await workTypeForTopic(db, 'messenger', topic) : null;
-  if (!workTypeId && d.kind && topic !== d.kind) workTypeId = await workTypeForTopic(db, 'messenger', d.kind);
+  const workTypeId = d.kind ? await workTypeOf(db, d.kind, d.problem ?? '') : null;
   const taskId = await taskFromMessenger(db, ref.orgId, ref.actorId, {
     sourceId: `${ref.channel}:${ref.dialogId}:${seq}`, receivedAt: new Date().toISOString(), workTypeId,
     fallbackTitle: kindTitle(d.kind), text: description(d),

@@ -1,5 +1,5 @@
 {
-  "contract": "0.31.0",
+  "contract": "0.32.0",
   "permissions": [
     {
       "code": "self.view",
@@ -647,6 +647,20 @@
       "operationId": "answerAiRequest",
       "method": "POST",
       "path": "/ai/requests/{requestId}/answer",
+      "permission": "ai.understand",
+      "public": false
+    },
+    {
+      "operationId": "takeHouseChatBatches",
+      "method": "GET",
+      "path": "/ai/house-batches",
+      "permission": "ai.understand",
+      "public": false
+    },
+    {
+      "operationId": "answerHouseChatBatch",
+      "method": "POST",
+      "path": "/ai/house-batches/{batchId}/answer",
       "permission": "ai.understand",
       "public": false
     },
@@ -1432,6 +1446,27 @@
       "method": "POST",
       "path": "/channel/events",
       "permission": "channel.exchange",
+      "public": false
+    },
+    {
+      "operationId": "listHouseChats",
+      "method": "GET",
+      "path": "/house-chats",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "updateHouseChat",
+      "method": "PUT",
+      "path": "/house-chats/{houseChatId}",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "listChatsOfHouse",
+      "method": "GET",
+      "path": "/houses/{houseId}/chats",
+      "permission": "accounts.view",
       "public": false
     },
     {

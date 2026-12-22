@@ -11,9 +11,9 @@ export async function houseRequests(
   houseId: string,
   from: string,
   to: string,
-): Promise<{ id: string; group: string | null }[]> {
-  const { rows } = await db.query<{ id: string; group: string | null }>(
-    `select id, emergency_group as "group" from core.tasks
+): Promise<{ id: string; group: string | null; reports: number }[]> {
+  const { rows } = await db.query<{ id: string; group: string | null; reports: number }>(
+    `select id, emergency_group as "group", reports from core.tasks
      where house_id = $1::uuid and received_at between $2 and $3 and status <> 'cancelled' and not quiet
      order by received_at, id for update`,
     [houseId, from, to],
@@ -47,14 +47,26 @@ export async function markEmergency(db: Queryable, ids: string[], group: string 
   return rows[0]?.group ?? null;
 }
 
-/** Сколько в группе задач, которые считаются для «возможной аварии» (не тихие, не отменённые). */
+/** Сколько в группе обращений (задача из домового чата — сразу несколько), которые считаются для «возможной аварии» (не тихие, не отменённые). */
 export async function groupSize(db: Queryable, group: string): Promise<number> {
   const { rows } = await db.query<{ n: number }>(
-    `select count(*)::int as n from core.tasks where emergency_group = $1 and not quiet and status <> 'cancelled'`, [group]);
+    `select coalesce(sum(reports), 0)::int as n from core.tasks where emergency_group = $1 and not quiet and status <> 'cancelled'`, [group]);
   return rows[0]!.n;
 }
 
 /** Снять группу со всех её задач. Уровень подъёма пересчитает фоновая проверка. */
 export async function dissolveGroup(db: Queryable, group: string): Promise<void> {
   await db.query(`update core.tasks set emergency_group = null, updated_at = now() where emergency_group = $1`, [group]);
+}
+
+/** Жителей стало больше: поднять число обращений открытой задачи (никогда не уменьшается). null — менять нечего. */
+export async function raiseReports(
+  db: Queryable, taskId: string, reports: number,
+): Promise<{ houseId: string; receivedAt: string; group: string | null } | null> {
+  const { rows } = await db.query<{ houseId: string; receivedAt: string; group: string | null }>(
+    `update core.tasks set reports = $2, updated_at = now()
+     where id = $1 and reports < $2 and status in ('new', 'assigned', 'in_progress') and house_id is not null
+     returning house_id as "houseId", received_at as "receivedAt", emergency_group as "group"`,
+    [taskId, reports]);
+  return rows[0] ?? null;
 }

@@ -39,6 +39,9 @@ export interface Planned {
   finalStatus?: 'closed' | 'cancelled';
   /** Причина, по которой нужен человек, без доставки исполнителю (например, unknown_topic). */
   attention?: string;
+  /** Создал помощник (ИИ) по домовому чату; сколько обращений за задачей стоит. */
+  aiCreated?: boolean;
+  reports?: number;
 }
 
 async function delivery(db: PoolClient, p: Planned): Promise<Delivery> {
@@ -58,11 +61,12 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
       workTypeId: p.workTypeId, title: p.title, description: p.description, address: p.address,
       applicantPhone: p.applicantPhone, serviceId: p.service.id, source: p.source, ...d, dueAt: p.dueAt,
       externalDueAt: p.externalDueAt, externalState: p.externalState ?? null, receivedAt: p.receivedAt, createdAt: new Date().toISOString(), closed: Boolean(p.finalStatus),
+      aiCreated: p.aiCreated, reports: p.reports,
     })
     .catch((e) => Promise.reject(fromDbError(e) ?? e));
   const details = {
     serviceId: p.service.id, delivery: p.service.deliveryMode, assigneeId: d.assigneeId, source: p.source.kind,
-    status: d.status, attentionReason: d.attentionReason,
+    status: d.status, attentionReason: d.attentionReason, ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
   if (houseId) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });

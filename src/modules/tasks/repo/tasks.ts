@@ -22,6 +22,10 @@ export interface Task {
   servicePhone: string | null;
   assigneeName: string | null;
   photoCount: number;
+  /** Создал помощник (ИИ) по домовому чату. */
+  aiCreated: boolean;
+  /** За сколько обращений считается в «возможной аварии». */
+  reports: number;
   title: string;
   description: string | null;
   address: TaskAddress;
@@ -58,7 +62,7 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   (select s.phone from core.services s where s.id = core.tasks.service_id) as "servicePhone",
   (select p.name from core.people p where p.id = core.tasks.assignee_id) as "assigneeName",
   (select count(*)::int from core.task_photos f where f.task_id = core.tasks.id and f.deleted_at is null) as "photoCount",
-  title, description, address,
+  ai_created as "aiCreated", reports, title, description, address,
   applicant_phone as "applicantPhone", service_id as "serviceId", status,
   json_build_object('kind', source_kind, 'externalId', source_external_id) as source,
   assignee_id as "assigneeId", needs_attention as "needsAttention", attention_reason as "attentionReason", quiet,
@@ -72,10 +76,12 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
 export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
-  | 'emergencyGroup' | 'quiet' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'resolution' | 'cancelReason'
+  | 'emergencyGroup' | 'quiet' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'cancelReason'
   | 'returnReason' | 'transferReason' | 'fieldWork'
 > & {
   createdAt: string;
+  aiCreated?: boolean;
+  reports?: number;
   /** Задача создаётся уже закрытой (например, консультация, закрытая диспетчером). */
   closed?: boolean;
 };
@@ -84,12 +90,12 @@ export async function insertTask(db: Queryable, orgId: string, t: NewTask): Prom
   const { rows } = await db.query<{ id: string }>(
     `insert into core.tasks (org_id, work_type_id, title, description, address, applicant_phone, service_id, status,
        source_kind, source_external_id, assignee_id, needs_attention, attention_reason, due_at, external_due_at,
-       external_state, received_at, created_at, closed_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, case when $19 then now() end)
+       external_state, received_at, created_at, closed_at, ai_created, reports)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, case when $19 then now() end, $20, $21)
      returning id`,
     [orgId, t.workTypeId, t.title, t.description, t.address, t.applicantPhone, t.serviceId, t.status, t.source.kind,
       t.source.externalId, t.assigneeId, t.needsAttention, t.attentionReason, t.dueAt, t.externalDueAt, t.externalState, t.receivedAt, t.createdAt,
-      t.closed ?? false],
+      t.closed ?? false, t.aiCreated ?? false, t.reports ?? 1],
   );
   return rows[0]!.id;
 }

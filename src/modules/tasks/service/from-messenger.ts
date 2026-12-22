@@ -17,10 +17,13 @@ export interface MessengerTaskInput {
   text: string;
   address: repo.TaskAddress;
   applicantPhone: string | null;
+  /** Создал помощник (ИИ) по домовому чату; сколько разных жителей за задачей (для «возможной аварии»). */
+  aiCreated?: boolean;
+  reports?: number;
 }
 
 /** Создать задачу. Вид работ не определён — задача в очереди службы по умолчанию с пометкой unknown_topic. */
-export async function taskFromMessenger(db: PoolClient, orgId: string, actorId: string, m: MessengerTaskInput): Promise<string> {
+export async function taskFromMessenger(db: PoolClient, orgId: string, actorId: string | null, m: MessengerTaskInput): Promise<string> {
   const wt = m.workTypeId ? await getWorkType(db, m.workTypeId) : null;
   // Тема не распознана — к диспетчеру (служба по умолчанию); распознана — участок дома, как у звонков.
   const service = await resolveService(db, wt, null, wt ? m.address.houseId : null);
@@ -29,12 +32,13 @@ export async function taskFromMessenger(db: PoolClient, orgId: string, actorId: 
     workTypeId: wt?.id ?? null, service, title: wt?.title ?? m.fallbackTitle, description: m.text, address: m.address,
     applicantPhone: m.applicantPhone, source: { kind: 'messenger', externalId: m.sourceId },
     dueAt: dueAt(received, wt?.dueMinutes ?? DAY_MIN), receivedAt: m.receivedAt, externalDueAt: null,
-    attention: wt ? undefined : 'unknown_topic',
+    aiCreated: m.aiCreated, reports: m.reports, attention: wt ? undefined : 'unknown_topic',
   });
 }
 
 export interface TaskBrief {
   id: string;
+  number: number;
   title: string;
   status: TaskStatus;
   addressText: string;
@@ -44,7 +48,7 @@ export interface TaskBrief {
 export async function taskBriefs(db: PoolClient, ids: string[]): Promise<TaskBrief[]> {
   if (ids.length === 0) return [];
   const { rows } = await db.query<TaskBrief>(
-    `select id, title, status, address->>'text' as "addressText" from core.tasks where id = any($1::uuid[])`,
+    `select id, number::int as number, title, status, address->>'text' as "addressText" from core.tasks where id = any($1::uuid[])`,
     [ids],
   );
   return rows;

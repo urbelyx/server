@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { record } from '../../journal/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
-import { dissolveGroup, groupSize, houseRequests, lockHouse, markEmergency } from '../repo/emergency.ts';
+import { dissolveGroup, groupSize, houseRequests, lockHouse, markEmergency, raiseReports } from '../repo/emergency.ts';
 
 /**
  * После новой задачи по дому: если обращений по этому дому в окне времени набралось не меньше порога
@@ -19,12 +19,21 @@ export async function checkEmergency(
   const span = cfg.emergencyWindowMinutes * 60_000;
   await lockHouse(db, t.houseId);
   const list = await houseRequests(db, t.houseId, new Date(at - span).toISOString(), new Date(at + span).toISOString());
-  if (list.length < cfg.emergencyThreshold) return;
+  // Задача из домового чата — это сразу несколько жителей (reports), остальные считаются за одно обращение.
+  const count = list.reduce((n, x) => n + x.reports, 0);
+  if (count < cfg.emergencyThreshold) return;
   const existing = list.map((x) => x.group).find((g) => g !== null) ?? null;
   const group = await markEmergency(db, list.map((x) => x.id), existing);
   if (!group) return;
-  const details = { group, count: list.length, houseId: t.houseId };
+  const details = { group, count, houseId: t.houseId };
   await record(db, { orgId, actorId, action: 'tasks.possible_emergency', objectType: 'task', objectId: t.id, details });
+}
+
+/** По задаче из домового чата написали ещё жители: пересчитать «возможную аварию». Дом блокируется первым, как у новых обращений. */
+export async function moreReports(db: PoolClient, orgId: string, t: { id: string; houseId: string }, reports: number): Promise<void> {
+  await lockHouse(db, t.houseId);
+  const row = await raiseReports(db, t.id, reports);
+  if (row && !row.group) await checkEmergency(db, orgId, null, { id: t.id, houseId: row.houseId, receivedAt: new Date(row.receivedAt).toISOString() });
 }
 
 /**
