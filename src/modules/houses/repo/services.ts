@@ -26,6 +26,7 @@ export async function replaceHouseServices(db: Queryable, items: HouseService[])
 
 /** Участок дома, если задан. */
 export async function serviceOfHouse(db: Queryable, houseId: string): Promise<string | null> {
-  const { rows } = await db.query<{ id: string | null }>(`select service_id as id from core.houses where id = $1`, [houseId]);
+  const { rows } = await db.query<{ id: string | null }>(`select coalesce(m.service_id, h.service_id) as id from core.houses h
+     left join core.houses m on m.id = h.merged_into where h.id = $1`, [houseId]);
   return rows[0]?.id ?? null;
 }
