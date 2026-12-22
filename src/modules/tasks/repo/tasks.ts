@@ -213,3 +213,24 @@ export async function setTransfer(db: Queryable, id: string, t: Transfer): Promi
 export async function setResidentWaiting(db: Queryable, id: string, waiting: boolean): Promise<void> {
   await db.query(`update core.tasks set resident_waiting = $2 where id = $1 and resident_waiting <> $2`, [id, waiting]);
 }
+
+/** Правка адреса и описания: триггер версии на эти поля не смотрит — версия растёт здесь. */
+export async function setTextFields(db: Queryable, id: string, address: TaskAddress, description: string | null): Promise<void> {
+  await db.query(
+    `update core.tasks set address = $2, description = $3, version = version + 1, updated_at = now() where id = $1`,
+    [id, address, description],
+  );
+}
+
+/** Служба по новому дому для нетронутой новой задачи: доставка и подъём заново. */
+export async function setService(
+  db: Queryable, id: string, serviceId: string,
+  d: { status: TaskStatus; assigneeId: string | null; needsAttention: boolean; attentionReason: string | null },
+): Promise<void> {
+  await db.query(
+    `update core.tasks set service_id = $2, status = $3, assignee_id = $4, needs_attention = $5, attention_reason = $6,
+       escalation_level = 0, escalated_at = null, updated_at = now()
+     where id = $1`,
+    [id, serviceId, d.status, d.assigneeId, d.needsAttention, d.attentionReason],
+  );
+}

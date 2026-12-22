@@ -41,6 +41,9 @@ export async function setCredentials(db: PoolClient, me: Actor, personId: string
 
 export const revokeAllFor = (db: PoolClient, personId: string) => revokeAllSessions(db, personId);
 export const peopleWithLogin = creds.peopleWithLogin;
+export const loginStates = creds.loginStates;
+/** Снять блокировку входа после неверных паролей: счёт ошибок с нуля, пароль прежний. */
+export const unlockLogin = creds.registerSuccess;
 
 /** Кто владеет логином (до входа, через функцию базы): номер сотрудника и организации или null. */
 export async function personByLogin(db: PoolClient, login: string): Promise<{ personId: string; orgId: string } | null> {

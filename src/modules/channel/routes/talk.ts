@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { HttpError } from '../../../http/errors.ts';
 import { schemaFor } from '../../../http/schema.ts';
+import { failedMessages, retryMessage } from '../service/failed.ts';
 import { markRead, residentMessages } from '../service/messages.ts';
 import { PHOTO_MAX_BYTES, readResidentPhoto, receivePhoto, residentPhotoPath, type PhotoInput } from '../service/photos.ts';
 
@@ -32,6 +33,15 @@ export async function talkRoutes(app: FastifyInstance, ctx: ModuleContext): Prom
       const path = await inOrg(ctx, req, (db, me) => residentPhotoPath(db, me, req.params.taskId, req.params.photoId));
       return reply.headers({ 'content-type': 'image/jpeg', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' })
         .send(await readResidentPhoto(path, req.query.size === 'small'));
+    },
+  );
+  app.get<{ Querystring: { limit?: number } }>('/resident-messages/failed', opts('listFailedResidentMessages'), async (req) =>
+    inOrg(ctx, req, (db, me) => failedMessages(db, me, req.query.limit ?? 50)),
+  );
+  app.post<{ Params: { messageId: string } }>(
+    '/resident-messages/failed/:messageId/retry', opts('retryResidentMessage'), async (req, reply) => {
+      await inOrg(ctx, req, (db, me) => retryMessage(db, me, req.params.messageId));
+      return reply.code(204).send();
     },
   );
 }

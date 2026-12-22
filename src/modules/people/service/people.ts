@@ -2,7 +2,8 @@ import type { PoolClient } from 'pg';
 import { loadContract } from '../../../contract/index.ts';
 import { badRequest, conflict, forbidden, fromDbError, notFound } from '../../../http/errors.ts';
 import {
-  endAllSessions, endSession, issueLoginCode, loginsOf, peopleWithLogin, resetSecondFactor, revokeAllFor, sessionsOf, setCredentials,
+  endAllSessions, endSession, issueLoginCode, loginStates, loginsOf, resetSecondFactor, revokeAllFor, sessionsOf, setCredentials,
+  unlockLogin,
 } from '../../auth/index.ts';
 import { record } from '../../journal/index.ts';
 import { allowsService, serviceFilter, type Principal } from '../../rights/index.ts';
@@ -24,11 +25,14 @@ function checkServices(me: Principal, permission: string, serviceIds: string[]):
   if (serviceIds.some((id) => !allowsService(me, permission, id))) throw forbidden();
 }
 
-export type Person = repo.Person & { hasLogin: boolean };
+export type Person = repo.Person & { hasLogin: boolean; lockedUntil: string | null };
 
 async function withLogin(db: PoolClient, list: repo.Person[]): Promise<Person[]> {
-  const has = await peopleWithLogin(db, list.map((p) => p.id));
-  return list.map((p) => ({ ...p, hasLogin: has.has(p.id) }));
+  const states = await loginStates(db, list.map((p) => p.id));
+  return list.map((p) => {
+    const locked = states.get(p.id);
+    return { ...p, hasLogin: states.has(p.id), lockedUntil: locked ? locked.toISOString() : null };
+  });
 }
 
 export async function load(db: PoolClient, id: string): Promise<Person> {
@@ -81,6 +85,12 @@ export async function credentials(db: PoolClient, me: Principal, id: string, log
 export async function sessions(db: PoolClient, me: Principal, id: string) {
   await manageable(db, me, id);
   return sessionsOf(db, id, me.sessionId);
+}
+/** Снять блокировку входа после неверных паролей; повтор безопасен. */
+export async function unlock(db: PoolClient, me: Principal, id: string) {
+  await manageable(db, me, id);
+  await unlockLogin(db, id);
+  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'people.unlock', objectType: 'person', objectId: id, details: {} });
 }
 export async function endOne(db: PoolClient, me: Principal, id: string, sessionId: string) {
   await manageable(db, me, id);

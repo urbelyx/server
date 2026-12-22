@@ -3,6 +3,7 @@ import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import * as actions from '../service/actions.ts';
 import type { FieldResult } from '../service/field-rules.ts';
 import { classify } from '../service/classify.ts';
+import { edit, type EditInput } from '../service/edit.ts';
 import * as tasks from '../service/tasks.ts';
 import { acting, opts } from './common.ts';
 import { flowRoutes } from './flow.ts';
@@ -21,6 +22,9 @@ export async function tasksRoutes(app: FastifyInstance, ctx: ModuleContext): Pro
   );
   app.get<{ Params: Tid }>('/tasks/:taskId', opts('getTask'), async (req) =>
     inOrg(ctx, req, (db, me) => tasks.get(db, me, req.params.taskId)),
+  );
+  app.patch<{ Params: Tid; Body: EditInput }>('/tasks/:taskId', opts('updateTask'), async (req) =>
+    acting(ctx, req, `edit:${req.params.taskId}`, (db, me) => edit(db, me, req.params.taskId, req.body)),
   );
   actionRoutes(app, ctx);
   flowRoutes(app, ctx);

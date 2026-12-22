@@ -18,6 +18,7 @@ export interface HistoryItem {
   assigneeName: string | null;
   serviceName: string | null;
   level: number | null;
+  changes?: { field: string; from: string | null; to: string | null }[];
 }
 
 /** Журнал хранит «tasks.<действие>», наружу — короткое имя действия. */
@@ -31,7 +32,7 @@ function toItem(r: JournalRow, people: Map<string, string>, services: Map<string
   const assignee = str(d.assigneeId);
   const service = str(d.serviceId) ?? str(d.toServiceId);
   const created = short === 'created';
-  const statusChange = !['created', 'escalated', 'classify', 'possible_emergency', 'note'].includes(short);
+  const statusChange = !['created', 'escalated', 'classify', 'possible_emergency', 'note', 'edit'].includes(short);
   return {
     at: new Date(r.at).toISOString(),
     action: ACTION[short] ?? short,
@@ -42,6 +43,7 @@ function toItem(r: JournalRow, people: Map<string, string>, services: Map<string
     assigneeName: assignee ? (people.get(assignee) ?? null) : null,
     serviceName: service ? (services.get(service) ?? null) : null,
     level: short === 'escalated' && typeof d.to === 'number' ? d.to : null,
+    ...(short === 'edit' && Array.isArray(d.changes) ? { changes: d.changes as HistoryItem['changes'] } : {}),
   };
 }
 

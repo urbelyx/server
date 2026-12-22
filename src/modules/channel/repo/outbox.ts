@@ -15,10 +15,13 @@ type DbRow = Omit<OutgoingRow, 'createdAt'> & { createdAt: Date };
 const LEASE = '2 minutes';
 const MAX_ATTEMPTS = 5;
 
-export async function enqueue(db: Queryable, orgId: string, channel: string, chatId: string, replies: Reply[]): Promise<void> {
+/** taskId — сообщение о заявке: в списке неотправленных показывается её номер. */
+export async function enqueue(
+  db: Queryable, orgId: string, channel: string, chatId: string, replies: Reply[], taskId: string | null = null,
+): Promise<void> {
   for (const r of replies) {
-    await db.query(`insert into channel.outbox (org_id, channel, chat_id, text, buttons) values ($1, $2, $3, $4, $5)`, [
-      orgId, channel, chatId, r.text.slice(0, 4000), JSON.stringify(r.buttons),
+    await db.query(`insert into channel.outbox (org_id, channel, chat_id, text, buttons, task_id) values ($1, $2, $3, $4, $5, $6)`, [
+      orgId, channel, chatId, r.text.slice(0, 4000), JSON.stringify(r.buttons), taskId,
     ]);
   }
 }
