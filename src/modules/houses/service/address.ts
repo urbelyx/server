@@ -16,7 +16,7 @@ export function normalizeAddress(text: string): string {
     .toLowerCase()
     .replaceAll('ё', 'е')
     .replace(/[.,;:"'«»()№#]/g, ' ')
-    .replace(/(\d)\s+([а-я])(?![а-я])/g, '$1$2') // «7 а» → «7а»
+    .replace(/(\d)\s*-?\s*([а-я])(?![а-я])/g, '$1$2') // «7 а», «17-а» → «7а», «17а»
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -52,21 +52,35 @@ export function houseTokens(address: { text: string; street?: string | null; num
 /**
  * Номер дома с корпусом или литерой: учётная система пишет «8» в поле номера, а «8/1» или «53а» — только в тексте адреса.
  * Без этого «8» и «8/1» (сверка 21.12: 59 домов), «53» и «53а» (сверка 22.12: 11 групп) получают одинаковые слова и путаются.
+ * Пробелы вокруг дроби убираются («24 /1» = «24/1», сверка 22.12).
  * Берётся последнее упоминание в тексте: номер дома стоит в конце, а улица может начинаться с числа («8 Марта»).
  */
 function fullNumber(number: string, text: string): string {
+  const norm = normalizeAddress(text).replace(/ *\/ */g, '/');
+  // Номер после «д.» в тексте главнее поля: поле бывает неполным («6» при «д.62», разбор 22.12).
+  const byHouse = [...norm.matchAll(/(?:^| )д (\d+(?:\/\d+(?:[а-я](?![а-я]))?|[а-я](?![а-я]))?)(?![\d/])/gu)];
+  if (byHouse.length > 0) return byHouse[byHouse.length - 1]![1]!;
   const n = normalizeAddress(number);
   if (n.includes('/') || /\d[а-я]$/.test(n)) return number;
   const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(?<![\\p{L}\\d/])${esc}(?:/[\\dа-я]+|[а-я])(?![\\p{L}\\d/])`, 'gu');
-  const found = [...normalizeAddress(text).matchAll(re)];
+  const re = new RegExp(`(?<![\\p{L}\\d/])${esc}(?:/\\d+(?:[а-я](?![а-я]))?|[а-я](?![а-я]))(?![\\d/])`, 'gu');
+  const found = [...norm.matchAll(re)];
   return found.length > 0 ? found[found.length - 1]![0] : number;
 }
 
-/** Пометка учётной системы «не исп.», «не испол», «не испс»: объект дома больше не используется. */
+/**
+ * Пометка учётной системы «не исп.», «не испол», «не испс»: объект дома больше не используется.
+ * Сюда же «снесен» и опечатка «не изп» (разбор 22.12).
+ * Бывает слитно с номером: «д.13не исп с 01.05.2015» (сверка 22.12: так у большинства из 192).
+ */
 export function isUnusedMark(text: string): boolean {
-  return /(^| )не ?исп(ол\S*|с\S*)?( |$)/.test(normalizeAddress(text));
+  const t = normalizeAddress(text);
+  return /(^|[ \d])не ?и[сз]п(ол\S*|с\S*)?( |$)/.test(t) || /(^|[ \d])снесен/.test(t);
 }
+
+/** Служебные разделы учётной системы в начале адреса, а не населённые пункты («Мусор, Булякова ул, д.1»). */
+export const SERVICE_SECTION = /^(мусор|буфер|закрыт\S*)( |$)/;
+const NOT_PLACE = /^(район|участок|рн|р-н|мусор|буфер|закрыт\S*)( |$)/;
 
 /**
  * Населённый пункт дома для сверки дублей: поле учётной системы или первая часть адреса до запятой,
@@ -76,6 +90,6 @@ export function settlementOf(address: { text: string; settlement?: string | null
   if (address.settlement) return normalizeAddress(address.settlement);
   const first = normalizeAddress(address.text.split(',')[0] ?? '');
   const street = address.street ? normalizeAddress(address.street) : '';
-  if (!first || /^(район|участок|рн|р-н)( |$)/.test(first) || first === street || /\d/.test(first)) return '';
+  if (!first || NOT_PLACE.test(first) || first === street || /\d/.test(first)) return '';
   return first.split(' ').filter((w) => !CITY.has(w)).join(' ');
 }

@@ -10,7 +10,11 @@ export async function mergeCandidates(db: Queryable): Promise<MergeCandidate[]> 
        (select count(*) from core.house_links l join integration.accounts a
           on a.org_id = l.org_id and a.connector = l.connector and a.house_external_id = l.external_id and a.active
         where l.house_id = h.id)::int as "openAccounts",
-       (select count(*) from core.tasks t where t.house_id = h.id)::int as tasks
+       (select count(*) from core.tasks t where t.house_id = h.id)::int as tasks,
+       array(select distinct u.name from core.house_links l
+          join integration.houses ih on ih.org_id = l.org_id and ih.connector = l.connector and ih.external_id = l.external_id
+          join integration.units u on u.org_id = ih.org_id and u.connector = ih.connector and u.external_id = ih.unit_external_id
+        where l.house_id = h.id order by u.name) as units
      from core.houses h where to_jsonb(h)->>'merged_into' is null order by h.created_at, h.id`,
   );
   return rows.map((r) => ({ ...r, createdAt: new Date(r.createdAt).toISOString() }));

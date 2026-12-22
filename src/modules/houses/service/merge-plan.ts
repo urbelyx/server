@@ -1,6 +1,6 @@
 // План склейки домов: один физический дом, заведённый в учётной системе несколькими объектами.
 // Чистые функции без базы: одинаково считают пробный прогон и настоящую склейку.
-import { houseTokens, isUnusedMark, settlementOf } from './address.ts';
+import { SERVICE_SECTION, houseTokens, isUnusedMark, normalizeAddress, settlementOf } from './address.ts';
 
 export interface MergeCandidate {
   id: string;
@@ -10,10 +10,12 @@ export interface MergeCandidate {
   openAccounts: number;
   tasks: number;
   createdAt: string;
+  /** ЖЭУ объектов дома в учётной системе (по связям), без повторов. */
+  units?: string[];
 }
 
 /** Почему группу нельзя склеить без человека. */
-export type Dispute = 'services_differ' | 'settlements_differ';
+export type Dispute = 'services_differ' | 'settlements_differ' | 'units_differ';
 
 export interface MergeGroup {
   key: string;
@@ -26,9 +28,20 @@ export interface MergeGroup {
   unused: number;
 }
 
-/** Главный дом группы: используемый, активный, с участком, с большим числом открытых счетов и задач, старший. */
+/** Служебный раздел учётной системы («Буфер», «Закрытые дома», «Мусор») в начале адреса. */
+function inServiceSection(text: string): boolean {
+  return text.split(',').slice(0, 2).some((part) => SERVICE_SECTION.test(normalizeAddress(part)));
+}
+
+/**
+ * Главный дом группы: используемый, со счетами, не из служебного раздела, активный, с участком,
+ * с большим числом открытых счетов, с ЖЭУ в учётной системе, с задачами, старший.
+ */
 function rank(a: MergeCandidate, b: MergeCandidate): number {
-  const score = (h: MergeCandidate) => [isUnusedMark(h.address.text) ? 0 : 1, h.active ? 1 : 0, h.serviceId ? 1 : 0, h.openAccounts, h.tasks];
+  const score = (h: MergeCandidate) => [
+    isUnusedMark(h.address.text) ? 0 : 1, h.openAccounts > 0 ? 1 : 0, inServiceSection(h.address.text) ? 0 : 1,
+    h.active ? 1 : 0, h.serviceId ? 1 : 0, h.openAccounts, h.units?.length ? 1 : 0, h.tasks,
+  ];
   const sa = score(a);
   const sb = score(b);
   for (let i = 0; i < sa.length; i++) if (sa[i] !== sb[i]) return sb[i]! - sa[i]!;
@@ -43,6 +56,9 @@ function group(key: string, members: MergeCandidate[]): MergeGroup {
   const disputes: Dispute[] = [];
   if (services.length > 1) disputes.push('services_differ');
   if (places.size > 1) disputes.push('settlements_differ');
+  // ЖЭУ из учётной системы сверяются только у используемых объектов: у «не исп.» он бывает старым.
+  const units = new Set(members.filter((m) => !isUnusedMark(m.address.text)).flatMap((m) => m.units ?? []));
+  if (units.size > 1) disputes.push('units_differ');
   return {
     key, into, from: sorted.slice(1), disputes,
     serviceId: into.serviceId ?? (services.length === 1 ? services[0]! : null),
