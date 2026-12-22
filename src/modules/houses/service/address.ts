@@ -16,7 +16,8 @@ export function normalizeAddress(text: string): string {
     .toLowerCase()
     .replaceAll('ё', 'е')
     .replace(/[.,;:"'«»()№#]/g, ' ')
-    .replace(/(\d)\s+([а-я])(?![а-я])/g, '$1$2') // «7 а» → «7а»
+    .replace(/(\d)\s*-?\s*([а-я])(?![а-я])/g, '$1$2') // «7 а», «17-а» → «7а», «17а»
+    .replace(/(?<![\d/-])(\d{1,4})\s*-\s*(\d{1,3})(?![\d/-])/g, '$1/$2') // «24-1» → «24/1»
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -66,13 +67,16 @@ function fullNumber(number: string, text: string): string {
 
 /**
  * Пометка учётной системы «не исп.», «не испол», «не испс»: объект дома больше не используется.
+ * Сюда же «снесен» и опечатка «не изп» (разбор 22.12).
  * Бывает слитно с номером: «д.13не исп с 01.05.2015» (сверка 22.12: так у большинства из 192).
  */
 export function isUnusedMark(text: string): boolean {
-  return /(^|[ \d])не ?исп(ол\S*|с\S*)?( |$)/.test(normalizeAddress(text));
+  const t = normalizeAddress(text);
+  return /(^|[ \d])не ?и[сз]п(ол\S*|с\S*)?( |$)/.test(t) || /(^|[ \d])снесен/.test(t);
 }
 
 /** Служебные разделы учётной системы в начале адреса, а не населённые пункты («Мусор, Булякова ул, д.1»). */
+export const SERVICE_SECTION = /^(мусор|буфер|закрыт\S*)( |$)/;
 const NOT_PLACE = /^(район|участок|рн|р-н|мусор|буфер|закрыт\S*)( |$)/;
 
 /**

@@ -65,4 +65,20 @@ describe('план склейки', () => {
     expect(summarize(all, groups)).toMatchObject({ housesBefore: 4, housesAfter: 4, safeGroups: 0, disputedGroups: 2 });
     expect(summarize(all, groups, true)).toMatchObject({ housesAfter: 2, housesMerged: 2 });
   });
+
+  it('служебный раздел ниже, разные ЖЭУ учётной системы — спорная группа (разбор 22.12)', () => {
+    const closed = h('Район 3, Закрытые дома (созд. 05.2023), Булякова ул, д.3', '3', { openAccounts: 99 });
+    const live = h('Район 6 ООО "Комсервис", Участок 4, Булякова ул, д.3', '3', { openAccounts: 48 });
+    const [g] = planMerges([closed, live]);
+    expect(g!.into.id).toBe(live.id);
+    const [m] = planMerges([
+      h('Район 3, Закрытые дома, Маяковского ул, д.1', '1', { units: ['ЖЭУ-4'] }),
+      h('Район 2, Участок 6, Маяковского ул, д.1', '1', { units: ['ЖЭУ-3'] }),
+      h('Район 4 ООО "ИРКЦ", Участок 5, Маяковского ул, д.1 не исп', '1', { units: ['ЖЭУ-1'] }),
+    ]);
+    expect(m!.disputes).toEqual(['units_differ']);
+    expect(isUnusedMark('Район 3, Коммунистическая ул, д.22снесен 16,03,2015')).toBe(true);
+    expect(isUnusedMark('Район 7, Интернациональный ул, д.1 не изп')).toBe(true);
+    expect(houseTokens({ text: 'Район 1, Лермонтова ул, д.17-а', street: 'Лермонтова ул', number: '17' })).toEqual(['лермонтова', '17а']);
+  });
 });
