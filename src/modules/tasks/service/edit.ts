@@ -1,0 +1,70 @@
+// Правка адреса и описания открытой заявки (договор 0.34.0): опечатка диспетчера, житель уточнил адрес.
+import type { PoolClient } from 'pg';
+import { badRequest, conflict } from '../../../http/errors.ts';
+import { canonicalHouseId, resolveHouse } from '../../houses/index.ts';
+import { record } from '../../journal/index.ts';
+import { onDutyNow } from '../../services/index.ts';
+import type { Principal } from '../../rights/index.ts';
+import { getWorkType } from '../../worktypes/index.ts';
+import * as repo from '../repo/tasks.ts';
+import { lockVisible } from './actions.ts';
+import { ensure } from './access.ts';
+import { resolveService } from './insert.ts';
+import { decideDelivery, statusRu } from './rules.ts';
+
+export interface EditInput {
+  address?: repo.TaskAddress;
+  description?: string | null;
+  expectedVersion?: number;
+}
+
+const OPEN = ['new', 'assigned', 'in_progress'];
+
+/** Адрес одной строкой для истории: «Ленина, 12, кв. 5». */
+export function addressLine(a: repo.TaskAddress): string {
+  const flat = a.premise?.trim();
+  return `${a.text}${flat ? (/^кв/i.test(flat) ? `, ${flat}` : `, кв. ${flat}`) : ''}`;
+}
+
+/**
+ * Новая служба после смены дома — только пока задачу никто не трогал: новая, без исполнителя,
+ * а служба та, что ядро само выбрало для прежнего дома. Иначе служба остаётся (её выбрал человек).
+ */
+async function serviceAfterMove(db: PoolClient, task: repo.Task, houseId: string | null): Promise<string | null> {
+  if (task.status !== 'new' || task.assigneeId || task.quiet) return null;
+  const wt = task.workTypeId ? await getWorkType(db, task.workTypeId) : null;
+  const before = await resolveService(db, wt, null, task.address.houseId ?? null);
+  if (before.id !== task.serviceId) return null;
+  const after = await resolveService(db, wt, null, houseId);
+  return after.id === task.serviceId ? null : after.id;
+}
+
+export async function edit(db: PoolClient, me: Principal, id: string, input: EditInput): Promise<repo.Task> {
+  if (input.address === undefined && input.description === undefined) throw badRequest('Нечего менять: нужен адрес или описание');
+  const task = await lockVisible(db, me, id, input.expectedVersion);
+  ensure(me, 'tasks.assign', task);
+  if (!OPEN.includes(task.status)) throw conflict(`Задача ${statusRu(task.status)} — исправить нельзя`, 'task_closed');
+  let address = task.address;
+  if (input.address) {
+    const given = input.address.houseId;
+    const houseId = given ? await canonicalHouseId(db, given) : await resolveHouse(db, input.address.text);
+    address = { ...input.address, houseId };
+  }
+  const description = input.description === undefined ? task.description : (input.description?.trim() || null);
+  const changes: { field: string; from: string | null; to: string | null }[] = [];
+  if (addressLine(address) !== addressLine(task.address) || (address.houseId ?? null) !== (task.address.houseId ?? null)) {
+    changes.push({ field: 'address', from: addressLine(task.address), to: addressLine(address) });
+  }
+  if (description !== task.description) changes.push({ field: 'description', from: null, to: null });
+  if (!changes.length) return task;
+  const moved = (address.houseId ?? null) !== (task.address.houseId ?? null);
+  const serviceId = moved ? await serviceAfterMove(db, task, address.houseId ?? null) : null;
+  await repo.setTextFields(db, id, address, description);
+  if (serviceId) {
+    const service = await resolveService(db, null, serviceId, null);
+    await repo.setService(db, id, serviceId, decideDelivery(service.deliveryMode, await onDutyNow(db, serviceId)));
+  }
+  const details = { changes, ...(serviceId ? { fromServiceId: task.serviceId, serviceId } : {}) };
+  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });
+  return (await repo.getTask(db, id))!;
+}

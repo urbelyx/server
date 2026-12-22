@@ -1,5 +1,5 @@
 {
-  "contract": "0.33.0",
+  "contract": "0.34.0",
   "permissions": [
     {
       "code": "self.view",
@@ -686,6 +686,20 @@
       "public": false
     },
     {
+      "operationId": "listFailedResidentMessages",
+      "method": "GET",
+      "path": "/resident-messages/failed",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "retryResidentMessage",
+      "method": "POST",
+      "path": "/resident-messages/failed/{messageId}/retry",
+      "permission": "self.view",
+      "public": false
+    },
+    {
       "operationId": "markResidentMessagesRead",
       "method": "POST",
       "path": "/tasks/{taskId}/resident-messages/read",
@@ -850,6 +864,13 @@
       "operationId": "endPersonSessions",
       "method": "DELETE",
       "path": "/people/{personId}/sessions",
+      "permission": "people.manage",
+      "public": false
+    },
+    {
+      "operationId": "unlockPerson",
+      "method": "DELETE",
+      "path": "/people/{personId}/lock",
       "permission": "people.manage",
       "public": false
     },
@@ -1047,6 +1068,13 @@
       "method": "GET",
       "path": "/tasks/{taskId}",
       "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "updateTask",
+      "method": "PATCH",
+      "path": "/tasks/{taskId}",
+      "permission": "tasks.assign",
       "public": false
     },
     {

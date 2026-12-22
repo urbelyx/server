@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.33.0",
+    "version": "0.34.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -1290,6 +1290,91 @@
         }
       }
     },
+    "/resident-messages/failed": {
+      "get": {
+        "operationId": "listFailedResidentMessages",
+        "summary": "Неотправленные сообщения жителям",
+        "description": "Сообщения бота жителям и в домовые чаты, которые не ушли (бот отказал или 5 попыток не прошли).\nС номером заявки, если сообщение о заявке, и причиной. Без телефона и номера чата.\nВидят: с `settings.manage` — все; с `tasks.assign` — сообщения о заявках своих служб\n(с охватом «организация» — и без заявки). Остальным — 403.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "self.view",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Неотправленные, новые сверху",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailedMessageList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/resident-messages/failed/{messageId}/retry": {
+      "post": {
+        "operationId": "retryResidentMessage",
+        "summary": "Отправить неотправленное ещё раз",
+        "description": "Ставит копию сообщения в конец очереди этого чата (порядок переписки не ломается), исходное больше не\nпоказывается в списке. Права — как у списка. Повтор безопасен: второй раз — 409 `already_retried`.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "self.view",
+        "parameters": [
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Поставлено в очередь"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/tasks/{taskId}/resident-messages/read": {
       "post": {
         "operationId": "markResidentMessagesRead",
@@ -2256,6 +2341,39 @@
         "responses": {
           "204": {
             "description": "Все входы завершены"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/people/{personId}/lock": {
+      "delete": {
+        "operationId": "unlockPerson",
+        "summary": "Снять блокировку входа",
+        "description": "После 5 неверных паролей вход закрыт на 15 минут (`lockedUntil` у сотрудника). Снимает блокировку и\nобнуляет счёт ошибок. Пароль не меняется. Короткий предел частоты входа с адреса (429) этим не снимается.\nПовтор безопасен. В журнал — `people.unlock`.\n",
+        "tags": [
+          "people"
+        ],
+        "x-permission": "people.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PersonId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Блокировки нет"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -3660,6 +3778,63 @@
       }
     },
     "/tasks/{taskId}": {
+      "patch": {
+        "operationId": "updateTask",
+        "summary": "Исправить адрес и описание заявки",
+        "description": "Только открытая заявка (new, assigned, in_progress), иначе 409 `task_closed`. Версия растёт.\nДом не указан — ядро ищет его по тексту адреса, как при создании.\nЕсли поменялся дом, заявка новая без исполнителя и её служба была выбрана автоматически\n(не передавали, не указывали вручную), служба выбирается заново по тем же правилам, что при создании.\nИначе служба остаётся, передать можно через `POST /tasks/{taskId}/transfer`.\nВ истории — действие `edit`: адрес «было → стало», у описания только отметка, что изменено\n(текст обращения в журнал не пишется: в нём бывают телефоны и имена).\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Заявка после правки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
       "get": {
         "operationId": "getTask",
         "summary": "Одна задача",
@@ -9139,6 +9314,76 @@
           }
         }
       },
+      "FailedMessage": {
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt",
+          "failedAt",
+          "attempts",
+          "error",
+          "text",
+          "taskId",
+          "taskNumber"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Причина от бота, коротко"
+          },
+          "text": {
+            "type": "string",
+            "description": "Текст сообщения (до 300 знаков)"
+          },
+          "taskId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "taskNumber": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "FailedMessageList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FailedMessage"
+            }
+          }
+        }
+      },
       "MessengerChannel": {
         "type": "string",
         "enum": [
@@ -9472,6 +9717,14 @@
           "hasLogin": {
             "type": "boolean",
             "description": "Заданы ли логин и пароль"
+          },
+          "lockedUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Вход закрыт до этого времени после неверных паролей; снять — `DELETE /people/{personId}/lock`"
           },
           "availability": {
             "$ref": "#/components/schemas/Availability"
@@ -11028,6 +11281,27 @@
           }
         }
       },
+      "TaskEdit": {
+        "type": "object",
+        "minProperties": 1,
+        "properties": {
+          "address": {
+            "$ref": "#/components/schemas/TaskAddress"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Версия, которую видел сотрудник; другая — 409 `stale_version`"
+          }
+        }
+      },
       "TaskHistoryItem": {
         "type": "object",
         "required": [
@@ -11041,7 +11315,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`)\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание)\n"
           },
           "actorId": {
             "oneOf": [
@@ -11100,6 +11374,39 @@
               "null"
             ],
             "description": "Уровень подъёма (для escalate)"
+          },
+          "changes": {
+            "type": "array",
+            "description": "Для edit — что исправили. У описания from и to пустые (текст в журнал не пишется)",
+            "items": {
+              "type": "object",
+              "required": [
+                "field",
+                "from",
+                "to"
+              ],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "address",
+                    "description"
+                  ]
+                },
+                "from": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "to": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
           }
         }
       },

@@ -26,7 +26,7 @@ export async function replyToResident(db: PoolClient, me: Principal, taskId: str
   await insertMessage(db, { orgId: me.orgId, taskId: task.id, side: 'staff', text: text.slice(0, 2000), authorId: me.userId });
   await setResidentWaiting(db, task.id, false);
   const buttons = open ? [[btn('Ответить', `add:${link.number}`)]] : [];
-  await enqueue(db, me.orgId, link.channel, link.chatId, [{ text: `По заявке № ${link.number}: ${text}`, buttons }]);
+  await enqueue(db, me.orgId, link.channel, link.chatId, [{ text: `По заявке № ${link.number}: ${text}`, buttons }], task.id);
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.resident_reply', objectType: 'task', objectId: task.id, details: { length: text.length } });
   return { queued: true };
 }

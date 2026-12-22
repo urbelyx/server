@@ -57,6 +57,10 @@ function sessionRoutes(app: FastifyInstance, ctx: ModuleContext, opts: Opts): vo
     await inOrg(ctx, req, (db, me) => people.endOne(db, me, req.params.personId, req.params.sessionId));
     return reply.code(204).send();
   });
+  app.delete<{ Params: Id }>('/people/:personId/lock', opts('unlockPerson'), async (req, reply) => {
+    await inOrg(ctx, req, (db, me) => people.unlock(db, me, req.params.personId));
+    return reply.code(204).send();
+  });
   app.post<{ Params: Id }>('/people/:personId/login-code', opts('issueLoginCode'), async (req) =>
     inOrg(ctx, req, (db, me) => people.loginCode(db, me, req.params.personId)),
   );

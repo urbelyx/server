@@ -63,3 +63,13 @@ export async function peopleWithLogin(db: Queryable, personIds: string[]): Promi
   );
   return new Set(rows.map((r) => r.person_id));
 }
+
+/** Есть ли логин и до какого времени закрыт вход (после неверных паролей; прошедшее время — не закрыт). */
+export async function loginStates(db: Queryable, personIds: string[]): Promise<Map<string, Date | null>> {
+  const { rows } = await db.query<{ person_id: string; locked: Date | null }>(
+    `select person_id, case when locked_until > now() then locked_until end as locked
+     from auth.credentials where person_id = any($1::uuid[])`,
+    [personIds],
+  );
+  return new Map(rows.map((r) => [r.person_id, r.locked]));
+}
