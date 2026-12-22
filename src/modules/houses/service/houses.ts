@@ -1,6 +1,7 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { housesInsideText, housesWithin, searchHouses, streetWordsAmong } from '../repo/houses.ts';
-import { addressTokens, normalizeAddress } from './address.ts';
+import { ownSections } from '../repo/scope.ts';
+import { addressTokens, normalizeAddress, sectionPatterns } from './address.ts';
 
 export function search(db: Queryable, q: string | undefined, limit: number) {
   const words = q ? normalizeAddress(q).split(' ').filter(Boolean).slice(0, 10) : [];
@@ -42,7 +43,9 @@ export async function housesInText(db: Queryable, text: string): Promise<HouseIn
 async function housesFor(db: Queryable, text: string): Promise<HouseInText[]> {
   const tokens = addressTokens(text);
   if (tokens.length === 0) return [];
-  const found = await housesInsideText(db, tokens);
+  // Только свои дома организации: чужие УК, за которые ИРКЦ лишь начисляет плату, жителю не предлагаются.
+  const sections = await ownSections(db);
+  const found = await housesInsideText(db, tokens, sections ? sectionPatterns(sections) : null);
   const top = found[0]?.tokens.length ?? 0;
   return found.filter((h) => h.tokens.length === top);
 }

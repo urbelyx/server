@@ -3,24 +3,29 @@
 // node dist/cli/houses-merge.js apply <orgId> [--with-disputed] [--key "улица номер" ...]  — склейка одной транзакцией
 // node dist/cli/houses-merge.js undo <orgId> <batchId>                     — откат пакета склеек
 // node dist/cli/houses-merge.js retokenize <orgId> [--write]               — пересчитать слова адресов копии
+// node dist/cli/houses-merge.js scope <orgId> [--section "Район 1" ...] [--clear] — свои разделы: какие дома бот предлагает жителю
 // Запускать учёткой программы (DATABASE_URL). Вывод — номера домов, слова адреса и числа, без данных жителей.
 import { parseArgs } from 'node:util';
 import type pg from 'pg';
 import { readConfig } from '../config.ts';
 import { createPool, withOrg } from '../db/pool.ts';
-import { applyMerges, previewMerges, undoMerges, type MergeGroup } from '../modules/houses/index.ts';
+import { applyMerges, ownSections, previewMerges, setOwnSections, undoMerges, type MergeGroup } from '../modules/houses/index.ts';
 import { retokenizeHouses } from '../modules/integration/index.ts';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { 'with-disputed': { type: 'boolean' }, key: { type: 'string', multiple: true }, write: { type: 'boolean' } },
+  options: {
+    'with-disputed': { type: 'boolean' }, key: { type: 'string', multiple: true }, write: { type: 'boolean' },
+    section: { type: 'string', multiple: true }, clear: { type: 'boolean' },
+  },
 });
 const [command, orgId, batchId] = positionals;
-const ok = orgId && UUID.test(orgId) && ['preview', 'apply', 'undo', 'retokenize'].includes(command ?? '');
+const ok = orgId && UUID.test(orgId) && ['preview', 'apply', 'undo', 'retokenize', 'scope'].includes(command ?? '');
 if (!ok || (command === 'undo' && !(batchId && UUID.test(batchId)))) {
   process.stderr.write('Использование: houses-merge preview|apply|retokenize <orgId> [--with-disputed] [--key ...] [--write]\n'
-    + '               houses-merge undo <orgId> <batchId>\n');
+    + '               houses-merge undo <orgId> <batchId>\n'
+    + '               houses-merge scope <orgId> [--section "Район 1" ...] [--clear]\n');
   process.exit(2);
 }
 const out = (s: string) => process.stdout.write(`${s}\n`);
@@ -52,6 +57,13 @@ try {
     for (const g of groups) printGroup(g);
     out(`Домов было ${summary.housesBefore} → станет ${summary.housesAfter}; групп ${summary.groups}`
       + ` (без спора ${summary.safeGroups}, спорных ${summary.disputedGroups}); склеить домов ${summary.housesMerged}, перенести задач ${summary.tasksMoved}`);
+  } else if (command === 'scope') {
+    if (values.clear || values.section?.length) {
+      const sections = values.clear ? null : values.section!.map((x) => x.trim()).filter(Boolean);
+      await withOrg(pool, orgId!, (db) => setOwnSections(db, orgId!, sections));
+    }
+    const now = await readOnly(pool, (db) => ownSections(db));
+    out(now ? `Свои разделы: ${now.join('; ')}` : 'Свои разделы не заданы: бот предлагает все дома');
   } else if (command === 'retokenize') {
     const r = values.write
       ? await withOrg(pool, orgId!, (db) => retokenizeHouses(db, orgId!, true))

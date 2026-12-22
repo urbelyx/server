@@ -93,3 +93,20 @@ export function settlementOf(address: { text: string; settlement?: string | null
   if (!first || NOT_PLACE.test(first) || first === street || /\d/.test(first)) return '';
   return first.split(' ').filter((w) => !CITY.has(w)).join(' ');
 }
+
+/** Начало адреса объекта до первой запятой, как его сравнивает выбор своих домов. */
+export function sectionOf(text: string): string {
+  return (text.split(',')[0] ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * Образцы своих разделов: «Район 1» подходит к «Район 1» и «Район 1 ООО …», но не к «Район 10».
+ * Регулярные выражения — одни и те же для базы (house_scope) и для плана склейки.
+ */
+export function sectionPatterns(sections: string[]): string[] {
+  return sections.map((s) => `^${sectionOf(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^0-9]|$)`);
+}
+
+export function inSections(text: string, patterns: string[] | null): boolean {
+  return !patterns || patterns.some((p) => new RegExp(p).test(sectionOf(text)));
+}

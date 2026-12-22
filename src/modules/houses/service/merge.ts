@@ -5,6 +5,8 @@ import { record } from '../../journal/index.ts';
 import { moveNoticesHouse, restoreNoticesHouse } from '../../notices/index.ts';
 import { moveTasksHouse, restoreTasksHouse } from '../../tasks/index.ts';
 import * as repo from '../repo/merge.ts';
+import { ownSections } from '../repo/scope.ts';
+import { sectionPatterns } from './address.ts';
 import { planMerges, summarize, type MergeGroup } from './merge-plan.ts';
 
 export const REASON = 'Один дом в учётной системе заведён несколькими объектами';
@@ -12,7 +14,8 @@ export const REASON = 'Один дом в учётной системе заве
 /** Пробный прогон: план и числа «было → станет», без записи. */
 export async function previewMerges(db: Queryable, withDisputed = false) {
   const houses = await repo.mergeCandidates(db);
-  const groups = planMerges(houses);
+  const sections = await ownSections(db);
+  const groups = planMerges(houses, sections ? sectionPatterns(sections) : null);
   return { groups, summary: summarize(houses, groups, withDisputed) };
 }
 
