@@ -24,6 +24,7 @@ describe('обезличивание сообщений чата', () => {
     const t = prepareMessage('Марина из 112, звоните 89001234567, во 2 подъезде на 5 этаже с 10:30 течёт', [])!;
     for (const bad of ['112', '8900']) expect(t).not.toContain(bad);
     for (const good of ['2 подъезд', '5 этаж', '10:30', 'течёт']) expect(t).toContain(good);
+    expect(prepareMessage('Завтра с 9 до 17 отключат воду, просил 45', [])).toBe('Завтра с 9 до 17 отключат воду, просил [номер]');
     expect(prepareMessage('подъезд 3, этаж 4 — потоп', [])).toMatch(/3 подъезд.*4 этаж/u);
   });
   it('короткое согласие сохраняется, команды и пустое — нет', () => {
@@ -106,6 +107,8 @@ describe('разбор по правилам, если ИИ не ответил'
   });
   it('запах газа — опасность; болтовня — ничего', () => {
     expect(run('в подъезде пахнет газом').topics).toMatchObject([{ problem: 'gas', hazard: true }]);
+    expect(run('вроде газом пахнет?', 'газом не пахнет, проверили').topics).toMatchObject([{ problem: 'gas' }]);
+    expect(run('газом не пахнет, проверили').topics).toEqual([]);
     expect(run('всем привет, продам коляску', 'с новым годом!').topics).toEqual([]);
   });
 });

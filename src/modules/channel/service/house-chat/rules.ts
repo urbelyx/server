@@ -33,13 +33,15 @@ export function rulesResult(messages: { n: number; text: string }[], known: Map<
       continue;
     }
     const danger = detectHazard(n);
-    const kind = problemKind(n) ?? (danger ? (HAZARD_PROBLEM[danger] ?? null) : null);
+    let kind = problemKind(n) ?? (danger ? (HAZARD_PROBLEM[danger] ?? null) : null);
+    // «Газом не пахнет», «в новостях взорвался»: вид узнан по словам, но правила опасности это отвергли.
+    if (kind && ALWAYS_HAZARD.has(kind) && !danger) kind = null;
     if ((!kind && !danger) || isAllClear(n) || (!danger && (looksLikeQuestion(m.text) || NOTICE.test(n)))) {
       out.messages.push({ n: m.n, kind: 'other', topic: null });
       continue;
     }
     if (out.topics.length >= 9) break;
-    last = refOf(kind, danger !== null || ALWAYS_HAZARD.has(kind ?? ''));
+    last = refOf(kind, danger !== null);
     out.messages.push({ n: m.n, kind: danger ? 'hazard' : 'complaint', topic: last });
   }
   return out;

@@ -18,9 +18,14 @@ export function agreement(text: string): string | null {
   return n;
 }
 
-/** Число без пояснения — скорее всего квартира. Подъезд, этаж, время и градусы остаются. */
+const PLAIN_UNITS = /^\s*(?:-?\s*(?:й|ый|ой|ом|м|го|е|ем)\s+)?(?:подъезд|подьезд|этаж|час|мин|градус|°|дн|сут|раз|утра|вечера|ночи)/iu;
+
+/** Число без пояснения — скорее всего квартира. Подъезд, этаж, градусы и время («с 9 до 17») остаются. */
 const bareNumbers = (text: string) =>
-  text.replace(/(?<![\d:.,/-])\d{1,4}(?![\d:/])(?!\s*(?:-?\s*(?:й|ый|ой|ом|м|го|е|ем)\s+)?(?:подъезд|подьезд|этаж|час|мин|градус|°|дн|сут|раз))/giu, '[номер]');
+  text.replace(/(?<![\d:.,/-])\d{1,4}(?![\d:/])/gu, (d, at: number, all: string) => {
+    const hour = Number(d) <= 24 && /(?<!\p{L})(?:с|со|до|после|к)\s+$/iu.test(all.slice(0, at));
+    return hour || PLAIN_UNITS.test(all.slice(at + d.length)) ? d : '[номер]';
+  });
 
 function clean(text: string, streets: string[], limit: number): string | null {
   const masked = bareNumbers(text.replace(/((?:подъезд|подьезд|этаж)[а-яё]*\s*№?\s*)(\d{1,2})(?!\d)/giu, (_m, w: string, d: string) => `${d} ${w.trim()} `));
