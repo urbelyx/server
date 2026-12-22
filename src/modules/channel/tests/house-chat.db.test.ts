@@ -186,6 +186,23 @@ describe.skipIf(!url)('домовые чаты: сбои помощника', ()
   });
 });
 
+describe.skipIf(!url)('домовые чаты: склейка домов', () => {
+  it('дом склеили с другим: чат виден у главного дома, задача уходит на него, откат возвращает как было', async () => {
+    await linked(4);
+    const id = (await row()).id;
+    const chatsOf = async (h: number) => (await admin('GET', `/houses/${houses[h]}/chats`)).body.items.map((c: { id: string }) => c.id);
+    await sql(`update core.houses set merged_into = $2, active = false where id = $1`, [houses[4], houses[5]]);
+    const before = (await tasks()).length;
+    for (const who of ['1', '2', '3']) await say(who, 'нет воды');
+    await complain();
+    expect((await tasks()).slice(before)).toMatchObject([{ address: { houseId: houses[5] } }]);
+    expect(await chatsOf(5)).toContain(id);
+    await sql(`update core.houses set merged_into = null, active = true where id = $1`, [houses[4]]);
+    expect(await chatsOf(4)).toContain(id);
+    expect(await chatsOf(5)).not.toContain(id);
+  });
+});
+
 describe.skipIf(!url)('домовые чаты: гонки и чистка', () => {
   it('чат перепривязали или галочку сняли, пока помощник думал, — ответ не нужен, задачи по чужому дому нет', async () => {
     await linked(5);

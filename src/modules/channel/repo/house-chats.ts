@@ -53,9 +53,13 @@ export async function listChats(db: Queryable, by: { state?: ChatState; id?: str
   return rows;
 }
 
+/** Чаты дома вместе с чатами домов, склеенных в него: привязка не переписывается, поэтому откат склейки возвращает чат сам. */
 export async function chatsOfHouse(db: Queryable, houseId: string): Promise<{ id: string; title: string | null; lastMessageAt: Date | null }[]> {
   const { rows } = await db.query<{ id: string; title: string | null; lastMessageAt: Date | null }>(
-    `select id, title, last_message_at as "lastMessageAt" from channel.house_chats where house_id = $1 order by created_at`, [houseId]);
+    `with recursive same(id, depth) as (
+       select $1::uuid, 0 union all select h.id, s.depth + 1 from core.houses h join same s on h.merged_into = s.id where s.depth < 5
+     ) select id, title, last_message_at as "lastMessageAt" from channel.house_chats
+     where house_id in (select id from same) order by created_at`, [houseId]);
   return rows;
 }
 

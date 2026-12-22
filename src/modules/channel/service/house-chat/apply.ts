@@ -1,6 +1,6 @@
 // Записать разобранную пачку: темы чата, задачи «Создано ИИ», число жителей по уже созданной задаче. Чат заблокирован вызывающим.
 import type { PoolClient } from 'pg';
-import { houseBrief, streetsInText } from '../../../houses/index.ts';
+import { canonicalHouseId, houseBrief, streetsInText } from '../../../houses/index.ts';
 import { getOrgSettings, type OrgSettings } from '../../../settings/index.ts';
 import { moreReports, taskBriefs, taskFromMessenger } from '../../../tasks/index.ts';
 import { afterSuccess, deleteMessages, type QueuedMessage } from '../../repo/house-chat-queue.ts';
@@ -30,14 +30,15 @@ export function describe(t: TopicState, chatTitle: string | null, reporters: num
 }
 
 async function createTask(db: PoolClient, orgId: string, actorId: string | null, chat: HouseChatRow, t: TopicState & { id: string }, cfg: OrgSettings, byRules: boolean) {
-  const house = await houseBrief(db, chat.houseId!);
+  const houseId = await canonicalHouseId(db, chat.houseId!);
+  const house = await houseBrief(db, houseId);
   const now = Date.now();
   const taskId = await taskFromMessenger(db, orgId, actorId, {
     sourceId: `${chat.channel}:house-chat:${t.id}`, receivedAt: new Date(now).toISOString(),
     workTypeId: t.problem ? await workTypeOf(db, t.problem, t.summary) : null,
     fallbackTitle: t.problem ? kindTitle(t.problem) : `Домовой чат: ${t.summary}`,
     text: describe(t, chat.title, reportersWithin(t, cfg.houseChatWindowMinutes, now), byRules),
-    address: { houseId: chat.houseId, text: house!.addressText, premise: null }, applicantPhone: null,
+    address: { houseId, text: house!.addressText, premise: null }, applicantPhone: null,
     aiCreated: true, reports: Math.max(1, reportersWithin(t, cfg.emergencyWindowMinutes, now)),
   });
   await linkTask(db, t.id, taskId);
@@ -75,7 +76,7 @@ export async function applyResult(
       await createTask(db, orgId, actorId, chat, { ...t, id }, cfg, byRules);
       today += 1;
     } else if (t.status === 'task' && t.taskId) {
-      await moreReports(db, orgId, { id: t.taskId, houseId: chat.houseId! }, Math.max(1, reportersWithin(t, cfg.emergencyWindowMinutes, now)));
+      await moreReports(db, orgId, { id: t.taskId, houseId: await canonicalHouseId(db, chat.houseId!) }, Math.max(1, reportersWithin(t, cfg.emergencyWindowMinutes, now)));
     }
   }
   await deleteMessages(db, messages.map((m) => m.id));

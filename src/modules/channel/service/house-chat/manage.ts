@@ -1,7 +1,7 @@
 // Домовые чаты для сотрудников: список и привязка к дому (администратор), темы чата в карточке дома.
 import type { PoolClient } from 'pg';
 import { badRequest, notFound } from '../../../../http/errors.ts';
-import { houseBrief, houseExists, housesInText } from '../../../houses/index.ts';
+import { canonicalHouseId, houseBrief, houseExists, housesInText } from '../../../houses/index.ts';
 import { record } from '../../../journal/index.ts';
 import { serviceFilter, type Principal } from '../../../rights/index.ts';
 import { taskBriefs } from '../../../tasks/index.ts';
@@ -30,22 +30,24 @@ export async function updateChat(db: PoolClient, me: Principal, id: string, u: {
   const hidden = u.hidden ?? false;
   if (hidden && u.houseId) throw badRequest('Скрытый чат нельзя привязать к дому');
   if (u.houseId && !(await houseExists(db, u.houseId))) throw badRequest('Дом не найден');
+  const houseId = u.houseId ? await canonicalHouseId(db, u.houseId) : null;
   const chat = await lockChat(db, id);
   if (!chat) throw notFound();
-  if (chat.houseId !== u.houseId || chat.hidden !== hidden) {
-    if (chat.houseId !== u.houseId) {
+  if (chat.houseId !== houseId || chat.hidden !== hidden) {
+    if (chat.houseId !== houseId) {
       await dropQueue(db, id);
       await closeTopics(db, id);
     }
-    await setLink(db, id, { houseId: u.houseId, hidden, by: me.userId });
+    await setLink(db, id, { houseId, hidden, by: me.userId });
     await record(db, { orgId: me.orgId, actorId: me.userId, action: 'channel.house_chat_updated', objectType: 'house_chat', objectId: id,
-      details: { houseId: u.houseId, previousHouseId: chat.houseId, hidden } });
+      details: { houseId, previousHouseId: chat.houseId, hidden } });
   }
   return toItem(db, (await listChats(db, { id }))[0]!);
 }
 
 /** Чаты дома и темы за 7 дней. Чужой участок — «не найдено», как в карточке дома. */
-export async function houseChats(db: PoolClient, me: Principal, houseId: string) {
+export async function houseChats(db: PoolClient, me: Principal, asked: string) {
+  const houseId = await canonicalHouseId(db, asked);
   const house = await houseBrief(db, houseId);
   const services = serviceFilter(me, 'accounts.view');
   if (!house || (services && !(house.serviceId && services.includes(house.serviceId)))) throw notFound();
