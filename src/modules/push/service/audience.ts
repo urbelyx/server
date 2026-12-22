@@ -14,7 +14,7 @@ export interface Delivery {
 
 export const ACTIONS = [
   'tasks.created', 'tasks.assign', 'tasks.classify', 'tasks.transfer', 'tasks.return', 'tasks.complete',
-  'tasks.escalated', 'tasks.possible_emergency',
+  'tasks.escalated', 'tasks.possible_emergency', 'tasks.resident_message',
 ];
 
 const ids = (list: StaffRef[]) => list.map((p) => p.id);
@@ -63,6 +63,8 @@ export async function deliveryFor(db: PoolClient, e: RecentEntry, task: PushBrie
     }
     case 'tasks.possible_emergency':
       return { kind: 'emergency', to: await escalationTargets(db, task.serviceId, 2) };
+    case 'tasks.resident_message':
+      return { kind: 'resident_reply', to: task.assigneeId ? [task.assigneeId] : await leads(db, task.serviceId, 'tasks.assign') };
     default:
       return null;
   }

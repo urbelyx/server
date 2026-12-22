@@ -24,6 +24,7 @@ export interface TaskFilters {
   needsAttention?: boolean;
   escalated?: boolean;
   emergency?: boolean;
+  residentWaiting?: boolean;
 }
 
 export interface TaskListQuery extends TaskFilters {
@@ -90,6 +91,7 @@ export function filters(w: Where, f: TaskFilters): void {
   if (f.to) w.add((n) => `received_at < ${n(f.to)}`);
   w.add((n) => `quiet = ${n(f.quiet ?? false)}`);
   if (f.needsAttention !== undefined) w.add((n) => `needs_attention = ${n(f.needsAttention)}`);
+  if (f.residentWaiting !== undefined) w.add((n) => `resident_waiting = ${n(f.residentWaiting)}`);
   if (f.overdue !== undefined) w.add(() => `${f.overdue ? '' : 'not '}(${OPEN} and due_at < now())`);
   if (f.escalated !== undefined) w.add(() => `${f.escalated ? '' : 'not '}(escalation_level > 0 and ${OPEN})`);
   if (f.emergency !== undefined) w.add(() => `${f.emergency ? '' : 'not '}(emergency_group is not null and not quiet and ${OPEN})`);

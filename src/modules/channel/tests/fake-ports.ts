@@ -1,8 +1,9 @@
 // Порты движка на выдуманных данных: три дома, справка из нескольких тем. Без базы.
+import type { Intake } from '../../settings/index.ts';
 import { matchCodes } from '../../reference/index.ts';
 import { normalize } from '../service/text.ts';
 import type { AccountPorts } from '../service/account-check.ts';
-import type { Answer, Draft, FoundHouse, MyRequest, Ports } from '../service/types.ts';
+import type { Answer, Draft, FoundHouse, HouseService, MyRequest, Ports, RequestAddition, TalkPorts } from '../service/types.ts';
 
 export const HOUSES: FoundHouse[] = [
   { houseId: 'h1', text: 'ул. Выдуманная, 15', tokens: ['выдуманная', '15'] },
@@ -15,6 +16,46 @@ export const HOUSES: FoundHouse[] = [
 export interface Fake extends Ports {
   submitted: { draft: Draft; seq: number }[];
   agreed: Map<string, Answer>;
+  requests: MyRequest[];
+  added: ({ number: number } & RequestAddition)[];
+  rated: { number: number; score: number; comment?: string }[];
+  services: Map<string, HouseService>;
+  hours: Intake;
+}
+
+type FakeTalk = TalkPorts & Pick<Fake, 'added' | 'rated' | 'services'>;
+function fakeTalk(requests: MyRequest[]): FakeTalk {
+  const added: Fake['added'] = [];
+  const rated: Fake['rated'] = [];
+  const services = new Map<string, HouseService>([['h1', { title: 'ЖЭУ 1', phone: '0-00-01' }], ['h2', { title: 'ЖЭУ 2', phone: null }]]);
+  const find = (n: number) => requests.find((r) => r.number === n);
+  return {
+    added,
+    rated,
+    services,
+    async addToRequest(number, a) {
+      const r = find(number);
+      if (!r) return 'none';
+      if (r.status === 'closed' || r.status === 'cancelled') return 'closed';
+      if (a.kind === 'call_request' && added.some((x) => x.number === number && x.kind === 'call_request')) return 'already';
+      added.push({ number, ...a });
+      return 'added';
+    },
+    async rate(number, score) {
+      const r = find(number);
+      if (!r) return 'none';
+      if (r.status !== 'closed') return 'not_closed';
+      if (rated.some((x) => x.number === number)) return 'already';
+      rated.push({ number, score });
+      return 'saved';
+    },
+    async rateComment(number, text) {
+      rated.find((x) => x.number === number)!.comment = text;
+    },
+    async houseService(houseId) {
+      return services.get(houseId) ?? null;
+    },
+  };
 }
 
 export function fakePorts(agreedCodes: string[] = ['emergency_phones', 'intercom', 'heating_season', 'thanks']): Fake {
@@ -24,6 +65,12 @@ export function fakePorts(agreedCodes: string[] = ['emergency_phones', 'intercom
   return {
     submitted,
     agreed,
+    requests,
+    hours: { open: true, next: null },
+    async intake() {
+      return this.hours;
+    },
+    ...fakeTalk(requests),
     ...fakeAccounts(),
     async housesIn(text) {
       const words = new Set(normalize(text).split(' '));

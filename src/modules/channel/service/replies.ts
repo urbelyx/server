@@ -12,6 +12,7 @@ export const B = {
   resume: btn('Продолжить заявку', 'resume'),
   send: btn('Отправить', 'send'),
   editAddress: btn('Изменить адрес', 'edit_address'),
+  service: btn('Моё ЖЭУ', 'jeu'),
   drop: btn('Отменить', 'drop'),
   common: btn('Подъезд, подвал, двор', 'common'),
   noPhone: btn('Без телефона', 'nophone'),
@@ -23,7 +24,7 @@ export const topicButtons = (codes: string[]): Button[][] =>
   [...codes.filter((c) => c in TOPIC_BUTTONS), ...(codes.includes('main_menu') ? [] : ['main_menu'])].map((c) => [TOPIC_BUTTONS[c]!]);
 
 export function menu(hasDraft: boolean, accounts = false): Reply {
-  const rows = [[B.newRequest], [B.my], [B.reference]];
+  const rows = [[B.newRequest], [B.my], [B.service], [B.reference]];
   if (accounts) rows.push([btn('Мой лицевой счёт', 'acc')]);
   if (hasDraft) rows.unshift([B.resume]);
   return reply('Здесь можно оставить заявку о неисправности в доме или квартире, узнать, что с вашей заявкой, и найти ответы на частые вопросы. Опишите, что случилось, одним сообщением или выберите:', ...rows);
@@ -42,7 +43,6 @@ export const T = {
   phoneSaved: reply('Телефон записал.'),
   useButtons: reply('Не понял ответ. Выберите кнопку под вопросом.'),
   askHazard: reply('Есть ли опасность: вода рядом с электричеством, сильный поток воды, угроза людям или имуществу?', [btn('Да', 'hz:yes'), btn('Нет', 'hz:no')], [btn('Не знаю', 'hz:unknown')]),
-  attachment: reply('Фото и файлы я пока не принимаю. Опишите, пожалуйста, словами.'),
   dropped: reply('Черновик заявки удалён.', [B.menu]),
   nothingToCancel: reply('Черновика заявки нет. Поданную заявку может отменить только диспетчер — позвоните в диспетчерскую.', [B.menu]),
   noRequests: reply('У вас пока нет заявок, поданных здесь.', [B.newRequest], [B.menu]),
@@ -68,6 +68,7 @@ export function confirmCard(d: Draft): Reply {
     `• Адрес: ${addressLine(d)}`,
     `• Телефон: ${d.phone ?? 'не указан'}`,
   ];
+  if (d.photos?.length) lines.push(`• Фото: ${d.photos.length}`);
   if (d.hazard) lines.push(`• Опасность: ${HAZARD_TEXT[d.hazard]}`);
   return reply(lines.join('\n'), [B.send], [B.editAddress, B.drop]);
 }
@@ -83,15 +84,19 @@ export const STATUS_WORD: Record<string, string> = {
 export function myRequests(items: MyRequest[]): Reply {
   if (items.length === 0) return T.noRequests;
   const lines = items.map((r) => `№${r.number} — ${r.title} (${r.addressText}): ${STATUS_WORD[r.status] ?? r.status}`);
-  return reply(['Ваши последние заявки:', ...lines].join('\n'), [B.newRequest], [B.menu]);
+  const open = items.filter((r) => r.status !== 'closed' && r.status !== 'cancelled').slice(0, 5);
+  const add = open.map((r) => [btn(`Дополнить №${r.number}`, `add:${r.number}`)]);
+  return reply(['Ваши последние заявки:', ...lines].join('\n'), ...add, [B.newRequest], [B.menu]);
 }
 
 /** Сообщение жителю о ходе работ. Только смена статуса, без имени исполнителя и без фото. */
 export function statusNotice(number: number, title: string, status: string): Reply | null {
   const text: Record<string, string> = {
     in_progress: `Заявка №${number} (${title}) взята в работу.`,
-    closed: `Заявка №${number} (${title}) выполнена. Если что-то не так — напишите сюда.`,
+    closed: `Заявка №${number} (${title}) выполнена. Оцените работу от 1 до 5, где 5 — отлично.`,
     cancelled: `Заявка №${number} (${title}) отменена диспетчером. Если вопрос остался — напишите сюда или позвоните в диспетчерскую.`,
   };
-  return text[status] ? reply(text[status]!, [B.my]) : null;
+  if (!text[status]) return null;
+  const marks = status === 'closed' ? [[1, 2, 3, 4, 5].map((n) => btn(String(n), `rate:${number}:${n}`))] : [];
+  return reply(text[status]!, ...marks, [B.my]);
 }

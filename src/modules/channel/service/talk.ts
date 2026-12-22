@@ -1,0 +1,187 @@
+// Разговор вокруг поданной заявки (без базы): дополнить, ответить на вопрос сотрудника, приложить фото,
+// попросить связаться, оценить, узнать своё ЖЭУ. Черновик новой заявки при этом не теряется.
+import { parse } from './absorb.ts';
+import { advance } from './flow.ts';
+import { intentOf, type Intent } from './intent.ts';
+import { looksLikeProblem } from './problem.ts';
+import { T } from './replies.ts';
+import { openRequests, serviceReply, TT } from './talk-replies.ts';
+import { looksLikeQuestion, normalize } from './text.ts';
+import { emptyDraft, type DialogState, type HouseRef, type Outcome, type Ports, type RequestAddition, type Resident, type Step } from './types.ts';
+
+const HOUR = 3_600_000;
+const TALK_STEPS = new Set<Step>(['note', 'rate_comment', 'jeu']);
+export const PHOTO_LIMIT = 10;
+/** Сколько ждём ответа жителя на вопрос сотрудника. */
+export const ASK_MS = 3 * 24 * HOUR;
+const until = (ms: number) => new Date(Date.now() + ms).toISOString();
+const live = (iso: string | undefined) => Boolean(iso && Date.parse(iso) > Date.now());
+
+/** Выйти из дополнения, оценки или поиска ЖЭУ: вернуться туда, где был черновик. */
+export function leaveTalk(state: DialogState): DialogState {
+  if (!TALK_STEPS.has(state.step)) return state;
+  return { ...state, step: state.draft ? (state.talk?.back ?? 'problem') : 'idle', talk: undefined };
+}
+
+/** Шаг, на который житель давно не ответил, забывается: новое сообщение — новый разговор. */
+export function dropStale(state: DialogState): DialogState {
+  const s = TALK_STEPS.has(state.step) && !live(state.talk?.until) ? leaveTalk(state) : state;
+  return s.ask && !live(s.ask.until) ? { ...s, ask: undefined } : s;
+}
+
+/** Следующее сообщение жителя уйдёт в разговор о заявке — помощник (ИИ) для него не нужен. */
+export function skipsAssistant(state: DialogState): boolean {
+  const s = dropStale(state);
+  return TALK_STEPS.has(s.step) || Boolean(s.ask && !s.draft);
+}
+
+function enter(state: DialogState, step: Step, number: number): DialogState {
+  const s = leaveTalk(state);
+  return { ...s, step, talk: { number, back: s.step, until: until(HOUR) } };
+}
+
+const REASON = { closed: TT.requestClosed, none: () => TT.requestUnknown };
+
+async function add(ports: Ports, state: DialogState, number: number, a: RequestAddition): Promise<Outcome> {
+  const r = await ports.addToRequest(number, a);
+  const s = leaveTalk(state);
+  if (r === 'closed' || r === 'none') return { state: { ...s, ask: undefined }, replies: [REASON[r](number)] };
+  // Житель часто дописывает следом: ещё час его слова идут в эту же заявку.
+  const next: DialogState = { ...s, ask: { number, until: until(HOUR) } };
+  if (a.kind === 'call_request') return { state: next, replies: [r === 'already' ? TT.callAlready(number) : TT.callAsked(number)] };
+  return { state: next, replies: [TT.added(number, Boolean(s.draft))] };
+}
+
+async function askHouse(ports: Ports, state: DialogState): Promise<Outcome> {
+  return { state: enter(state, 'jeu', 0), replies: [TT.askServiceAddress] };
+}
+
+async function showService(ports: Ports, state: DialogState, houses: HouseRef[]): Promise<Outcome> {
+  const items = [];
+  for (const house of houses.slice(0, 3)) items.push({ house, service: await ports.houseService(house.houseId) });
+  return { state: leaveTalk(state), replies: [serviceReply(items, (await ports.topic('emergency_phones'))?.text ?? null)] };
+}
+
+async function myService(ports: Ports, state: DialogState, resident: Resident, found: HouseRef[]): Promise<Outcome> {
+  const known = state.draft?.house ?? resident.lastAddress;
+  const houses = found.length > 0 ? found : known ? [known] : [];
+  return houses.length > 0 ? showService(ports, state, houses) : askHouse(ports, state);
+}
+
+export async function talkButton(ports: Ports, state: DialogState, resident: Resident, action: string): Promise<Outcome | null> {
+  if (action === 'talk:cancel') {
+    const s = leaveTalk(state);
+    return { state: s, replies: [state.step === 'rate_comment' ? TT.rateThanks : TT.notAdded(Boolean(s.draft))] };
+  }
+  if (action === 'jeu') return myService(ports, state, resident, []);
+  if (action === 'jeu:other') return askHouse(ports, state);
+  const m = /^(add|call|rate):(\d{1,9})(?::([1-5]))?$/.exec(action);
+  if (!m) return null;
+  const number = Number(m[2]);
+  if (m[1] === 'call') return add(ports, state, number, { kind: 'call_request', text: '', photos: [] });
+  if (m[1] === 'rate') return m[3] ? rate(ports, state, number, Number(m[3])) : null;
+  if (state.held) return add(ports, state, number, { kind: 'message', ...state.held });
+  const mine = (await ports.myRequests()).find((r) => r.number === number);
+  if (mine && openRequests([mine]).length === 0) return { state, replies: [TT.requestClosed(number)] };
+  return { state: enter(state, 'note', number), replies: [TT.askAddition(number)] };
+}
+
+async function rate(ports: Ports, state: DialogState, number: number, score: number): Promise<Outcome> {
+  const r = await ports.rate(number, score);
+  if (r === 'none') return { state, replies: [TT.requestUnknown] };
+  if (r !== 'saved') return { state, replies: [r === 'already' ? TT.rateAlready : TT.rateEarly] };
+  if (score > 3) return { state, replies: [TT.rateThanks] };
+  return { state: enter(state, 'rate_comment', number), replies: [TT.rateWhy(number)] };
+}
+
+const LEAVE = new Set<Intent | null>(['cancel', 'menu', 'start']);
+/** Эти слова и во время ожидания ответа значат то же, что всегда. */
+const COMMANDS = new Set<Intent | null>(['start', 'menu', 'cancel', 'human', 'urgent', 'thanks', 'greeting']);
+const ADD_WORDS = /^(?:хочу\s+|можно\s+)?(?:дополн|добав)\p{L}*(?:\s+к)?(?:\s+(?:моей|мою|свою|своей))?\s+заявк\p{L}*$/u;
+const ADD_NUMBER = /(?:дополн|добав|уточн|забыл)\p{L}*.{0,30}?заявк\p{L}*\s+(?:номер\s+)?(\d{1,7})(?!\d)|^(?:к|по)\s+заявке\s+(?:номер\s+)?(\d{1,7})(?!\d)/u;
+const MY_SERVICE = /(?:^|\s)(?:жэу|жеу|участ(?:ок|ка|ке))(?=\s|$)/u;
+const MY_SERVICE_ASK = /(?:^|\s)(?:мое|моего|наше|нашего|какое|какой|телефон\p{L}*|номер\p{L}*|контакт\p{L}*|где|адрес|позвонить)(?=\s|$)|^(?:жэу|жеу)$/u;
+const WHO_SERVES = /кто\s+(?:\p{L}+\s+){0,3}обслуживает|обслуживающ\p{L}+\s+организац/u;
+
+function asksService(n: string): boolean {
+  if (WHO_SERVES.test(n)) return true;
+  return n.split(' ').length <= 9 && MY_SERVICE.test(n) && MY_SERVICE_ASK.test(n) && !looksLikeProblem(n);
+}
+
+async function stepText(ports: Ports, state: DialogState, raw: string, photos: string[]): Promise<Outcome | null> {
+  const n = normalize(raw);
+  const intent = intentOf(n);
+  if (LEAVE.has(intent) && photos.length === 0) return talkCancel(state);
+  if (state.step === 'jeu') {
+    const p = await parse(ports, raw);
+    if (p.houses.length > 0 && !looksLikeProblem(normalize(p.rest))) return showService(ports, state, p.houses);
+    return intent || looksLikeProblem(n) || !/\d/u.test(n) ? null : { state, replies: [TT.serviceHouseUnknown] };
+  }
+  const number = state.talk!.number;
+  if (state.step === 'note') return add(ports, state, number, { kind: 'message', text: raw, photos });
+  if (!raw.trim()) return null;
+  if (intent !== 'no') await ports.rateComment(number, raw);
+  return { state: leaveTalk(state), replies: [intent === 'no' ? TT.rateThanks : TT.rateSaved] };
+}
+function talkCancel(state: DialogState): Outcome {
+  const s = leaveTalk(state);
+  return { state: s, replies: [TT.notAdded(Boolean(s.draft))] };
+}
+
+/** Житель сам просит дополнить заявку: «к заявке 12 — код домофона 34», «дополнить заявку». */
+async function asksToAdd(ports: Ports, state: DialogState, raw: string, n: string, photos: string[]): Promise<Outcome | null> {
+  const m = ADD_NUMBER.exec(n);
+  if (!m && !ADD_WORDS.test(n)) return null;
+  const mine = await ports.myRequests();
+  const open = openRequests(mine);
+  if (m) {
+    const number = Number(m[1] ?? m[2]);
+    if (looksLikeQuestion(raw) || !mine.some((r) => r.number === number)) return null;
+    const rest = n.replace(m[0], ' ').trim();
+    if (rest || photos.length > 0) return add(ports, state, number, { kind: 'message', text: raw, photos });
+    return talkButton(ports, state, { phone: null, lastAddress: null }, `add:${number}`);
+  }
+  if (open.length === 0) return { state, replies: [T.noRequests] };
+  if (open.length === 1) return { state: enter(state, 'note', open[0]!.number), replies: [TT.askAddition(open[0]!.number)] };
+  return { state, replies: [TT.pickRequest(open)] };
+}
+
+/** Ответ на вопрос сотрудника. Новая беда с адресом — это новая заявка, а не ответ. */
+async function answersStaff(ports: Ports, state: DialogState, raw: string, n: string, photos: string[]): Promise<Outcome | null> {
+  if (!state.ask || state.draft || state.step !== 'idle') return null;
+  if (COMMANDS.has(intentOf(n)) || n === 'справка' || n === 'мои заявки') return null;
+  const p = await parse(ports, raw);
+  if (p.houses.length > 0 && looksLikeProblem(normalize(p.rest))) return null;
+  return add(ports, state, state.ask.number, { kind: 'message', text: raw, photos });
+}
+
+/** Ответ, если сообщение относится к разговору о заявке; иначе — состояние для обычного разбора. */
+export async function talkText(ports: Ports, state: DialogState, resident: Resident, raw: string, photos: string[]): Promise<Outcome | DialogState> {
+  if (TALK_STEPS.has(state.step)) {
+    const out = await stepText(ports, state, raw, photos);
+    if (out) return out;
+  }
+  if (state.step.startsWith('acc_')) return state;
+  const n = normalize(raw);
+  const s = leaveTalk(state);
+  if (asksService(n)) return myService(ports, s, resident, (await parse(ports, raw)).houses);
+  const added = await asksToAdd(ports, s, raw, n, photos);
+  if (added) return added;
+  const answer = await answersStaff(ports, s, raw, n, photos);
+  // Ответа уже не ждут (заявку закрыли) — сообщение не теряем, разбираем как обычное.
+  if (answer && !answer.state.ask) return answer.state;
+  return answer ?? s;
+}
+
+/** Фото без понятных слов: спросить, к какой заявке, а если заявок в работе нет — начать новую. */
+export async function photoOnly(ports: Ports, state: DialogState, resident: Resident, photos: string[], text: string): Promise<Outcome> {
+  if (state.draft) return advance({ ...state, draft: withPhotos(state, photos) }, resident, [TT.photoTaken]);
+  const open = openRequests(await ports.myRequests());
+  if (open.length > 0) return { state: { ...state, held: { text, photos } }, replies: [TT.photoTo(open)] };
+  return advance({ ...state, draft: withPhotos(state, photos) }, resident, [TT.photoTaken]);
+}
+
+export function withPhotos(state: DialogState, photos: string[]) {
+  const d = state.draft ?? emptyDraft();
+  return { ...d, photos: [...new Set([...(d.photos ?? []), ...photos])].slice(0, PHOTO_LIMIT) };
+}

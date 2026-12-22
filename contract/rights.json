@@ -1,5 +1,5 @@
 {
-  "contract": "0.31.0",
+  "contract": "0.32.0",
   "permissions": [
     {
       "code": "self.view",
@@ -662,6 +662,27 @@
       "method": "POST",
       "path": "/tasks/{taskId}/resident-reply",
       "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "listResidentMessages",
+      "method": "GET",
+      "path": "/tasks/{taskId}/resident-messages",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "markResidentMessagesRead",
+      "method": "POST",
+      "path": "/tasks/{taskId}/resident-messages/read",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "getResidentPhoto",
+      "method": "GET",
+      "path": "/tasks/{taskId}/resident-messages/photos/{photoId}",
+      "permission": "tasks.view",
       "public": false
     },
     {
@@ -1431,6 +1452,13 @@
       "operationId": "channelEvent",
       "method": "POST",
       "path": "/channel/events",
+      "permission": "channel.exchange",
+      "public": false
+    },
+    {
+      "operationId": "channelPhoto",
+      "method": "POST",
+      "path": "/channel/photos",
       "permission": "channel.exchange",
       "public": false
     },
