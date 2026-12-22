@@ -57,7 +57,7 @@ async function myRequests(db: PoolClient, residentId: string) {
   const briefs = new Map((await taskBriefs(db, links.map((l) => l.taskId))).map((b) => [b.id, b]));
   return links.flatMap((l) => {
     const b = briefs.get(l.taskId);
-    return b ? [{ number: l.number, title: b.title, status: b.status, addressText: b.addressText }] : [];
+    return b ? [{ number: l.number, title: b.title, status: b.status, addressText: b.addressText, withoutVisit: b.resolution !== null }] : [];
   });
 }
 
