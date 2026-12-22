@@ -17,7 +17,6 @@ export function normalizeAddress(text: string): string {
     .replaceAll('ё', 'е')
     .replace(/[.,;:"'«»()№#]/g, ' ')
     .replace(/(\d)\s*-?\s*([а-я])(?![а-я])/g, '$1$2') // «7 а», «17-а» → «7а», «17а»
-    .replace(/(?<![\d/-])(\d{1,4})\s*-\s*(\d{1,3})(?![\d/-])/g, '$1/$2') // «24-1» → «24/1»
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -57,11 +56,15 @@ export function houseTokens(address: { text: string; street?: string | null; num
  * Берётся последнее упоминание в тексте: номер дома стоит в конце, а улица может начинаться с числа («8 Марта»).
  */
 function fullNumber(number: string, text: string): string {
+  const norm = normalizeAddress(text).replace(/ *\/ */g, '/');
+  // Номер после «д.» в тексте главнее поля: поле бывает неполным («6» при «д.62», разбор 22.12).
+  const byHouse = [...norm.matchAll(/(?:^| )д (\d+(?:\/[\dа-я]+|[а-я](?![а-я]))?)(?![\p{L}\d/])/gu)];
+  if (byHouse.length > 0) return byHouse[byHouse.length - 1]![1]!;
   const n = normalizeAddress(number);
   if (n.includes('/') || /\d[а-я]$/.test(n)) return number;
   const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(`(?<![\\p{L}\\d/])${esc}(?:/[\\dа-я]+|[а-я])(?![\\p{L}\\d/])`, 'gu');
-  const found = [...normalizeAddress(text).replace(/ *\/ */g, '/').matchAll(re)];
+  const found = [...norm.matchAll(re)];
   return found.length > 0 ? found[found.length - 1]![0] : number;
 }
 

@@ -34,13 +34,13 @@ function inServiceSection(text: string): boolean {
 }
 
 /**
- * Главный дом группы: используемый, не из служебного раздела, активный, с участком, с ЖЭУ в учётной системе,
- * с большим числом открытых счетов и задач, старший.
+ * Главный дом группы: используемый, со счетами, не из служебного раздела, активный, с участком,
+ * с большим числом открытых счетов, с ЖЭУ в учётной системе, с задачами, старший.
  */
 function rank(a: MergeCandidate, b: MergeCandidate): number {
   const score = (h: MergeCandidate) => [
-    isUnusedMark(h.address.text) ? 0 : 1, inServiceSection(h.address.text) ? 0 : 1, h.active ? 1 : 0,
-    h.serviceId ? 1 : 0, h.units?.length ? 1 : 0, h.openAccounts, h.tasks,
+    isUnusedMark(h.address.text) ? 0 : 1, h.openAccounts > 0 ? 1 : 0, inServiceSection(h.address.text) ? 0 : 1,
+    h.active ? 1 : 0, h.serviceId ? 1 : 0, h.openAccounts, h.units?.length ? 1 : 0, h.tasks,
   ];
   const sa = score(a);
   const sb = score(b);
