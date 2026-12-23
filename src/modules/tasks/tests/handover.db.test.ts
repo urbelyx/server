@@ -263,6 +263,9 @@ describe.skipIf(!url)('закрытие и одновременность', () =
     expect(await signals(again.id)).toEqual([]);
   });
 
+});
+
+describe.skipIf(!url)('одновременность и границы', () => {
   it('одновременно: согласие и сдача работы — проходит одно; две просьбы — остаётся одна', async () => {
     for (let i = 0; i < 5; i++) {
       const x = await create();
