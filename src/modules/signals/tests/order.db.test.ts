@@ -16,7 +16,7 @@ beforeAll(async () => {
   await k.person('boss', ['director']);
   await k.person('worker', ['worker'], 'worker');
   await k.shift('d1', -60, 600);
-  await k.sql(`insert into core.stand_ins (org_id, service_id, person_id, kind, starts_at, reason, created_by)
+  await k.sql(`insert into core.delegations (org_id, service_id, person_id, kind, starts_at, reason, created_by)
     values ($1, $2, $3, 'deputy', now() - interval '1 hour', 'Тест', $4)`, [k.orgId, k.ids.svc, k.ids.deputy, k.ids.chief]);
   await k.sql(`update core.organizations set signals_since = now() - interval '1 hour' where id = $1`, [k.orgId]);
 });
