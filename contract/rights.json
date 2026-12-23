@@ -1,5 +1,5 @@
 {
-  "contract": "0.34.0",
+  "contract": "0.37.0",
   "permissions": [
     {
       "code": "self.view",
@@ -1186,6 +1186,62 @@
       "operationId": "classifyTask",
       "method": "POST",
       "path": "/tasks/{taskId}/classify",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "triageTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/triage",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "releaseTriage",
+      "method": "POST",
+      "path": "/tasks/{taskId}/triage/release",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "listSignals",
+      "method": "GET",
+      "path": "/signals",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "getSignalDigest",
+      "method": "GET",
+      "path": "/signals/digest",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "acceptSignal",
+      "method": "POST",
+      "path": "/signals/{signalId}/accept",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "releaseSignal",
+      "method": "POST",
+      "path": "/signals/{signalId}/release",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "confirmEmergency",
+      "method": "POST",
+      "path": "/signals/{signalId}/confirm",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "dismissEmergency",
+      "method": "POST",
+      "path": "/signals/{signalId}/dismiss",
       "permission": "tasks.assign",
       "public": false
     },

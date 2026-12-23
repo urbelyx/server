@@ -8,6 +8,7 @@ import * as repo from '../repo/tasks.ts';
 import { allows, ensure } from './access.ts';
 import { notVisible } from './moved.ts';
 import { resolveService } from './insert.ts';
+import { checkTriage } from './triage.ts';
 import { decideDelivery, dueAt, titleWithHint, type Delivery } from './rules.ts';
 
 export interface DictionaryExtra {
@@ -50,6 +51,7 @@ export async function classify(
     throw conflict('Задачу уже изменили, пока вы её смотрели. Обновите карточку и повторите', 'stale_version');
   }
   ensure(me, 'tasks.assign', task);
+  checkTriage(me, task);
   if (task.status !== 'new') throw conflict('Вид работ меняется только у задачи в очереди', 'bad_status');
   const wt = await getWorkType(db, input.workTypeId);
   if (!wt) throw badRequest('Вид работ не найден');
