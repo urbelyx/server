@@ -22,7 +22,7 @@ async function checkSections(db: PoolClient, id: string | null, sections: string
 async function save(db: PoolClient, me: Principal, before: repo.Partner | null, input: PartnerInput): Promise<repo.Partner> {
   const pick = (k: 'phone' | 'hours' | 'note') => (input[k] === undefined ? (before?.[k] ?? null) : text(input[k]));
   const p = {
-    title: (input.title ?? before?.title ?? '').trim(), kinds: input.kinds ?? before!.kinds, phone: pick('phone'), hours: pick('hours'),
+    title: (input.title ?? before?.title ?? '').trim(), kinds: input.kinds ?? before?.kinds ?? [], phone: pick('phone'), hours: pick('hours'),
     note: pick('note'), sections: (input.sections ?? before?.sections ?? []).map((s) => s.trim()), active: input.active ?? before?.active ?? true,
   };
   if (!p.title) throw badRequest('Нужно название организации');

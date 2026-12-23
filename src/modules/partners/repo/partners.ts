@@ -1,7 +1,7 @@
 // Справочник организаций (core.partner_orgs): обслуживающие и подрядчики вместе.
 import type { Queryable } from '../../../db/pool.ts';
 
-export type PartnerKind = 'house_service' | 'contractor';
+export type PartnerKind = 'management' | 'maintenance' | 'supply' | 'billing' | 'contractor' | 'other';
 
 export interface Partner {
   id: string;

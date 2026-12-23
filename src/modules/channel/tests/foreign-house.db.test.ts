@@ -51,7 +51,7 @@ beforeAll(async () => {
   const items = [h('own', 'Район 1', '1'), h('uk', 'Район 8', '3'), h('uk9', 'Район 9', '3')];
   await t.api.raw('POST', '/integration/houses', { connector: 'accounting', readAt: new Date().toISOString(), items }, agent);
   await withOrg(t.appPool, orgId, (db) => setOwnSections(db, orgId, ['Район 1']));
-  partnerId = (await admin('POST', '/partners', { title: 'УК «Пример»', kinds: ['house_service'], sections: ['Район 8', 'Район 9'], phone: '0-00-02', hours: 'пн–пт' })).body.id;
+  partnerId = (await admin('POST', '/partners', { title: 'УК «Пример»', kinds: ['management'], sections: ['Район 8', 'Район 9'], phone: '0-00-02', hours: 'пн–пт' })).body.id;
 });
 afterAll(async () => t?.close());
 

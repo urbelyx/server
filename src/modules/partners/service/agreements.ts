@@ -25,9 +25,20 @@ export function covers(a: repo.Agreement, house: AgreementHouse, workTypeId: str
   return house.kind === 'foreign' && house.partnerId === a.partnerId;
 }
 
+const rank = (a: repo.Agreement) => (a.workTypeIds ? 0 : 2) + (a.houses === 'listed' ? 0 : 1);
+
+/**
+ * Конфликт ответственности: две одинаково точные действующие записи отдают обычную работу разным исполнителям.
+ * Список — уже по этому дому и виду работ, точные первыми.
+ */
+export function isDisputed(list: repo.Agreement[]): boolean {
+  const usual = list.filter((a) => !a.emergencyOnly);
+  const best = usual.filter((a) => rank(a) === rank(usual[0]!));
+  return new Set(best.map((a) => (a.performer === 'us' ? `us:${a.serviceId}` : `partner:${a.partnerId}`))).size > 1;
+}
+
 /** Точная важнее общей: сначала с видами работ, затем со списком домов, затем начавшаяся позже (так отдаёт база). */
 export function bySpecific(list: repo.Agreement[]): repo.Agreement[] {
-  const rank = (a: repo.Agreement) => (a.workTypeIds ? 0 : 2) + (a.houses === 'listed' ? 0 : 1);
   return [...list].sort((a, b) => rank(a) - rank(b));
 }
 

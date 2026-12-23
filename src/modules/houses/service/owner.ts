@@ -8,7 +8,7 @@ import { scopeOf, type Principal } from '../../rights/index.ts';
 import { houseExists } from '../repo/houses.ts';
 import { canonicalHouseId } from '../repo/merge.ts';
 import { closeOwner, insertOwner, lockAddress } from '../repo/owners.ts';
-import { decisionsFor, houseStanding, servingAt } from './standing.ts';
+import { decisionsFor, houseStanding, recordsFor, servingAt } from './standing.ts';
 
 export interface OwnerInput {
   kind: 'own' | 'partner' | 'by_records';
@@ -24,7 +24,7 @@ export async function standingCard(db: PoolClient, houseId: string, workTypeId?:
   const names = await namesOf(db, [...new Set(decisions.flatMap((d) => d.createdBy ?? []))]);
   return {
     kind: s.kind, source: s.source, serviceId: s.serviceId, partner: s.partnerId ? await getPartner(db, s.partnerId) : null,
-    serving: await servingAt(db, s, workTypeId),
+    serving: await servingAt(db, s, workTypeId), records: await recordsFor(db, houseId),
     history: decisions.map((d) => ({
       id: d.id, kind: d.kind, partnerId: d.partnerId, partnerTitle: d.partnerTitle, validFrom: d.validFrom, validTo: d.validTo,
       basis: d.basis, createdByName: d.createdBy ? (names.get(d.createdBy) ?? null) : null,

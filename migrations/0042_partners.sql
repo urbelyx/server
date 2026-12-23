@@ -5,8 +5,10 @@ create table core.partner_orgs (
   id uuid primary key default gen_random_uuid(),
   org_id uuid not null references core.organizations (id),
   title text not null check (length(title) between 1 and 200),
-  -- house_service — обслуживает дома, contractor — подрядчик. Справочник общий, одна организация может быть и тем и другим.
-  kinds text[] not null check (cardinality(kinds) between 1 and 2 and kinds <@ array['house_service', 'contractor']),
+  -- Функции: управление домом, обслуживание, ресурсоснабжение, расчёты, подрядчик, прочее. Их может быть несколько;
+  -- пусто — функция не подтверждена, и такая организация управляющей не считается.
+  kinds text[] not null default '{}'
+    check (cardinality(kinds) <= 6 and kinds <@ array['management', 'maintenance', 'supply', 'billing', 'contractor', 'other']),
   phone text check (length(phone) between 1 and 200),
   hours text check (length(hours) between 1 and 200),
   note text check (length(note) <= 1000),
