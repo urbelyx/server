@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg';
 import { badRequest, forbidden, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { membershipOf } from '../../people/index.ts';
-import { scopeOf, serviceFilter, servicesWith, type Principal } from '../../rights/index.ts';
+import { allowsService, scopeOf, serviceFilter, servicesWith, type Principal } from '../../rights/index.ts';
 import * as repo from '../repo/absences.ts';
 
 const DAY = 24 * 3600 * 1000;
@@ -28,7 +28,7 @@ export async function list(db: PoolClient, me: Principal, q: AbsenceQuery) {
 async function ensureManages(db: PoolClient, me: Principal, personId: string): Promise<void> {
   if (scopeOf(me, 'duty.manage') === 'org') return;
   for (const serviceId of servicesWith(me, 'duty.manage')) {
-    if (await membershipOf(db, personId, serviceId)) return;
+    if ((await membershipOf(db, personId, serviceId)) && allowsService(me, 'duty.manage', serviceId)) return;
   }
   throw forbidden();
 }
