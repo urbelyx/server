@@ -8,6 +8,7 @@ import { sweep } from '../repo/sweep.ts';
 import { deliver } from './deliver.ts';
 import { sendDigest } from './digest.ts';
 import { advanceSignal } from './engine.ts';
+import { followMoved } from './moved.ts';
 
 const BATCH = 50;
 /** Порций за один запуск: остальное — через несколько секунд, первыми всегда аварии. */
@@ -15,7 +16,10 @@ const MAX_BATCHES = 20;
 
 /** Одна организация: причины по задачам, ступени, отправка на телефоны, сводка. */
 export async function runForOrg(pool: pg.Pool, orgId: string, sender: Sender | null, log: PushLog, now: Date): Promise<number> {
-  await withOrg(pool, orgId, (db) => sweep(db, now));
+  await withOrg(pool, orgId, async (db) => {
+    await sweep(db, now);
+    await followMoved(db, { orgId, rules: (await getOrgSettings(db)).signalRules, now });
+  });
   const seen: string[] = [];
   for (let i = 0; i < MAX_BATCHES; i++) {
     const n = await withOrg(pool, orgId, async (db) => {
