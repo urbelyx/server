@@ -1,6 +1,6 @@
 import { forbidden } from '../../../http/errors.ts';
-import { isRunning } from './dispatch-rules.ts';
 import { allowsService, delegatedIn, hasPermission, roleScopeOf, serviceFilter, servicesWith, type Principal } from '../../rights/index.ts';
+import { isRunning } from './dispatch-rules.ts';
 import type { ListScope } from '../repo/list.ts';
 
 interface TaskRef {

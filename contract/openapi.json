@@ -5225,6 +5225,613 @@
         }
       }
     },
+    "/tasks/{taskId}/reports": {
+      "get": {
+        "operationId": "listTaskReports",
+        "summary": "Отчёты по задаче",
+        "description": "Всем, кто видит задачу: удержанные, принятые и отклонённые, со всеми версиями.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Новые сверху",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskReportList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createTaskReport",
+        "summary": "Отправить отчёт о выполнении",
+        "description": "Отчёт сохраняется, даже если задачу изменили, передали, отменили или закрыли, пока у работника не было сети.\nПрислать может исполнитель и тот, кто был исполнителем: по своему прежнему назначению, один отчёт. Доступа к самой\nзадаче это не возвращает. Прежнее назначение ядро проверяет по журналу.\nРешает ядро, когда пришли все фото: содержание не менялось — обычный отчёт (`submitted`, задача выполнена); изменились\nадрес, квартира, подъезд, вид работ или текст задания — `awaiting_worker`; задача уже не у автора — `awaiting_review`.\nПовтор с тем же `id` второй отчёт не создаёт и возвращает сохранённый; другие данные с тем же `id` — 409 `report_id_reused`.\nОтклонённый отчёт исправляется новым отчётом с новым `id`: это следующая версия. Уже есть принятый или ждущий решения — 409 `report_exists`.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.complete",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskReportInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Отчёт сохранён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/task-reports": {
+      "get": {
+        "operationId": "listReports",
+        "summary": "Отчёты, которые ждут",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.view",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Состояния; не указано — uploading, awaiting_worker, awaiting_review. Отклонённые версии, у которых уже есть исправление, не отдаются",
+            "schema": {
+              "type": "array",
+              "maxItems": 7,
+              "items": {
+                "$ref": "#/components/schemas/TaskReportState"
+              }
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "description": "Только свои. Без него — отчёты своих служб, куда входит и прежняя служба отчёта",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Старые сверху",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskReportList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/task-reports/{reportId}": {
+      "get": {
+        "operationId": "getReport",
+        "summary": "Один отчёт",
+        "description": "Автору — всегда, остальным — если видят задачу или отчёт из их службы.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ReportId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Отчёт",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/task-reports/{reportId}/photos/{photoId}": {
+      "get": {
+        "operationId": "getReportPhoto",
+        "summary": "Снимок из отчёта",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ReportId"
+          },
+          {
+            "$ref": "#/components/parameters/PhotoId"
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "full",
+                "small"
+              ],
+              "default": "full"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Снимок; не кэшируется",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putReportPhoto",
+        "summary": "Дослать фото отчёта",
+        "description": "Тело — сам снимок, до 8 МБ. Номер фото должен быть в `photoIds` отчёта. Повтор того же снимка ничего не меняет,\nдругой снимок с тем же номером — 409. С последним фото ядро решает, что делать с отчётом.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.complete",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ReportId"
+          },
+          {
+            "$ref": "#/components/parameters/PhotoId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Отчёт после приёма фото",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/BadMediaType"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/task-reports/{reportId}/confirm": {
+      "post": {
+        "operationId": "confirmReport",
+        "summary": "Работник: сделал эту работу или другое",
+        "description": "Отчёт в `awaiting_worker`. «Сделал эту работу» — отчёт уходит как обычный. «Сделал другое» — на разбор.\nЗадачу изменили ещё раз — 409 `task_changed_again`: перечитать отчёт и подтвердить заново. Задачу успели передать,\nотменить или закрыть — отчёт уходит на разбор.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.complete",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ReportId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskReportConfirm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Отчёт после действия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/task-reports/{reportId}/take-over": {
+      "post": {
+        "operationId": "takeOverReport",
+        "summary": "Забрать на разбор неподтверждённый отчёт",
+        "description": "Мастер или начальник службы, когда работник не отвечает.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ReportId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Отчёт после действия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/task-reports/{reportId}/opinion": {
+      "post": {
+        "operationId": "addReportOpinion",
+        "summary": "Заключение мастера по отчёту",
+        "description": "Решения не принимает и задачу не закрывает.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ReportId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskReportText"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Отчёт после действия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/task-reports/{reportId}/accept": {
+      "post": {
+        "operationId": "acceptReport",
+        "summary": "Принять отчёт",
+        "description": "Только тот, кому поручена приёмка в службе, где задача сейчас. Свой отчёт и отчёт по задаче, где решающий сам\nисполнитель, принять нельзя (403 `own_work`). Пришли не все фото — 409 `photos_incomplete`.\nОткрытая задача закрывается этим отчётом, кроме двух случаев: работник сделал другое — задача остаётся как есть;\nнынешний исполнитель приступил — решает поле `currentWork`. Отменённая и закрытая задача статус не меняет.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.confirm",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ReportId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskReportAccept"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Отчёт после действия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/task-reports/{reportId}/reject": {
+      "post": {
+        "operationId": "rejectReport",
+        "summary": "Не принять отчёт",
+        "description": "Автор узнаёт причину и может прислать исправленную версию.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.confirm",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ReportId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskReportReject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Отчёт после действия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/tasks/{taskId}/assign": {
       "post": {
         "operationId": "assignTask",
@@ -9334,6 +9941,14 @@
           "$ref": "#/components/schemas/Id"
         }
       },
+      "ReportId": {
+        "name": "reportId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
       "PhotoId": {
         "name": "photoId",
         "in": "path",
@@ -9353,7 +9968,7 @@
       "IdempotencyKey": {
         "name": "Idempotency-Key",
         "in": "header",
-        "description": "Ключ операции (8–100 знаков, например UUID), чтобы повтор после обрыва связи не выполнил действие дважды.\nПовтор с тем же ключом возвращает первый ответ. Тот же ключ для другого действия или от другого сотрудника — 409\n",
+        "description": "Ключ операции (8–100 знаков, например UUID), чтобы повтор после обрыва связи не выполнил действие дважды.\nПовтор с тем же ключом и теми же данными возвращает первый ответ. Тот же ключ для другого действия, от другого\nсотрудника или с другими данными — 409 `idempotency_key_reused` (`expectedVersion` и `sentAt` при повторе могут отличаться)\n",
         "schema": {
           "type": "string",
           "minLength": 8,
@@ -13824,7 +14439,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\nreport_received, report_held, report_confirmed, report_other_work, report_taken, report_opinion, report_accepted,\nreport_rejected (отчёт с телефона, см. `GET /tasks/{taskId}/reports`),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed\n"
           },
           "actorId": {
             "oneOf": [
@@ -13999,6 +14614,35 @@
           },
           "createdAt": {
             "type": "string",
+            "format": "date-time"
+          },
+          "reportId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Отчёт с телефона, из которого сделана запись"
+          },
+          "performedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "composedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           }
         }
@@ -14351,17 +14995,344 @@
           }
         }
       },
-      "TaskAssign": {
+      "TaskReportState": {
+        "type": "string",
+        "description": "`uploading` — пришли не все фото; `awaiting_worker` — содержание заявки изменилось, ждём подтверждения работника;\n`awaiting_review` — ждёт решения ответственного; `accepted` — принят; `rejected` — не принят, автор может прислать\nисправленный; `submitted` — ушёл как обычный отчёт, заявка выполнена; `replaced` — автор прислал другую версию.\n",
+        "enum": [
+          "uploading",
+          "awaiting_worker",
+          "awaiting_review",
+          "accepted",
+          "rejected",
+          "submitted",
+          "replaced"
+        ]
+      },
+      "TaskReportHold": {
+        "type": "string",
+        "description": "Почему отчёт удержан: содержание изменилось (`content_changed`), работник сделал другое (`other_work`),\nзаявка у другого исполнителя (`reassigned`), в другой службе (`transferred`), отменена (`cancelled`),\nзакрыта (`closed`), уже отмечена выполненной (`already_done`)\n",
+        "enum": [
+          "content_changed",
+          "other_work",
+          "reassigned",
+          "transferred",
+          "cancelled",
+          "closed",
+          "already_done"
+        ]
+      },
+      "TaskReportChange": {
         "type": "object",
         "required": [
-          "assigneeId"
+          "field",
+          "from",
+          "to"
         ],
         "properties": {
-          "assigneeId": {
+          "field": {
+            "type": "string",
+            "enum": [
+              "address",
+              "premise",
+              "entrance",
+              "work_type",
+              "title",
+              "description"
+            ]
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "TaskReportPhoto": {
+        "type": "object",
+        "required": [
+          "id",
+          "uploaded"
+        ],
+        "properties": {
+          "id": {
             "$ref": "#/components/schemas/Id"
           },
-          "expectedVersion": {
-            "$ref": "#/components/schemas/ExpectedVersion"
+          "uploaded": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TaskReportEvent": {
+        "type": "object",
+        "description": "Событие в порядке времени. Время с часами `phone` сообщил телефон, оно может быть неточным. Ядро не делает вывода,\nчто работа выполнена до передачи: работник мог о ней не знать.\n",
+        "required": [
+          "event",
+          "at",
+          "clock"
+        ],
+        "properties": {
+          "event": {
+            "type": "string",
+            "enum": [
+              "assigned",
+              "performed",
+              "composed",
+              "sent",
+              "received",
+              "photos_received",
+              "content_changed",
+              "reassigned",
+              "transferred",
+              "cancelled",
+              "closed"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "clock": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "server"
+            ]
+          }
+        }
+      },
+      "TaskReport": {
+        "type": "object",
+        "required": [
+          "id",
+          "taskId",
+          "taskNumber",
+          "authorId",
+          "serviceId",
+          "chainId",
+          "revision",
+          "state",
+          "photos",
+          "photosExpected",
+          "photosUploaded",
+          "performedAt",
+          "composedAt",
+          "sentAt",
+          "receivedAt",
+          "allowed"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "taskId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "taskNumber": {
+            "type": "integer"
+          },
+          "workTypeTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "authorId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "authorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "serviceName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Служба работника, когда заявка была у него"
+          },
+          "chainId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Версия отчёта. Исправление после отказа — новая версия с тем же chainId, прежние не меняются"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fieldResult": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "state": {
+            "$ref": "#/components/schemas/TaskReportState"
+          },
+          "holdReason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskReportHold"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changes": {
+            "type": "array",
+            "description": "Что изменилось в заявке. Бывшему исполнителю не отдаётся",
+            "items": {
+              "$ref": "#/components/schemas/TaskReportChange"
+            }
+          },
+          "contentStamp": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Метка нынешнего содержания заявки для `confirm`. Бывшему исполнителю не отдаётся"
+          },
+          "otherWork": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Что сделано вместо указанного в заявке. Такой отчёт при принятии заявку не закрывает"
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskReportPhoto"
+            }
+          },
+          "photosExpected": {
+            "type": "integer"
+          },
+          "photosUploaded": {
+            "type": "integer"
+          },
+          "performedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "composedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "clockSkewSeconds": {
+            "type": "integer",
+            "description": "На сколько часы сервера впереди часов телефона при отправке"
+          },
+          "timeline": {
+            "type": "array",
+            "description": "В общем списке `GET /task-reports` не отдаётся, как и `currentWorkStarted`",
+            "items": {
+              "$ref": "#/components/schemas/TaskReportEvent"
+            }
+          },
+          "currentWorkStarted": {
+            "type": "boolean",
+            "description": "Нынешний исполнитель уже приступил — при принятии нужно решение `currentWork`"
+          },
+          "opinion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Заключение мастера"
+          },
+          "opinionByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "opinionAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decidedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decisionNote": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Почему не принят"
+          },
+          "allowed": {
+            "type": "array",
+            "description": "Что сейчас может сделать вошедший. `correct` — только у последней версии отклонённого отчёта",
+            "items": {
+              "type": "string",
+              "enum": [
+                "upload",
+                "confirm",
+                "correct",
+                "take_over",
+                "opinion",
+                "accept",
+                "reject"
+              ]
+            }
+          }
+        }
+      },
+      "TaskReportList": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskReport"
+            }
+          },
+          "total": {
+            "type": "integer"
           }
         }
       },
@@ -14384,6 +15355,193 @@
             "type": "string",
             "maxLength": 40,
             "description": "Номер пломбы; обязателен при отключении с outcome=done"
+          }
+        }
+      },
+      "TaskSeen": {
+        "type": "object",
+        "description": "Какой работник видел заявку, когда составлял отчёт. Ядро само сравнивает это с заявкой сейчас.\nСрок, приоритет и комментарии сюда не входят: их изменение отчёт не задерживает.\n",
+        "required": [
+          "title",
+          "address"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "workTypeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "workTypeTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 300
+          },
+          "address": {
+            "type": "object",
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "premise": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 100
+              },
+              "entrance": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 100
+              }
+            }
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          }
+        }
+      },
+      "TaskReportInput": {
+        "type": "object",
+        "required": [
+          "id",
+          "photoIds",
+          "performedAt",
+          "composedAt",
+          "sentAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "Что сделано"
+          },
+          "fieldResult": {
+            "$ref": "#/components/schemas/FieldResult"
+          },
+          "photoIds": {
+            "type": "array",
+            "maxItems": 10,
+            "uniqueItems": true,
+            "description": "Все фото отчёта. Номера создаёт телефон. Фото, которых ещё нет на сервере, досылаются\n`PUT /task-reports/{reportId}/photos/{photoId}`; пока пришли не все, отчёт в состоянии `uploading`\n",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "seen": {
+            "$ref": "#/components/schemas/TaskSeen"
+          },
+          "performedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Когда выполнена работа (строка «Когда выполнено», указывает работник)"
+          },
+          "composedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Когда составлен отчёт, по часам телефона"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Когда телефон отправил этот запрос, по его часам. При повторе может быть другим"
+          }
+        }
+      },
+      "TaskReportConfirm": {
+        "type": "object",
+        "required": [
+          "contentStamp"
+        ],
+        "properties": {
+          "contentStamp": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Из отчёта, который видел работник. Заявку успели изменить ещё раз — 409 `task_changed_again`"
+          },
+          "otherWork": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 2000,
+            "description": "«Сделал другое» — что именно. Без него — «Сделал эту работу»"
+          }
+        }
+      },
+      "TaskReportText": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 1000
+          }
+        }
+      },
+      "TaskReportAccept": {
+        "type": "object",
+        "properties": {
+          "currentWork": {
+            "type": "string",
+            "enum": [
+              "close",
+              "continue"
+            ],
+            "description": "Что с работой нынешнего исполнителя, если он уже приступил: закрыть заявку этим отчётом или продолжать.\nНе указано, а исполнитель приступил — 409 `current_work_decision_required`\n"
+          }
+        }
+      },
+      "TaskReportReject": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        }
+      },
+      "TaskAssign": {
+        "type": "object",
+        "required": [
+          "assigneeId"
+        ],
+        "properties": {
+          "assigneeId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
           }
         }
       },

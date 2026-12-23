@@ -34,6 +34,9 @@ const LOOK: Record<SignalKind, Look> = {
   outage_check: { type: 'outage_check', channel: 'escalated', title: 'Уточните отключение', lock: 'Уточните отключение' },
 };
 
+/** Прежний исполнитель заявку уже не видит: сигнал об отчёте открывает сам отчёт. */
+const ABOUT_REPORT: SignalKind[] = ['report_confirm', 'report_review'];
+
 function dataOf(t: Todo, task: PushBrief | undefined, now: Date): Record<string, string> {
   const look = LOOK[t.kind];
   const again = t.handover ? 'Передано со смены: ' : '';
@@ -44,6 +47,7 @@ function dataOf(t: Todo, task: PushBrief | undefined, now: Date): Record<string,
     body: `${(task?.workTypeTitle ?? 'Откройте, чтобы принять').slice(0, 120)}${many}`,
     lockText: look.lock, sentAt: now.toISOString(),
     ...(task ? { taskId: task.id, number: String(task.number) } : {}),
+    ...(ABOUT_REPORT.includes(t.kind) ? { screen: 'report', reportId: t.subjectId } : {}),
   };
 }
 

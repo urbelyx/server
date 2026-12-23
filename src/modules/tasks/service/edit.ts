@@ -24,7 +24,8 @@ const OPEN = ['new', 'assigned', 'in_progress'];
 /** Адрес одной строкой для истории: «Ленина, 12, кв. 5». */
 export function addressLine(a: repo.TaskAddress): string {
   const flat = a.premise?.trim();
-  return `${a.text}${flat ? (/^кв/i.test(flat) ? `, ${flat}` : `, кв. ${flat}`) : ''}`;
+  const entrance = a.entrance?.trim();
+  return `${a.text}${entrance ? `, подъезд ${entrance}` : ''}${flat ? (/^кв/i.test(flat) ? `, ${flat}` : `, кв. ${flat}`) : ''}`;
 }
 
 /**
@@ -62,15 +63,17 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
   const moved = (address.houseId ?? null) !== (task.address.houseId ?? null);
   const place = moved ? await serviceAfterMove(db, task, address.houseId ?? null) : null;
   await repo.setTextFields(db, id, address, description);
+  let assigneeId: string | null = null;
   if (place) {
     const d = await deliveryOf(db, place.service, place.attention);
     await repo.setService(db, id, place.service.id, d);
+    assigneeId = d.assigneeId;
     await restartDispatch(db, me.orgId, me.userId, id, d.dispatch && !isUrgent(task));
   } else if (task.dispatch && (moved || address.text !== task.address.text)) {
     // Другой дом — другая работа: согласившийся на прежний адрес должен решить заново. Квартира и текст подбор не меняют.
     await restartDispatch(db, me.orgId, me.userId, id, true);
   }
-  const details = { changes, ...(place && place.service.id !== task.serviceId ? { fromServiceId: task.serviceId, serviceId: place.service.id } : {}) };
+  const details = { changes, ...(place && place.service.id !== task.serviceId ? { fromServiceId: task.serviceId, serviceId: place.service.id, assigneeId } : {}) };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });
   return (await repo.getTask(db, id))!;
 }
