@@ -8,7 +8,8 @@ import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
 import { deliveryOf } from './deliver.ts';
-import { isUrgent, restartDispatch } from './dispatch.ts';
+import { restartDispatch } from './dispatch.ts';
+import { isUrgent } from './dispatch-rules.ts';
 import { checkTriage } from './triage.ts';
 import { dueAt, statusRu } from './rules.ts';
 

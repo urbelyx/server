@@ -3,17 +3,34 @@ import type pg from 'pg';
 import type { PoolClient } from 'pg';
 import { withOrg } from '../../../db/pool.ts';
 import { getOrgSettings } from '../../settings/index.ts';
-import { lockDue, tryLockDispatch } from '../repo/dispatch.ts';
+import { lockDue, lockOpen, tryLockDispatch, urgentOpen } from '../repo/dispatch.ts';
 import { organizationIds } from '../repo/escalation.ts';
-import { Round, step, switchOff } from './dispatch.ts';
+import { openOffers } from '../repo/offers.ts';
+import { closeDispatch, dropUnfit, Round, step, switchOff } from './dispatch.ts';
+import { whyUnfit } from './dispatch-rules.ts';
 
 const BATCH = 200;
+
+/** Предложения, которые человек больше не может принять: сначала найти без блокировок, потом перепроверить под ними. */
+async function sweepUnfit(round: Round): Promise<void> {
+  const taskIds = new Set<string>();
+  for (const o of await openOffers(round.db)) {
+    const worker = (await round.workersIn(o.serviceId)).find((w) => w.id === o.personId);
+    if (whyUnfit(await round.work(o.workTypeId), worker, round.now)) taskIds.add(o.taskId);
+  }
+  for (const id of taskIds) {
+    const d = await lockOpen(round.db, id);
+    if (d) await dropUnfit(round, d);
+  }
+}
 
 async function runForOrg(db: PoolClient, orgId: string, now: Date): Promise<number> {
   const on = (await getOrgSettings(db)).taskOffers;
   if (!(await tryLockDispatch(db, orgId))) return 0;
-  const due = await lockDue(db, now, BATCH, !on);
   const round = new Round(db, orgId, now);
+  for (const id of await urgentOpen(db)) if (await lockOpen(db, id)) await closeDispatch(db, orgId, null, id, 'emergency');
+  if (on) await sweepUnfit(round);
+  const due = await lockDue(db, now, BATCH, !on);
   // По очереди и в порядке срочности: загрузка каждого меняется с каждым предложением.
   for (const d of due) await (on && d.onDuty ? step(round, d) : switchOff(round, d));
   return due.length;

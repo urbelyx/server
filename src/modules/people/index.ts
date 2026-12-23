@@ -1,6 +1,6 @@
 export { peopleRoutes } from './routes/people.ts';
 export { findPrincipal } from './repo/principal.ts';
-export { unknownSpecialties } from './service/extras.ts';
+export { titlesOfSpecialties, unknownSpecialties } from './service/extras.ts';
 export { manageable } from './service/people.ts';
 export {
   insertPerson, membershipOf, namesOf, peopleWithRole, setMemberships, staffOfService,

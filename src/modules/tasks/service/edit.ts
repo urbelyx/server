@@ -10,7 +10,8 @@ import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
 import { resolveService } from './insert.ts';
 import { deliveryOf } from './deliver.ts';
-import { isUrgent, restartDispatch } from './dispatch.ts';
+import { restartDispatch } from './dispatch.ts';
+import { isUrgent } from './dispatch-rules.ts';
 import { statusRu } from './rules.ts';
 
 export interface EditInput {

@@ -14,28 +14,37 @@ export async function insertOffers(
   );
 }
 
+export interface OfferRow { id: string; personId: string; cycle: number; status: OfferStatus }
+
 /** Предложения подбора: кому и чем кончилось. */
-export async function offersOf(db: Queryable, taskId: string, cycle: number): Promise<{ personId: string; status: OfferStatus }[]> {
-  const { rows } = await db.query<{ personId: string; status: OfferStatus }>(
-    `select person_id as "personId", status from core.task_offers where task_id = $1 and cycle = $2`, [taskId, cycle]);
+export async function offersOf(db: Queryable, taskId: string, cycle: number): Promise<OfferRow[]> {
+  const { rows } = await db.query<OfferRow>(
+    `select id, person_id as "personId", cycle, status from core.task_offers where task_id = $1 and cycle = $2`, [taskId, cycle]);
   return rows;
 }
 
+/** Предложение этому человеку по этой заявке; чужое или по другой заявке — null. */
+export async function offerOf(db: Queryable, o: { id: string; taskId: string; personId: string }): Promise<OfferRow | null> {
+  const { rows } = await db.query<OfferRow>(
+    `select id, person_id as "personId", cycle, status from core.task_offers where id = $1 and task_id = $2 and person_id = $3`,
+    [o.id, o.taskId, o.personId]);
+  return rows[0] ?? null;
+}
+
 export async function answerOffer(
-  db: Queryable, o: { taskId: string; cycle: number; personId: string; status: 'accepted' | 'declined'; reason?: DeclineReason; comment?: string },
+  db: Queryable, o: { id: string; status: 'accepted' | 'declined'; reason?: DeclineReason; comment?: string },
 ): Promise<void> {
   await db.query(
-    `update core.task_offers set status = $4, reason = $5, comment = $6, answered_at = now()
-     where task_id = $1 and cycle = $2 and person_id = $3`,
-    [o.taskId, o.cycle, o.personId, o.status, o.reason ?? null, o.comment?.trim() || null],
+    `update core.task_offers set status = $2, reason = $3, comment = $4, answered_at = now() where id = $1`,
+    [o.id, o.status, o.reason ?? null, o.comment?.trim() || null],
   );
 }
 
-/** Отозвать всё, на что ещё не ответили; возвращает, у кого отозвали. */
-export async function withdrawOffers(db: Queryable, taskId: string): Promise<string[]> {
+/** Отозвать всё, на что ещё не ответили (или только у этих людей); возвращает, у кого отозвали. */
+export async function withdrawOffers(db: Queryable, taskId: string, only: string[] | null = null): Promise<string[]> {
   const { rows } = await db.query<{ personId: string }>(
     `update core.task_offers set status = 'withdrawn', answered_at = now()
-     where task_id = $1 and status = 'offered' returning person_id as "personId"`, [taskId]);
+     where task_id = $1 and status = 'offered' and ($2::uuid[] is null or person_id = any($2)) returning person_id as "personId"`, [taskId, only]);
   return rows.map((r) => r.personId);
 }
 
@@ -55,37 +64,13 @@ export async function stillOffered(db: Queryable, taskId: string, personIds: str
   return rows.map((r) => r.personId);
 }
 
-export interface MyOffer {
-  taskId: string;
-  number: number;
-  title: string;
-  serviceName: string;
-  address: string | null;
-  dueAt: string;
-  complexity: number;
-  offeredAt: string;
-  expiresAt: string;
-  expired: boolean;
-}
+export interface OpenOffer { taskId: string; serviceId: string; workTypeId: string | null; personId: string }
 
-/**
- * Предложения сотруднику по заявкам, которые никто не взял. Адрес — только из реестра домов: в тексте обращения
- * может стоять квартира, а она открывается после принятия.
- */
-export async function myOffers(db: Queryable, personId: string): Promise<MyOffer[]> {
-  const { rows } = await db.query<MyOffer>(
-    `select t.id as "taskId", t.number::int as number, coalesce(w.title, 'Заявка') as title, s.title as "serviceName",
-       h.address->>'text' as address, t.due_at as "dueAt", coalesce(t.complexity, w.complexity, 2)::int as complexity,
-       o.offered_at as "offeredAt", o.expires_at as "expiresAt", o.expires_at <= now() as expired
-     from core.task_offers o
-     join core.tasks t on t.id = o.task_id and t.status = 'new'
-     join core.services s on s.id = t.service_id
-     left join core.work_types w on w.id = t.work_type_id
-     left join core.houses h on h.id = t.house_id
-     where o.person_id = $1 and o.status = 'offered'
-     order by t.due_at, t.number limit 100`,
-    [personId],
-  );
+/** Все предложения организации, на которые ещё можно ответить. */
+export async function openOffers(db: Queryable): Promise<OpenOffer[]> {
+  const { rows } = await db.query<OpenOffer>(
+    `select o.task_id as "taskId", t.service_id as "serviceId", t.work_type_id as "workTypeId", o.person_id as "personId"
+     from core.task_offers o join core.tasks t on t.id = o.task_id and t.status = 'new' where o.status = 'offered'`);
   return rows;
 }
 

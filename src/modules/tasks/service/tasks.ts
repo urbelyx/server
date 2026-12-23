@@ -1,12 +1,12 @@
 import type { PoolClient } from 'pg';
 import { badRequest, forbidden } from '../../../http/errors.ts';
-import type { Principal } from '../../rights/index.ts';
+import { hasPermission, type Principal } from '../../rights/index.ts';
 import { houseExists } from '../../houses/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
 import { countTasks } from '../repo/counts.ts';
 import { listTasks, type TaskFilters } from '../repo/list.ts';
 import * as repo from '../repo/tasks.ts';
-import { allows, canView, listScope, queueScope } from './access.ts';
+import { allows, canView, listScope } from './access.ts';
 import { notVisible } from './moved.ts';
 import { insertPlanned, resolveService } from './insert.ts';
 import { dueAt } from './rules.ts';
@@ -47,13 +47,13 @@ export interface ListInput extends TaskFilters {
   cursor?: string;
 }
 
-/** Список по правам. «Можно взять себе» — новые без исполнителя в своих службах. */
+/** Список по правам. «Можно взять себе» — новые без исполнителя в своих службах, но только из видимых целиком. */
 export async function list(db: PoolClient, me: Principal, q: ListInput) {
   const { available, ...rest } = q;
   if (!available) return listTasks(db, { ...rest, scope: listScope(me) });
-  const scope = queueScope(me);
-  if (!scope) throw forbidden();
-  return listTasks(db, { ...rest, status: ['new'], unassigned: true, quiet: false, offering: false, scope });
+  if (!hasPermission(me.roles, 'tasks.complete')) throw forbidden();
+  const among = me.memberships.map((m) => m.serviceId);
+  return listTasks(db, { ...rest, status: ['new'], unassigned: true, quiet: false, offering: false, among, scope: listScope(me) });
 }
 
 export async function counts(db: PoolClient, me: Principal, serviceId?: string) {
