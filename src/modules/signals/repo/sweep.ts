@@ -80,7 +80,7 @@ async function followService(db: Queryable, at: string): Promise<void> {
        accepted_on_duty = false from core.tasks t
      where s.ended_at is null and t.id = s.task_id and s.service_id <> t.service_id
        and s.kind in ('overdue', 'not_taken', 'review', 'not_accepted', 'needs_manual', 'report_review')`, [at]);
-  // Аварийный сигнал не прерывается: меняется только служба, дальше по порядку он идёт уже её начальнику.
+  // Аварийный сигнал не прерывается: меняется только служба. Новой службе о нём сообщает service/moved.ts.
   await db.query(
     `update core.signals s set service_id = t.service_id from core.tasks t
      where s.ended_at is null and t.id = s.task_id and s.service_id <> t.service_id and s.kind = 'emergency'`);

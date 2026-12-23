@@ -38,7 +38,7 @@ async function apply(
     title, quiet: extra?.quiet ?? false,
   });
   if (service.id !== task.serviceId) await closeOpen(db, { orgId, userId: actorId }, task.id);
-  const details = { from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId, quiet: extra?.quiet ?? false, ...(d.dispatch ? { dispatch: true } : {}) };
+  const details = { from: task.workTypeId, to: wt.id, fromServiceId: task.serviceId, serviceId: service.id, assigneeId: d.assigneeId, quiet: extra?.quiet ?? false, ...(d.dispatch ? { dispatch: true } : {}) };
   await record(db, { orgId, actorId, action: 'tasks.classify', objectType: 'task', objectId: task.id, details });
   await restartDispatch(db, orgId, actorId, task.id, d.dispatch && !isUrgent(task));
 }

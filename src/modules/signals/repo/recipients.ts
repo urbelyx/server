@@ -29,13 +29,13 @@ export interface Todo {
 
 /**
  * Взять в отправку то, что ещё не ушло на телефон. Попытка записывается заранее: упадёт сервер — повторит следующий запуск.
- * Принятый сигнал остальным больше не шлётся; человеку идёт только последнее обращение, старые гаснут.
+ * Принятый сигнал остальным больше не шлётся, кроме обращений уже после приёма (аварию передали в новую службу); человеку идёт только последнее обращение, старые гаснут.
  */
 export async function claimTodo(db: Queryable, now: Date, limit: number): Promise<Todo[]> {
   await db.query(
     `update core.signal_recipients r set outcome = 'expired' from core.signals s
      where s.id = r.signal_id and r.outcome is null
-       and (s.ended_at is not null or (s.accepted_by is not null and s.accepted_by <> r.person_id)
+       and (s.ended_at is not null or (s.accepted_by is not null and s.accepted_by <> r.person_id and r.created_at <= s.accepted_at)
          or exists (select 1 from core.signal_recipients n where n.signal_id = r.signal_id and n.person_id = r.person_id and n.round > r.round))`);
   const { rows } = await db.query<Todo>(
     `with todo as (

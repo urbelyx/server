@@ -22,7 +22,7 @@ export interface Ctx {
 
 /** Что сделал человек и передача между людьми — в истории задачи; ступени и повторы — в журнале при самом сигнале. */
 export function log(db: PoolClient, orgId: string, actorId: string | null, s: repo.SignalRow, action: string, details: object) {
-  const own = s.taskId === null || action === 'signal_step' || action === 'signal_no_progress';
+  const own = s.taskId === null || action === 'signal_step' || action === 'signal_no_progress' || action === 'signal_moved';
   return record(db, {
     orgId, actorId, action: own ? `signals.${action.replace('signal_', '')}` : `tasks.${action}`,
     objectType: own ? 'signal' : 'task', objectId: own ? s.id : s.taskId, details: { signalId: s.id, kind: s.kind, ...details },

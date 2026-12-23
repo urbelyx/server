@@ -191,8 +191,8 @@ describe.skipIf(!url)('возможная авария', () => {
     expect(await task(x.id)).toMatchObject({ serviceId: ids.b, escalationLevel: 2 });
     expect(new Date((await task(x.id)).escalatedAt).toISOString()).toBe(new Date('2026-01-01').toISOString());
     // Аварийный сигнал тот же, на той же ступени — только служба новая.
-    await push();
-    expect(await alarm()).toEqual([{ ...before[0], service_id: ids.b }]);
+    expect((await push()).filter((p) => p.endsWith(':emergency'))).toEqual(['seniorb:emergency']);
+    expect(await alarm()).toEqual([{ ...before[0], round: before[0].round + 1, service_id: ids.b }]);
   });
 
   it('стала аварией, пока ждали: диспетчер узнаёт один раз, срок ответа короче', async () => {
