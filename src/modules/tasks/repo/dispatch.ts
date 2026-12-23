@@ -12,6 +12,7 @@ export interface DispatchRow {
   countingFrom: Date | null;
   alerts: DispatchReason[];
   startedAt: Date;
+  reason: DispatchReason | null;
   /** Из заявки и службы — чтобы не читать их по одной. */
   serviceId: string;
   workTypeId: string | null;
@@ -24,7 +25,7 @@ export interface DispatchRow {
 }
 
 const COLS = `d.task_id as "taskId", d.cycle, d.state, d.first_offer_at as "firstOfferAt", d.widened_at as "widenedAt",
-  d.waiting_until as "waitingUntil", d.counting_from as "countingFrom", d.alerts, d.started_at as "startedAt",
+  d.waiting_until as "waitingUntil", d.counting_from as "countingFrom", d.alerts, d.started_at as "startedAt", d.reason,
   t.service_id as "serviceId", t.work_type_id as "workTypeId", t.due_at as "dueAt", t.status as "taskStatus",
   (t.emergency_group is not null or t.hazard is not null) as emergency, s.delivery_mode = 'on_duty' as "onDuty", t.complexity`;
 const FROM = `from core.task_dispatch d join core.tasks t on t.id = d.task_id join core.services s on s.id = t.service_id`;
@@ -61,6 +62,21 @@ export async function lockDue(db: Queryable, now: Date, limit: number, all: bool
 export async function getDispatchForUpdate(db: Queryable, taskId: string): Promise<DispatchRow | null> {
   const { rows } = await db.query<DispatchRow>(`select ${COLS} ${FROM} where d.task_id = $1 for update of d`, [taskId]);
   return rows[0] ?? null;
+}
+
+/** То же для фоновой проверки: заявку, занятую действием человека, пропускаем. Подбор уже закончен — null. */
+export async function lockOpen(db: Queryable, taskId: string): Promise<DispatchRow | null> {
+  const { rows } = await db.query<DispatchRow>(
+    `select ${COLS} ${FROM} where d.task_id = $1 and d.state <> 'closed' and t.status = 'new' for update of t, d skip locked`, [taskId]);
+  return rows[0] ?? null;
+}
+
+/** Подборы по заявкам, которые стали аварийными: у аварии свой порядок. */
+export async function urgentOpen(db: Queryable): Promise<string[]> {
+  const { rows } = await db.query<{ id: string }>(
+    `select t.id from core.task_dispatch d join core.tasks t on t.id = d.task_id
+     where d.state <> 'closed' and t.status = 'new' and (t.emergency_group is not null or t.hazard is not null)`);
+  return rows.map((r) => r.id);
 }
 
 /** Начать подбор заново (или впервые): прежние отметки сброшены. */
@@ -136,4 +152,9 @@ export async function dispatchTiming(db: Queryable, taskIds: string[], now: Date
     [taskIds, now],
   );
   return new Map(rows.map((r) => [r.taskId, r]));
+}
+
+/** Сложность одной заявки; null — вернуть по виду работ. Версию не меняет: чужое открытое действие не сбивается. */
+export async function setComplexity(db: Queryable, id: string, value: number | null): Promise<void> {
+  await db.query(`update core.tasks set complexity = $2, updated_at = now() where id = $1`, [id, value]);
 }

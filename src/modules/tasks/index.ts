@@ -4,7 +4,7 @@ export { claimOf, linkToOutage } from './service/outage-link.ts';
 export { outageTaskCounts } from './repo/outage-link.ts';
 export { runEscalation } from './service/escalation.ts';
 export { runHandovers } from './service/handover-view.ts';
-export { runDispatch } from './service/dispatch-run.ts';
+export { runDispatch, runDispatchFor } from './service/dispatch-run.ts';
 export { resumeDispatch } from './service/deliver.ts';
 export { closeDispatch } from './service/dispatch.ts';
 export { stillOffered } from './repo/offers.ts';

@@ -9,7 +9,8 @@ import { setFormerAssignee } from '../repo/handovers.ts';
 import * as repo from '../repo/tasks.ts';
 import { newDanger, raiseDanger } from './danger.ts';
 import { deliveryOf } from './deliver.ts';
-import { isUrgent, restartDispatch } from './dispatch.ts';
+import { restartDispatch } from './dispatch.ts';
+import { isUrgent } from './dispatch-rules.ts';
 
 export interface Move {
   service: Service;

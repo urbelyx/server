@@ -12,8 +12,9 @@ import * as repo from '../repo/tasks.ts';
 import { ensure } from './access.ts';
 import { lockVisible } from './actions.ts';
 import { deliveryOf } from './deliver.ts';
-import { closeDispatch, isUrgent, restartDispatch } from './dispatch.ts';
-import { checkEmergency, recheckEmergencyGroups } from './emergency.ts';
+import { closeDispatch, restartDispatch } from './dispatch.ts';
+import { isUrgent } from './dispatch-rules.ts';
+import { checkEmergency, lockHousesForRecheck, recheckEmergencyGroups } from './emergency.ts';
 import { closeOpen } from './handover-note.ts';
 import { notOurs } from './insert.ts';
 import { dueAt, statusRu } from './rules.ts';
@@ -64,6 +65,8 @@ export async function openQuestion(db: PoolClient, task: repo.Task, service: Ser
 
 /** Направить на ремонт: и ждущее проверки, и уже подтверждённое (ошиблись или воды всё равно нет). */
 export async function sendToRepair(db: PoolClient, me: Principal, id: string, expected?: number): Promise<repo.Task> {
+  // Дом занимается раньше заявки, как у нового обращения.
+  await lockHousesForRecheck(db, [(await repo.getTask(db, id))?.address.houseId ?? null]);
   const task = await lockVisible(db, me, id, expected);
   ensure(me, 'tasks.assign', task);
   const waiting = task.outage?.link === 'check' && task.status === 'new';

@@ -112,7 +112,7 @@ describe.skipIf(!url)('подбор прерван', () => {
     expect(await k.pending(x.id)).toEqual(before);
     await k.call('disp', 'PATCH', `/tasks/${x.id}`, { address: { text: 'ул. Другая, 9' } });
     expect(await k.pending(x.id)).toEqual([]);
-    expect(await k.accept(before[0]!, x.id)).toMatchObject({ status: 404 });
+    expect(await k.accept(before[0]!, x.id)).toMatchObject({ status: 409, body: { code: 'offer_closed' } });
     await k.run();
     expect(await k.pending(x.id)).toHaveLength(2);
     const wt = await k.work({ code: 'light', title: 'Свет', specialties: ['electrician'] });

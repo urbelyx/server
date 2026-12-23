@@ -13,7 +13,8 @@ import { joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { closeOpen } from './handover-note.ts';
 import { placeFor, type Place } from './insert.ts';
 import { deliveryOf } from './deliver.ts';
-import { isUrgent, restartDispatch } from './dispatch.ts';
+import { restartDispatch } from './dispatch.ts';
+import { isUrgent } from './dispatch-rules.ts';
 import { needsRematch, rematch } from './outage-move.ts';
 import { statusRu } from './rules.ts';
 

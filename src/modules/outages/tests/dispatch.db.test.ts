@@ -37,6 +37,22 @@ describe.skipIf(!url)('подбор исполнителя', () => {
     expect(await offers(id)).toEqual(['offered']);
   });
 
+  it('ждущей проверки нет среди свободных, взять её нельзя; остальные видны как обычно', async () => {
+    const waiting = (await k.phone('h4', 'нет воды')).id;
+    await k.ok('admin', 'PATCH', '/settings', { taskOffers: false });
+    const free = async () => ((await k.ok('worker', 'GET', '/me/offers')).open as { taskId: string }[]).map((t) => t.taskId);
+    expect(await free()).not.toContain(waiting);
+    expect((await k.ok('worker', 'GET', '/tasks?available=true')).items.map((t: { id: string }) => t.id)).not.toContain(waiting);
+    expect((await k.call('worker', 'POST', `/tasks/${waiting}/take`, {})).status).toBeGreaterThanOrEqual(400);
+    expect(await k.task(waiting)).toMatchObject({ status: 'new', assigneeId: null, outage: { link: 'check' } });
+    // Порядок доставки «вручную»: заявка после «на ремонт» остаётся в очереди службы.
+    await k.ok('admin', 'PATCH', `/services/${k.ids.b}`, { deliveryMode: 'manual' });
+    await repair(waiting);
+    expect(await free()).toContain(waiting);
+    await k.ok('admin', 'PATCH', `/services/${k.ids.b}`, { deliveryMode: 'on_duty' });
+    await k.ok('admin', 'PATCH', '/settings', { taskOffers: true });
+  });
+
   it('связь подтвердили у заявки, которую уже предлагают, — предложения отозваны, принять нельзя; потом «на ремонт» — заново', async () => {
     const { id } = await k.phone('h4', 'нет воды');
     await repair(id);

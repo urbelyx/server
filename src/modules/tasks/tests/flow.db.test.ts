@@ -87,10 +87,11 @@ describe.skipIf(!url)('номер, версия, поиск, счётчики', 
 });
 
 describe.skipIf(!url)('взять себе, возврат, закрыть без выезда', () => {
-  it('работник видит очередь своей службы и берёт задачу; второй — 409', async () => {
+  it('работник видит очередь своей службы кратко и берёт задачу; второй — 409', async () => {
     const task = await create('ул. Очередь, 5');
-    const queue = (await call('worker', 'GET', '/tasks?available=true&limit=200')).body.items.map((x: { id: string }) => x.id);
+    const queue = (await call('worker', 'GET', '/me/offers')).body.open.map((x: { taskId: string }) => x.taskId);
     expect(queue).toContain(task.id);
+    expect((await call('worker', 'GET', '/tasks?available=true&limit=200')).body.items).toEqual([]);
     expect((await call('outsider', 'POST', `/tasks/${task.id}/take`)).status).toBe(404);
     expect((await call('worker', 'POST', `/tasks/${task.id}/take`)).body).toMatchObject({ status: 'assigned', assigneeId: ids.w });
     expect((await call('worker2', 'POST', `/tasks/${task.id}/take`)).body.code).toBe('already_taken');

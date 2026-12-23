@@ -2,44 +2,57 @@
 import type { PoolClient } from 'pg';
 import { conflict, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
-import { membershipOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
-import { getDispatchForUpdate, lockDispatch, type DispatchRow } from '../repo/dispatch.ts';
+import { getDispatchForUpdate, lockDispatch, setComplexity, type DispatchRow } from '../repo/dispatch.ts';
 import * as repo from '../repo/offers.ts';
-import { getTask, getTaskForUpdate, setComplexity, updateTask, type Task } from '../repo/tasks.ts';
+import { getTask, getTaskForUpdate, updateTask, type Task } from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
-import { afterDecline, closeDispatch, Round } from './dispatch.ts';
+import { afterAnswer, closeDispatch, dropUnfit, Round } from './dispatch.ts';
+import { mine, UnfitError, unfitNow } from './open-tasks.ts';
 import { statusRu } from './rules.ts';
 
-export const mine = async (db: PoolClient, me: Principal) => ({ items: await repo.myOffers(db, me.userId) });
+interface Offered { task: Task; dispatch: DispatchRow; offer: repo.OfferRow }
 
-interface Offered { task: Task; dispatch: DispatchRow; status: repo.OfferStatus }
-
-/** Заявка под блокировкой и моё предложение текущего подбора. Не предлагали — «не найдено», как любая чужая заявка. */
-async function lockOffer(db: PoolClient, me: Principal, id: string): Promise<Offered> {
+/**
+ * Заявка под блокировкой и предложение, на которое отвечают. Чужое предложение — «не найдено», как любая чужая заявка.
+ * Предложение прежнего подбора находится, но ответить на него нельзя (ensureOpen).
+ */
+async function lockOffer(db: PoolClient, me: Principal, id: string, offerId: string): Promise<Offered> {
   const task = await getTaskForUpdate(db, id);
   const dispatch = task ? await getDispatchForUpdate(db, id) : null;
-  const status = dispatch ? (await repo.offersOf(db, id, dispatch.cycle)).find((o) => o.personId === me.userId)?.status : undefined;
-  if (!task || !dispatch || !status) throw notFound();
-  return { task, dispatch, status };
+  const offer = dispatch ? await repo.offerOf(db, { id: offerId, taskId: id, personId: me.userId }) : null;
+  if (!task || !dispatch || !offer) throw notFound();
+  return { task, dispatch, offer };
 }
 
 function ensureOpen(o: Offered, me: Principal): void {
   if (o.task.assigneeId && o.task.assigneeId !== me.userId) throw conflict('Заявку уже взял другой исполнитель', 'already_taken');
   if (o.task.status !== 'new') throw conflict(`Заявка ${statusRu(o.task.status)} — ответить на предложение нельзя`, 'offer_closed');
-  if (o.status === 'declined') throw conflict('Вы уже отказались от этой заявки', 'offer_declined');
-  if (o.status !== 'offered' || o.dispatch.state === 'closed') throw conflict('Предложение отозвано', 'offer_closed');
+  if (o.dispatch.emergency) throw conflict('Заявка стала аварийной — предложение отозвано', 'offer_closed');
+  if (o.offer.cycle !== o.dispatch.cycle) throw conflict('Заявку изменили. Посмотрите новую карточку и ответьте ещё раз', 'offer_closed');
+  if (o.offer.status === 'declined') throw conflict('Вы уже отказались от этой заявки', 'offer_declined');
+  if (o.offer.status !== 'offered' || o.dispatch.state === 'closed') throw conflict('Предложение отозвано', 'offer_closed');
+}
+
+/** Отозвать предложения заявки, которые больше не подходят, и сразу предложить следующему. */
+export async function dropMine(db: PoolClient, me: Principal, id: string): Promise<void> {
+  const task = await getTaskForUpdate(db, id);
+  const dispatch = task?.status === 'new' ? await getDispatchForUpdate(db, id) : null;
+  if (!dispatch || dispatch.state === 'closed') return;
+  await lockDispatch(db, me.orgId);
+  await dropUnfit(new Round(db, me.orgId, new Date()), dispatch);
 }
 
 /** Кто первым принял — за тем заявка: второй ждёт блокировку строки и получает «уже взял другой». */
-export async function accept(db: PoolClient, me: Principal, id: string): Promise<Task> {
-  const o = await lockOffer(db, me, id);
+export async function accept(db: PoolClient, me: Principal, id: string, offerId: string): Promise<Task> {
+  const o = await lockOffer(db, me, id, offerId);
   // Повтор своего принятия или заявку тем временем назначили мне же.
   if (o.task.assigneeId === me.userId) return o.task;
   ensureOpen(o, me);
-  if (!(await membershipOf(db, me.userId, o.task.serviceId))) throw conflict('Вы больше не состоите в службе этой заявки', 'not_in_service');
-  await repo.answerOffer(db, { taskId: id, cycle: o.dispatch.cycle, personId: me.userId, status: 'accepted' });
+  const why = await unfitNow(new Round(db, me.orgId, new Date()), me, o.task);
+  if (why) throw new UnfitError(why);
+  await repo.answerOffer(db, { id: offerId, status: 'accepted' });
   await updateTask(db, id, { status: 'assigned', assigneeId: me.userId, needsAttention: false });
   const details = { from: o.task.status, to: 'assigned', assigneeId: me.userId, offer: true };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.take', objectType: 'task', objectId: id, details });
@@ -47,16 +60,16 @@ export async function accept(db: PoolClient, me: Principal, id: string): Promise
   return (await getTask(db, id))!;
 }
 
-export async function decline(db: PoolClient, me: Principal, id: string, reason: repo.DeclineReason, comment?: string) {
-  const o = await lockOffer(db, me, id);
-  if (o.status !== 'declined') {
+export async function decline(db: PoolClient, me: Principal, id: string, a: { offerId: string; reason: repo.DeclineReason; comment?: string }) {
+  const o = await lockOffer(db, me, id, a.offerId);
+  if (o.offer.status !== 'declined') {
     ensureOpen(o, me);
     await lockDispatch(db, me.orgId);
-    await repo.answerOffer(db, { taskId: id, cycle: o.dispatch.cycle, personId: me.userId, status: 'declined', reason, comment });
+    await repo.answerOffer(db, { id: a.offerId, status: 'declined', reason: a.reason, comment: a.comment });
     // Пояснение в журнал не пишется: в свободном тексте могут быть личные сведения.
-    const details = { personIds: [me.userId], reason, cycle: o.dispatch.cycle };
+    const details = { personIds: [me.userId], reason: a.reason, cycle: o.dispatch.cycle };
     await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.offer_declined', objectType: 'task', objectId: id, details });
-    await afterDecline(new Round(db, me.orgId, new Date()), o.dispatch);
+    await afterAnswer(new Round(db, me.orgId, new Date()), o.dispatch);
   }
   return mine(db, me);
 }

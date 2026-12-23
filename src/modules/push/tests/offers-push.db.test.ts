@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { Kit } from '../../../testing/dispatch-kit.ts';
-import { runPush, type Sender } from '../index.ts';
+import { runPushFor, type Sender } from '../index.ts';
 
 const k = new Kit(['w1', 'w2', 'w3']);
 let sent: { who: string; type: string; title: string; data: Record<string, string> }[] = [];
@@ -14,7 +14,7 @@ const sender: Sender = {
 };
 const push = async () => {
   sent = [];
-  await runPush(k.t.appPool, sender, { warn: () => undefined });
+  await runPushFor(k.t.appPool, k.orgId, sender, { warn: () => undefined });
   return sent.map((s) => `${s.who}:${s.type}`).sort();
 };
 
@@ -46,6 +46,18 @@ describe.skipIf(!url)('уведомления подбора', () => {
     await k.accept(a!, x.id);
     expect(await push()).toEqual([`${b}:offer_closed`]);
     expect(await push()).toEqual([]);
+  });
+
+  it('во всех уведомлениях о заявке — только номер и вид работ', async () => {
+    const x = await k.task({ title: 'Иванова, кв. 5', description: 'Секретный текст', applicantPhone: '+70000001234', address: { text: 'ул. Скрытая, 1', premise: 'кв. 5' } });
+    await push();
+    const all = [...sent];
+    await k.run(5.1);
+    await k.call('chief', 'POST', `/tasks/${x.id}/assign`, { assigneeId: k.ids.w1 });
+    await push();
+    all.push(...sent);
+    expect(all.map((s) => s.type)).toEqual(expect.arrayContaining(['offer', 'offer_closed', 'assigned']));
+    expect(JSON.stringify(all)).not.toMatch(/Скрытая|кв\.|Иванова|Секретный|1234/);
   });
 
   it('взяли раньше, чем ушло уведомление, — предложение никому не шлётся', async () => {
