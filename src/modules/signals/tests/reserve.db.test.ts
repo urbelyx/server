@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { withOrg } from '../../../db/pool.ts';
 import { url } from '../../../testing/db.ts';
 import { closeSignals, openSignal } from '../index.ts';
@@ -106,5 +106,24 @@ describe.skipIf(!url)('сигналы других частей ядра', () =>
     const close = () => withOrg(k.t.appPool, k.orgId, (db) => closeSignals(db, { kind: 'outage_check', subjectId, reason: 'restored' }));
     expect(await close()).toBe(1);
     expect(await close()).toBe(0);
+  });
+});
+
+describe.skipIf(!url)('часы ядра отстают от часов базы', () => {
+  it('только что назначенный заместитель получает сигнал сразу', async () => {
+    const svc = (await k.call('admin', 'POST', '/services', { title: 'ЖЭУ часы', deliveryMode: 'manual' })).body.id;
+    await k.person('clockdep', ['master'], 'master', svc);
+    const wt = (await k.call('admin', 'POST', '/work-types', { code: 'clk', title: 'Часы', dueMinutes: 60, serviceId: svc })).body.id;
+    await k.sql(`insert into core.delegations (org_id, service_id, person_id, kind, starts_at, reason, created_by)
+      values ($1, $2, $3, 'deputy', now(), 'Тест', $3)`, [k.orgId, svc, k.ids.clockdep]);
+    const task = (await k.call('d1', 'POST', '/tasks', { workTypeId: wt, title: 'Часы', address: { text: 'ул. Выдуманная, 77' }, description: 'Пахнет газом' })).body.id;
+    expect(task).toBeTruthy();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 60_000 });
+    try {
+      await k.run('as_scheduled');
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(k.sent.filter((s) => s.data.taskId === task).map((s) => s.who)).toContain('clockdep');
   });
 });

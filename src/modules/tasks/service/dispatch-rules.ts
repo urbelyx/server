@@ -7,6 +7,26 @@ export type DispatchReason =
 const RUNNING: string[] = ['queued', 'waiting_shift', 'offering'];
 export const isRunning = (d: { state: string } | null | undefined): boolean => Boolean(d && RUNNING.includes(d.state));
 
+/** Авария или опасность: свой порядок, без подбора. */
+export const isUrgent = (t: { emergencyGroup: string | null; hazard: string | null }) => t.emergencyGroup !== null || t.hazard !== null;
+
+/** Подбора у заявки нет (служба не раздаёт предложениями, раздачу выключили, авария): её берут из очереди службы. */
+export function outsideDispatch(t: { dispatch: { state: string; reason: string | null } | null; emergencyGroup: string | null; hazard: string | null }) {
+  return !t.dispatch || t.dispatch.state === 'closed' || t.dispatch.reason === 'switched_off' || isUrgent(t);
+}
+
+/**
+ * Что мешает взять заявку самому, без предложения (решение владельца 23.12): первые минуты действует подбор, потом
+ * может любой подходящий. Отказались все или специальность не указана — назначает только человек. null — ничего.
+ */
+export function selfTakeBar(d: { state: string; reason: string | null; startedAt: Date }, alertMinutes: number, at: Date) {
+  if (isRunning(d)) return 'offers_active' as const;
+  if (d.reason === 'all_declined' || d.reason === 'no_specialty') return 'manual_only' as const;
+  // «Никто не принял» ставится, когда время вышло; без предложений считаем от начала подбора.
+  if (d.state === 'manual' && at.getTime() < d.startedAt.getTime() + alertMinutes * 60_000) return 'too_early' as const;
+  return null;
+}
+
 /** Отрезок времени, миллисекунды: [from, to). */
 export interface Span { from: number; to: number }
 
@@ -57,6 +77,22 @@ const enough = (spans: Span[], now: number, minMs: number) =>
   spans.some((s) => s.from <= now && s.to > now && s.to - now >= minMs);
 
 export const suits = (need: WorkNeed, w: Worker) => need.universal || need.specialties.some((s) => w.specialties.includes(s));
+
+/** Почему сотрудник не может взять заявку сейчас. */
+export type Unfit = 'not_in_service' | 'not_qualified' | 'off_shift' | 'unavailable';
+
+/**
+ * Может ли тот, кому уже предложили, взять заявку: с тех пор могли отозвать специальность, кончиться смена, начаться
+ * отпуск. Остаток смены здесь не важен: успеет ли, решает сам человек. null — может.
+ */
+export function whyUnfit(need: WorkNeed | null, w: Worker | undefined, at: Date): Unfit | null {
+  if (!w) return 'not_in_service';
+  if (!need || !suits(need, w)) return 'not_qualified';
+  if (w.offline) return 'unavailable';
+  const now = at.getTime();
+  if (enough(workWindows(w), now, 0)) return null;
+  return enough(mergeSpans(w.shifts), now, 0) ? 'unavailable' : 'off_shift';
+}
 
 function nextStart(w: Worker, now: number, minMs: number): number | null {
   const starts = workWindows(w).filter((s) => s.from > now && s.to - s.from >= minMs).map((s) => s.from);

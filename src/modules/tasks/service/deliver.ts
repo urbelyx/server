@@ -2,7 +2,8 @@ import type { PoolClient } from 'pg';
 import { getOrgSettings } from '../../settings/index.ts';
 import { getService, onDutyNow, type Service } from '../../services/index.ts';
 import * as repo from '../repo/tasks.ts';
-import { isUrgent, restartDispatch } from './dispatch.ts';
+import { restartDispatch } from './dispatch.ts';
+import { isUrgent } from './dispatch-rules.ts';
 import { decideDelivery, type Delivery } from './rules.ts';
 
 /** Доставка по настройке службы и организации: кто дежурит, включено ли предложение исполнителям. С причиной «нужен человек» — в очередь, без исполнителя. */

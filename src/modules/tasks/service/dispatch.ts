@@ -8,7 +8,7 @@ import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import { workersOf } from '../repo/candidates.ts';
 import * as rows from '../repo/dispatch.ts';
 import * as offers from '../repo/offers.ts';
-import { decide, type DispatchReason, type Worker } from './dispatch-rules.ts';
+import { decide, whyUnfit, type DispatchReason, type Worker } from './dispatch-rules.ts';
 
 const MINUTE = 60_000;
 /** Запас: подбор считается живым ещё немного после ожидаемого шага, потом подъём по срокам работает как обычно. */
@@ -183,9 +183,18 @@ export async function switchOff(r: Round, d: rows.DispatchRow): Promise<void> {
   await toPeople(r, d, 'switched_off', 'manual');
 }
 
-/** Отказ: сразу следующему подходящему, без ожидания таймера. Больше некому — позвать людей. */
-export async function afterDecline(r: Round, d: rows.DispatchRow): Promise<void> {
-  if (d.state !== 'offering') return;
+/** Людей уже позвали, а теперь отказались все подходящие: взять самому больше нельзя, решает человек. */
+async function lastDeclined(r: Round, d: rows.DispatchRow): Promise<void> {
+  const declined = (await offers.offersOf(r.db, d.taskId, d.cycle)).filter((o) => o.status === 'declined').map((o) => o.personId);
+  const need = await r.work(d.workTypeId);
+  const able = (await r.workersIn(d.serviceId)).filter((w) => !whyUnfit(need, w, r.now));
+  if (declined.length && able.every((w) => declined.includes(w.id))) await alert(r, d, 'all_declined');
+}
+
+/** Отказ или отзыв: сразу следующему подходящему, без ожидания таймера. Больше некому — позвать людей. */
+export async function afterAnswer(r: Round, d: rows.DispatchRow): Promise<void> {
+  if (d.state !== 'offering' && d.state !== 'alerted') return;
+  if (d.state === 'alerted') return lastDeclined(r, d);
   const rules = await r.rulesOf(d.serviceId);
   const all = await offers.offersOf(r.db, d.taskId, d.cycle);
   const waiting = all.filter((o) => o.status === 'offered').length;
@@ -193,17 +202,31 @@ export async function afterDecline(r: Round, d: rows.DispatchRow): Promise<void>
   // Сначала те, у кого есть место под новое предложение; заявка важнее предела, если свободных нет.
   const next = [...rest.filter((w) => w.pending < rules.maxPending), ...rest.filter((w) => w.pending >= rules.maxPending)]
     .slice(0, d.widenedAt ? rest.length : Math.max(0, rules.count - waiting));
-  if (next.length) await offerTo(r, d, next, 'next');
-  else if (waiting === 0) await toPeople(r, d, 'all_declined', 'alerted');
+  if (next.length) return offerTo(r, d, next, 'next');
+  if (waiting > 0) return;
+  if (all.some((o) => o.status === 'declined')) return toPeople(r, d, 'all_declined', 'alerted');
+  // Никто не отказывался, но взять уже некому: кончилась смена или отозвали специальность. Решаем как в начале подбора.
+  await rows.startCycle(r.db, r.orgId, d.taskId, r.now, plus(r.now, MARGIN));
 }
 
-async function withdraw(r: Round, taskId: string, reason: string, actorId: string | null): Promise<void> {
-  const personIds = await offers.withdrawOffers(r.db, taskId);
+/**
+ * Отозвать предложения у тех, кто больше не может взять заявку, и продолжить подбор, как после отказа.
+ * Строка подбора и подбор организации уже заблокированы.
+ */
+export async function dropUnfit(r: Round, d: rows.DispatchRow): Promise<void> {
+  const need = await r.work(d.workTypeId);
+  const workers = await r.workersIn(d.serviceId);
+  const gone = (await offers.offersOf(r.db, d.taskId, d.cycle))
+    .filter((o) => o.status === 'offered' && whyUnfit(need, workers.find((w) => w.id === o.personId), r.now)).map((o) => o.personId);
+  if (gone.length === 0) return;
+  await withdraw(r, d.taskId, 'unfit', null, gone);
+  await afterAnswer(r, d);
+}
+
+async function withdraw(r: Round, taskId: string, reason: string, actorId: string | null, only: string[] | null = null): Promise<void> {
+  const personIds = await offers.withdrawOffers(r.db, taskId, only);
   if (personIds.length) await journal(r, taskId, 'offers_closed', { personIds, reason }, actorId);
 }
-
-/** Авария или опасность: свой порядок, без подбора. */
-export const isUrgent = (t: { emergencyGroup: string | null; hazard: string | null }) => t.emergencyGroup !== null || t.hazard !== null;
 
 /** Подбор окончен: заявку приняли, назначили, отменили, она стала аварийной. Остальные предложения исчезают. */
 export async function closeDispatch(db: PoolClient, orgId: string, actorId: string | null, taskId: string, reason: string): Promise<void> {

@@ -1,7 +1,7 @@
 // Общая подготовка проверок подбора: служба, люди, смены. Данные выдуманные.
 import { withOrg } from '../db/pool.ts';
 import { seedOrg, setupDb, type Reply, type TestDb } from './db.ts';
-import { runDispatch } from '../modules/tasks/index.ts';
+import { runDispatchFor } from '../modules/tasks/index.ts';
 
 const H = 3_600_000;
 
@@ -16,8 +16,8 @@ export class Kit {
 
   call = (who: string, method: string, path: string, body?: unknown): Promise<Reply> => this.t.api.call(who, method, path, body);
   inOrg = <T>(fn: Parameters<typeof withOrg<T>>[2]) => withOrg(this.t.appPool, this.orgId, fn);
-  /** Прогон фоновой раздачи, minutes — на сколько минут позже настоящего времени. */
-  run = (minutes = 0) => runDispatch(this.t.appPool, new Date(Date.now() + minutes * 60_000));
+  /** Прогон фоновой раздачи только своей организации, minutes — на сколько минут позже настоящего времени. */
+  run = (minutes = 0) => runDispatchFor(this.t.appPool, this.orgId, new Date(Date.now() + minutes * 60_000));
 
   async person(name: string, roles: string[], position?: string, specialties: string[] = []) {
     const memberships = position ? [{ serviceId: this.ids.svc, position }] : [];
@@ -67,8 +67,17 @@ export class Kit {
     const name = new Map(Object.entries(this.ids).map(([k, v]) => [v, k]));
     return (await this.offers(id)).filter((o) => o.status === 'offered').map((o) => name.get(o.personId)!).sort();
   }
-  accept = (who: string, id: string) => this.call(who, 'POST', `/tasks/${id}/offer/accept`);
-  decline = (who: string, id: string, reason = 'busy') => this.call(who, 'POST', `/tasks/${id}/offer/decline`, { reason });
+  /** Последнее предложение этому человеку; не предлагали — номер, которого нет. */
+  async offerId(who: string, id: string): Promise<string> {
+    const { rows } = await this.t.admin.query(
+      'select id from core.task_offers where task_id = $1 and person_id = $2 order by cycle desc limit 1', [id, this.ids[who]]);
+    return rows[0]?.id ?? '00000000-0000-4000-8000-000000000000';
+  }
+  /** Ответ на последнее предложение; offerId — на то, что было на старой карточке. */
+  accept = async (who: string, id: string, offerId?: string) =>
+    this.call(who, 'POST', `/tasks/${id}/offer/accept`, { offerId: offerId ?? (await this.offerId(who, id)) });
+  decline = async (who: string, id: string, reason = 'busy', offerId?: string) =>
+    this.call(who, 'POST', `/tasks/${id}/offer/decline`, { offerId: offerId ?? (await this.offerId(who, id)), reason });
   async alerts(id: string): Promise<string[]> {
     const { rows } = await this.t.admin.query(
       `select details->>'reason' as r from audit.journal where object_id = $1 and action = 'tasks.dispatch_alerted' order by created_at`, [id]);

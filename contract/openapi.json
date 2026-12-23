@@ -742,7 +742,7 @@
       "get": {
         "operationId": "listMyOffers",
         "summary": "Предложенные мне заявки",
-        "description": "Предложения, на которые я ещё не ответил, по заявкам, которые никто не взял. Без квартиры, телефона и текста жителя.\n",
+        "description": "Предложения, на которые я ещё не ответил, по заявкам, которые никто не взял. Без квартиры, телефона и текста жителя.\nОтдельно (`open`) — заявки без исполнителя, которые я могу взять сам (`POST /tasks/{taskId}/take`).\nОбе части проверяются по нынешним данным при каждом запросе. Поиска здесь нет: искать по скрытым данным нельзя.\nПредложения, которые я сейчас принять не могу (специальность отозвана, смена кончилась, отпуск, «не на связи»), не приходят.\n",
         "tags": [
           "tasks"
         ],
@@ -4060,7 +4060,7 @@
           {
             "name": "available",
             "in": "query",
-            "description": "Очередь своих служб, которую можно взять себе (`POST /tasks/{id}/take`): новые без исполнителя.\nДля работника с правом tasks.complete — даже если он видит только свои задачи\n",
+            "description": "Очередь своих служб, которую можно взять себе (`POST /tasks/{id}/take`): новые без исполнителя.\nТолько задачи, которые сотрудник и так видит по праву tasks.view. Работник до взятия видит краткий вид — `GET /me/offers`\n",
             "schema": {
               "type": "boolean"
             }
@@ -4758,7 +4758,7 @@
       "post": {
         "operationId": "takeTask",
         "summary": "Взять задачу себе",
-        "description": "Новая задача без исполнителя из очереди службы, в которой состоит сотрудник. Становится назначенной ему.\nЕсли её уже взял или назначили другому — 409. Пока идёт подбор исполнителя, свободно взять нельзя\n(409 `offers_active`): заявку принимают по предложению (`POST /tasks/{taskId}/offer/accept`).\n",
+        "description": "Новая задача без исполнителя из очереди службы, в которой состоит сотрудник. Становится назначенной ему.\nЕсли её уже взял или назначили другому — 409. Пока идёт подбор исполнителя, свободно взять нельзя\n(409 `offers_active`): заявку принимают по предложению (`POST /tasks/{taskId}/offer/accept`).\nНикто не принял вовремя — взять может подходящий исполнитель службы (`MyOfferList.open`); условия проверяются\nв ядре при каждом взятии: `not_in_service`, `not_qualified`, `off_shift`, `unavailable`, `offer_declined` (уже\nотказался в этом подборе), `too_early` (время подбора не вышло), `manual_only` (отказались все или специальность\nне указана — назначает начальник, заместитель или диспетчер). Все — 409. До взятия полная карточка закрыта.\n",
         "tags": [
           "tasks"
         ],
@@ -4857,7 +4857,7 @@
       "post": {
         "operationId": "acceptTaskOffer",
         "summary": "Принять предложенную заявку",
-        "description": "Кто первым принял — тому и назначена, остальные предложения отзываются. Второму — 409 `already_taken`.\nПодбор начат заново или предложение отозвано — 409 `offer_closed`. Повтор своего принятия возвращает задачу.\n",
+        "description": "Кто первым принял — тому и назначена, остальные предложения отзываются. Второму — 409 `already_taken`.\nОтвет относится к одному предложению (`offerId`). Заявку существенно изменили, подбор начат заново или предложение\nотозвано — 409 `offer_closed`: показать свежий список предложений и спросить снова. Повтор своего принятия возвращает задачу.\nПеред назначением условия проверяются заново. Предложение больше не подходит — 409, оно отзывается, подбор идёт дальше:\n`not_in_service` — не состою в службе исполнителем; `not_qualified` — нет нужной специальности;\n`off_shift` — моя смена не идёт; `unavailable` — отпуск, больничный или «не на связи».\n",
         "tags": [
           "tasks"
         ],
@@ -4870,6 +4870,16 @@
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferAccept"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Задача назначена мне",
@@ -4880,6 +4890,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -4903,7 +4916,7 @@
       "post": {
         "operationId": "declineTaskOffer",
         "summary": "Отказаться от предложенной заявки",
-        "description": "Заявка сразу предлагается следующему подходящему. Отказавшемуся в этом подборе она больше не предлагается.\nОтвет — мои оставшиеся предложения.\n",
+        "description": "Заявка сразу предлагается следующему подходящему. Отказавшемуся в этом подборе она больше не предлагается.\nОтказ относится к одному предложению (`offerId`): ответ на предложение прежнего подбора — 409 `offer_closed`.\nОтвет — мои оставшиеся предложения.\n",
         "tags": [
           "tasks"
         ],
@@ -10760,37 +10773,68 @@
           }
         }
       },
+      "Urgency": {
+        "type": "string",
+        "description": "emergency — авария или опасность; raised — поднята выше по срокам; normal — обычная",
+        "enum": [
+          "emergency",
+          "raised",
+          "normal"
+        ]
+      },
       "Complexity": {
         "type": "integer",
         "minimum": 1,
         "maximum": 3,
         "description": "Сложность работы — 1 простая, 2 обычная, 3 сложная. Столько же весит заявка в загрузке исполнителя"
       },
-      "MyOffer": {
+      "OpenTask": {
         "type": "object",
-        "description": "Предложение исполнителю до принятия: что за работа, срок, улица и дом. Квартиры, телефона и текста жителя\nздесь нет — они открываются после принятия\n",
+        "description": "Заявка без исполнителя, которую я могу взять сам. Служба раздаёт предложениями — после `OfferRules.alertMinutes` без\nпринятия и только тому, кто состоит в службе исполнителем, на смене, на связи, имеет нужную специальность и не\nотказался в этом подборе; если отказались все или виду работ не указана специальность — назначает человек.\nВ остальных службах — вся очередь службы. Вид до принятия тот же, что у предложения: без квартиры, телефона,\nимени, фото и текста жителя. Полная карточка открывается после взятия\n",
         "required": [
           "taskId",
+          "version",
           "number",
           "title",
+          "categories",
+          "detail",
+          "urgency",
           "serviceName",
           "address",
           "dueAt",
-          "complexity",
-          "offeredAt",
-          "expiresAt",
-          "expired"
+          "complexity"
         ],
         "properties": {
           "taskId": {
             "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "integer",
+            "description": "Передать в `expectedVersion` при взятии — заявку могли изменить, пока человек читал карточку"
           },
           "number": {
             "type": "integer"
           },
           "title": {
             "type": "string",
-            "description": "Вид работ"
+            "description": "Вид работ из справочника или «Вид работ уточняется»"
+          },
+          "categories": {
+            "type": "array",
+            "description": "Специальности, которым подходит работа, названиями; пусто — не указаны",
+            "items": {
+              "type": "string"
+            }
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Уточнение из справочника тем («Протекает стояк»); текст жителя и оператора сюда не попадает"
+          },
+          "urgency": {
+            "$ref": "#/components/schemas/Urgency"
           },
           "serviceName": {
             "type": "string"
@@ -10800,7 +10844,84 @@
               "string",
               "null"
             ],
-            "description": "Улица и дом; пусто, если дом не определён"
+            "description": "Улица и дом из реестра домов; пусто — дом не определён, показывать «Адрес уточняется»"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "complexity": {
+            "$ref": "#/components/schemas/Complexity"
+          }
+        }
+      },
+      "OfferId": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Id"
+          }
+        ],
+        "description": "Номер предложения (`MyOffer.id`), на которое человек отвечает. При новом подборе предложение новое — ответ со старой\nкарточки ему не засчитывается\n"
+      },
+      "MyOffer": {
+        "type": "object",
+        "description": "Предложение исполнителю до принятия: что за работа, срок, улица и дом. Квартиры, телефона и текста жителя\nздесь нет — они открываются после принятия\n",
+        "required": [
+          "id",
+          "taskId",
+          "number",
+          "title",
+          "categories",
+          "detail",
+          "urgency",
+          "serviceName",
+          "address",
+          "dueAt",
+          "complexity",
+          "offeredAt",
+          "expiresAt",
+          "expired"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/OfferId"
+          },
+          "taskId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string",
+            "description": "Вид работ из справочника или «Вид работ уточняется»"
+          },
+          "categories": {
+            "type": "array",
+            "description": "Специальности, которым подходит работа, названиями; пусто — не указаны",
+            "items": {
+              "type": "string"
+            }
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Уточнение из справочника тем («Протекает стояк»); текст жителя и оператора сюда не попадает"
+          },
+          "urgency": {
+            "$ref": "#/components/schemas/Urgency"
+          },
+          "serviceName": {
+            "type": "string"
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Улица и дом из реестра домов; пусто — дом не определён, показывать «Адрес уточняется»"
           },
           "dueAt": {
             "type": "string",
@@ -10827,9 +10948,23 @@
       "MyOfferList": {
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "open",
+          "openTotal"
         ],
         "properties": {
+          "openTotal": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Сколько всего заявок можно взять; в `open` — не больше 200"
+          },
+          "open": {
+            "type": "array",
+            "description": "Можно взять самому. Аварийные, затем с ближайшим сроком",
+            "items": {
+              "$ref": "#/components/schemas/OpenTask"
+            }
+          },
           "items": {
             "type": "array",
             "description": "Срочные сверху",
@@ -14892,12 +15027,27 @@
           }
         }
       },
+      "OfferAccept": {
+        "type": "object",
+        "required": [
+          "offerId"
+        ],
+        "properties": {
+          "offerId": {
+            "$ref": "#/components/schemas/OfferId"
+          }
+        }
+      },
       "OfferDecline": {
         "type": "object",
         "required": [
+          "offerId",
           "reason"
         ],
         "properties": {
+          "offerId": {
+            "$ref": "#/components/schemas/OfferId"
+          },
           "reason": {
             "$ref": "#/components/schemas/DeclineReason"
           },

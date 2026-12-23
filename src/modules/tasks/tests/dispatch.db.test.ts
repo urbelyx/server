@@ -57,7 +57,7 @@ describe.skipIf(!url)('отказ и ожидание', () => {
   it('отказ — сразу следующему; отказавшемуся больше не предлагаем; отказались все — сигнал один раз', async () => {
     const x = await k.task();
     const [a, b] = await k.pending(x.id);
-    expect((await k.decline(a!, x.id)).body).toEqual({ items: [] });
+    expect((await k.decline(a!, x.id)).body).toEqual({ items: [], open: [], openTotal: 0 });
     const after = await k.pending(x.id);
     expect(after).toHaveLength(2);
     expect(after).toContain(b);
@@ -110,8 +110,9 @@ describe.skipIf(!url)('повтор и ручное назначение', () =>
     const x = await k.task();
     const [a] = await k.pending(x.id);
     const token = (k.t.api as unknown as { tokens: Map<string, string> }).tokens.get(a!);
+    const offerId = await k.offerId(a!, x.id);
     const send = () => k.t.api.app.inject({
-      method: 'POST', url: `/tasks/${x.id}/offer/decline`, payload: { reason: 'busy' },
+      method: 'POST', url: `/tasks/${x.id}/offer/decline`, payload: { offerId, reason: 'busy' },
       headers: { authorization: `Bearer ${token}`, 'idempotency-key': `decline-${x.id}` } });
     expect([(await send()).statusCode, (await send()).statusCode]).toEqual([200, 200]);
     expect((await k.offers(x.id)).filter((o) => o.status === 'declined')).toHaveLength(1);
