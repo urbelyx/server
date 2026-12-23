@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { dbNow } from '../../../db/clock.ts';
 import { badRequest, forbidden, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { membershipOf } from '../../people/index.ts';
@@ -52,4 +53,4 @@ export async function remove(db: PoolClient, me: Principal, id: string): Promise
 }
 
 /** Для доставки и нагрузки: кто из людей отсутствует сейчас (без проверки прав — решает ядро). */
-export const absentNow = (db: PoolClient, personIds: string[]) => repo.absentAt(db, personIds, new Date().toISOString());
+export const absentNow = async (db: PoolClient, personIds: string[]) => repo.absentAt(db, personIds, await dbNow(db));

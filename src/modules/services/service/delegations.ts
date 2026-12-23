@@ -1,5 +1,6 @@
 // Именные полномочия для всех модулей (решение владельца 23.12): дать, прекратить, показать историю.
 import type { PoolClient } from 'pg';
+import { dbNow } from '../../../db/clock.ts';
 import { conflict, forbidden, HttpError, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { powerSpec, scopeOf, type Principal } from '../../rights/index.ts';
@@ -46,13 +47,13 @@ export async function create(db: PoolClient, me: Principal, input: DelegationInp
   ensureOrg(me);
   if (input.personId === me.userId) throw ownRights();
   checkKind(input);
-  const row = { serviceId: input.serviceId, personId: input.personId, kind: input.kind, toDeputy: input.toDeputy ?? false, ...period(input), reason: reasonOf(input.reason) };
+  const row = { serviceId: input.serviceId, personId: input.personId, kind: input.kind, toDeputy: input.toDeputy ?? false, ...(await period(db, input)), reason: reasonOf(input.reason) };
   if (row.serviceId && !(await getService(db, row.serviceId))) throw notFound();
   const person = await repo.lockPerson(db, row.personId, row.serviceId);
   if (!person) throw notFound();
   if (!repo.fits(row.kind, person.position)) throw conflict('Сотрудник не состоит в этой службе или на другой должности', 'not_in_service');
   if (await repo.overlaps(db, row)) throw conflict('Такое назначение на этот срок уже есть', 'already_assigned');
-  const held = await repo.inForce(db, { personId: row.personId }, new Date().toISOString());
+  const held = await repo.inForce(db, { personId: row.personId }, await dbNow(db));
   const id = await repo.insertDelegation(db, me.orgId, me.userId, row);
   const before = { roles: person.roles, position: person.position, delegations: held.map(({ kind, serviceId }) => ({ kind, serviceId })) };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'delegations.created', objectType: 'delegation', objectId: id, details: { ...row, before } });
