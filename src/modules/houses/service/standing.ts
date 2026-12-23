@@ -1,13 +1,13 @@
 // Управляющая организация дома и служба для его заявок. Кто управляет и кто фактически работает — разные вещи:
 // первое берётся из решения диспетчера или записей адреса, второе — из договорённостей и карточки дома.
 import type { Queryable } from '../../../db/pool.ts';
-import { bySpecific, contactReady, covers, getPartner, listAgreements, listPartners, type Agreement, type Partner } from '../../partners/index.ts';
+import { bySpecific, contactReady, covers, getPartner, isDisputed, listAgreements, listPartners, type Agreement, type Partner } from '../../partners/index.ts';
 import { ownersAtAddress, type OwnerRecord } from '../repo/owners.ts';
 import { houseScope, type HouseScope } from '../repo/scope.ts';
 import { recordsAtAddress, type AddressRecord } from '../repo/standing.ts';
 import { serviceOfHouse } from '../repo/services.ts';
-import { settlementOf } from './address.ts';
-import { standingOf, type RecordStanding } from './standing-rules.ts';
+import { inSections, sectionPatterns, settlementOf } from './address.ts';
+import { isLive, isService, partnerOf, standingOf, type RecordStanding } from './standing-rules.ts';
 
 export interface HouseStanding extends RecordStanding {
   source: 'decision' | 'records';
@@ -46,38 +46,62 @@ export async function servingAt(db: Queryable, s: HouseStanding, workTypeId?: st
   return bySpecific((await listAgreements(db, { current: true })).filter((a) => covers(a, s, workTypeId)));
 }
 
+export interface HouseRecord {
+  address: string;
+  /** own — наш раздел; other — другая организация; service — раздел, который о принадлежности не говорит. */
+  role: 'own' | 'other' | 'service';
+  /** Действующая: используется и есть открытые счета. */
+  live: boolean;
+  partner: { id: string; title: string; kinds: Partner['kinds'] } | null;
+}
+
+/** Все записи учётной системы по этому адресу, как есть: действующие первыми. */
+export async function recordsFor(db: Queryable, houseId: string): Promise<HouseRecord[]> {
+  const scope = await houseScope(db);
+  const partners = await listPartners(db);
+  const own = sectionPatterns(scope?.own ?? []);
+  return (await recordsAtAddress(db, houseId)).filter((r) => r.self || samePlace(r)).map((r) => {
+    const p = partnerOf(r, partners);
+    // Свои разделы не заданы — все записи свои, как и сам дом.
+    const role = !scope || inSections(r.address.text, own) ? 'own' as const : isService(r, scope.ignored) ? 'service' as const : 'other' as const;
+    return { address: r.address.text, role, live: isLive(r), partner: p && { id: p.id, title: p.title, kinds: p.kinds } };
+  }).sort((a, b) => Number(b.live) - Number(a.live));
+}
+
 /** Известно ли, чей дом: заданы свои разделы или решил диспетчер. */
 const isKnown = (s: HouseStanding) => s.scope !== null || s.source === 'decision';
 
-export type HouseAttention = 'foreign_house' | 'house_unclear' | 'no_area';
+export type HouseAttention = 'foreign_house' | 'house_unclear' | 'work_conflict' | 'no_area';
 
 export interface HousePlace {
   serviceId: string | null;
-  /** Дом не свой, неясно чей либо наш без участка (no_area) — задача ждёт диспетчера с этой причиной. */
+  /** Дом не свой, неясно чей, спорный исполнитель (work_conflict) либо наш без участка (no_area) — задача ждёт диспетчера с этой причиной. */
   attention?: HouseAttention;
 }
 
 /**
  * Куда идёт обычная заявка по дому. Свой дом: наша служба по записи на этот вид работ, иначе участок из карточки;
  * участок не подтверждён — диспетчеру, чтобы он определил ЖЭУ (владелец 23.12.2026), подсказка внешней системы не в счёт.
- * Своя и чужая действующие записи сразу — всегда диспетчеру. Чужой дом: договорённость «работаем мы»,
+ * Вторая управляющая организация по записям или две равные договорённости на этот вид работ — всегда диспетчеру. Другие
+ * организации у дома (ресурсы, расчёты, без подтверждённой функции) направление не меняют. Чужой дом: договорённость «работаем мы»,
  * иначе при включённом запрете (foreign_to_dispatcher) — диспетчеру, при выключенном — участок из карточки, как раньше.
  */
 export async function placeOfHouse(db: Queryable, houseId: string | null, workTypeId: string | null): Promise<HousePlace> {
   if (!houseId) return (await houseScope(db))?.foreignToDispatcher ? { serviceId: null, attention: 'house_unclear' } : { serviceId: null };
   const s = await houseStanding(db, houseId);
   const card = async () => s.serviceId ?? (await serviceOfHouse(db, houseId));
-  const ours = async () => (await servingAt(db, s, workTypeId)).find((a) => a.performer === 'us' && !a.emergencyOnly);
+  if (s.conflict) return { serviceId: null, attention: 'house_unclear' };
+  const serving = await servingAt(db, s, workTypeId);
+  if (isDisputed(serving)) return { serviceId: null, attention: 'work_conflict' };
+  // Самая точная запись: общая «работаем мы» не перебивает точную «работает другая организация».
+  const first = serving.find((a) => !a.emergencyOnly);
+  const ours = first?.performer === 'us' ? first : undefined;
   if (s.kind === 'own') {
-    const serviceId = (await ours())?.serviceId ?? s.serviceId;
+    const serviceId = ours?.serviceId ?? s.serviceId;
     // Свои дома не заданы и никто не решал — «наш» только по умолчанию: дальше решают передача и вид работ, как раньше.
     return serviceId || !isKnown(s) ? { serviceId } : { serviceId: null, attention: 'no_area' };
   }
-  if (s.conflict) return { serviceId: null, attention: 'house_unclear' };
-  if (s.kind === 'foreign') {
-    const agreed = await ours();
-    if (agreed) return { serviceId: agreed.serviceId ?? (await card()) };
-  }
+  if (s.kind === 'foreign' && ours) return { serviceId: ours.serviceId ?? (await card()) };
   if (!s.scope?.foreignToDispatcher) return { serviceId: await card() };
   return { serviceId: null, attention: s.kind === 'foreign' ? 'foreign_house' : 'house_unclear' };
 }

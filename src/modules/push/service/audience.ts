@@ -30,7 +30,7 @@ async function leads(db: PoolClient, serviceId: string, permission: string): Pro
 }
 
 /** Разбирает диспетчер в панели: тема, участок или хозяин дома не определены. */
-const DISPATCHER_ONLY = new Set(['unknown_topic', 'no_area', 'foreign_house', 'house_unclear']);
+const DISPATCHER_ONLY = new Set(['unknown_topic', 'no_area', 'foreign_house', 'house_unclear', 'work_conflict']);
 
 /** Новая задача или новая служба: есть исполнитель — ему; нет — тем, кто назначает в службе. */
 async function delivered(db: PoolClient, task: PushBrief, d: Record<string, unknown>): Promise<Delivery | null> {

@@ -18,11 +18,11 @@ export const CAUSES = {
   overdue: { holds: `${OPEN} and t.due_at <= $1 and not ${URGENT}`, opens: `t.due_at >= o.signals_since` },
   not_taken: {
     holds: `${OPEN} and t.escalation_level = 1 and t.status <> 'in_progress' and t.due_at > $1 and not ${URGENT}
-      and coalesce(t.attention_reason, '') not in ('unknown_topic', 'no_area', 'foreign_house', 'house_unclear')`,
+      and coalesce(t.attention_reason, '') not in ('unknown_topic', 'no_area', 'foreign_house', 'house_unclear', 'work_conflict')`,
     opens: `t.escalated_at >= o.signals_since`,
   },
   unclassified: {
-    holds: `t.status = 'new' and not t.quiet and t.needs_attention and t.attention_reason in ('unknown_topic', 'no_area', 'foreign_house', 'house_unclear') and not ${URGENT}`,
+    holds: `t.status = 'new' and not t.quiet and t.needs_attention and t.attention_reason in ('unknown_topic', 'no_area', 'foreign_house', 'house_unclear', 'work_conflict') and not ${URGENT}`,
     opens: `t.created_at >= o.signals_since`,
   },
   review: { holds: `t.status = 'done' and not t.quiet`, opens: `t.done_at >= o.signals_since` },
