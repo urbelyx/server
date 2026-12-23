@@ -1269,6 +1269,13 @@
       "public": false
     },
     {
+      "operationId": "listHandoverServices",
+      "method": "GET",
+      "path": "/handovers/services",
+      "permission": "tasks.handover",
+      "public": false
+    },
+    {
       "operationId": "acceptHandover",
       "method": "POST",
       "path": "/handovers/{handoverId}/accept",

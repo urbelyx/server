@@ -84,6 +84,10 @@ describe.skipIf(!url)('кто может', () => {
   it('просить может начальник своей службы или заместитель; мастер, директор и чужие — нет', async () => {
     const x = await create();
     for (const [who, status] of [['mastera', 403], ['director', 403], ['workera', 403], ['chiefb', 404]] as const) expect((await ask(who, x.id)).status).toBe(status);
+    const names = (await call('chiefa', 'GET', '/handovers/services')).body.items;
+    expect(names.map((s: { title: string }) => s.title)).toEqual(['Служба b', 'Служба c', 'Служба empty']);
+    expect(Object.keys(names[0])).toEqual(['id', 'title']);
+    expect((await call('mastera', 'GET', '/handovers/services')).status).toBe(403);
     expect((await ask('chiefa', x.id, 'a')).body.code).toBe('same_service');
     expect((await ask('chiefa', x.id, 'b', { reason: '   ' })).status).toBe(400);
     expect((await ask('chiefa', x.id, 'b', { expectedVersion: 99 })).body.code).toBe('stale_version');

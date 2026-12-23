@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg';
 import { withOrg } from '../../../db/pool.ts';
 import { notFound } from '../../../http/errors.ts';
 import { serviceFilter, type Principal } from '../../rights/index.ts';
+import { listServices } from '../../services/index.ts';
 import { organizationIds } from '../repo/escalation.ts';
 import * as repo from '../repo/handovers.ts';
 import { canHandOver, handoverServices, settlesHandovers } from './access.ts';
@@ -35,6 +36,12 @@ export async function list(db: PoolClient, me: Principal, q: { open?: boolean; t
   const seen = serviceFilter(me, 'tasks.view');
   const page = await repo.listHandovers(db, { serviceIds: seen, open: q.open ?? true, taskId: q.taskId, limit: q.limit ?? 50, cursor: q.cursor });
   return { items: page.items.map((h) => view(me, h)), nextCursor: page.nextCursor, counts: await repo.countHandovers(db, handoverServices(me), seen) };
+}
+
+/** Кому можно передать: все службы, кроме диспетчерской. Начальник видит здесь только названия чужих служб. */
+export async function targets(db: PoolClient) {
+  const all = await listServices(db, null);
+  return { items: all.filter((s) => !s.isDefault).map((s) => ({ id: s.id, title: s.title })) };
 }
 
 /** Сроки ответа по всем организациям. Безопасно запускать с нескольких серверов сразу. */

@@ -4495,6 +4495,38 @@
         }
       }
     },
+    "/handovers/services": {
+      "get": {
+        "operationId": "listHandoverServices",
+        "summary": "Каким службам можно передать задачу",
+        "description": "Все службы организации, кроме службы по умолчанию (диспетчерской): номер и название, без остальных сведений.\nНачальник видит в `GET /services` только свои службы, а просить может любую.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.handover",
+        "responses": {
+          "200": {
+            "description": "Список",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoverServiceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/handovers/{handoverId}/accept": {
       "post": {
         "operationId": "acceptHandover",
@@ -12814,6 +12846,32 @@
               "disputes": {
                 "type": "integer",
                 "description": "Ждут решения диспетчера"
+              }
+            }
+          }
+        }
+      },
+      "HandoverServiceList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "title": {
+                  "type": "string"
+                }
               }
             }
           }

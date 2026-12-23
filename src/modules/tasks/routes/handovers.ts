@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import type { Principal } from '../../rights/index.ts';
 import * as handover from '../service/handover.ts';
-import { list, one } from '../service/handover-view.ts';
+import { list, one, targets } from '../service/handover-view.ts';
 import { acting, opts } from './common.ts';
 
 type Hid = { handoverId: string };
@@ -18,6 +18,7 @@ export function handoverRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   app.get<{ Querystring: { open?: boolean; taskId?: string; limit?: number; cursor?: string } }>('/handovers', opts('listHandovers'), async (req) =>
     inOrg(ctx, req, (db, me) => list(db, me, req.query)),
   );
+  app.get('/handovers/services', opts('listHandoverServices'), async (req) => inOrg(ctx, req, (db) => targets(db)));
   app.post<{ Params: { taskId: string }; Body: handover.HandoverInput }>('/tasks/:taskId/handovers', opts('requestHandover'), async (req, reply) =>
     reply.code(201).send(await acting(ctx, req, `handover:${req.params.taskId}`, async (db, me) =>
       one(db, me, await handover.request(db, me, req.params.taskId, req.body)))),
