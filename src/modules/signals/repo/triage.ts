@@ -12,6 +12,16 @@ export async function groupTasks(db: Queryable, subjectId: string): Promise<{ id
   return rows;
 }
 
+/** Когда по задачам аварии в последний раз назвали опасность (до миллисекунд — столько видно в ответе). */
+export const DANGER_AT = (subject: string) => `(select date_trunc('milliseconds', max(j.created_at)) from core.tasks y
+  join audit.journal j on j.object_type = 'task' and j.object_id = y.id::text and j.details ? 'hazard'
+  where coalesce(y.emergency_group, y.id) = ${subject})`;
+
+export async function dangerAt(db: Queryable, subjectId: string): Promise<Date | null> {
+  const { rows } = await db.query<{ at: Date | null }>(`select ${DANGER_AT('$1::uuid')} as at`, [subjectId]);
+  return rows[0]!.at;
+}
+
 /** Это не авария: пометки сняты, задачи остаются и идут обычным порядком. Уровень подъёма пересчитает фоновая проверка. */
 export async function clearEmergency(db: Queryable, taskIds: string[]): Promise<void> {
   await db.query(`update core.tasks set emergency_group = null, hazard = null, updated_at = now() where id = any($1::uuid[])`, [taskIds]);

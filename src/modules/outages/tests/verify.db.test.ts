@@ -9,7 +9,7 @@ let water: { id: string };
 let porch: { id: string };
 interface Item { linked: boolean; code?: string; message?: string }
 const link = async (ids: string[], note?: string, outage = water): Promise<Item[]> =>
-  (await k.ok('disp', 'POST', `/outages/${outage.id}/tasks`, { taskIds: ids, ...(note ? { note } : {}) })).items;
+  (await k.ok('disp', 'POST', `/outages/${outage.id}/tasks`, { taskIds: ids, ...(note ? { note, expectedVersion: (await k.task(ids[0]!)).version } : {}) })).items;
 const edit = (id: string, body: object) => k.ok('disp', 'PATCH', `/tasks/${id}`, body);
 const text = { h1: 'ул. Выдуманная, 15', h2: 'ул. Выдуманная, 16', h3: 'ул. Выдуманная, 17', h4: 'ул. Выдуманная, 18' };
 const address = (h: keyof typeof text, extra: object = {}) => ({ address: { houseId: k.ids[h], text: text[h], premise: '7', ...extra } });

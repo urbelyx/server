@@ -2,15 +2,15 @@
 import type { PoolClient } from 'pg';
 import { conflict } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
-import type { Claim } from '../../outages/index.ts';
+import { sumOf, type Claim } from '../../outages/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { canonicalHouseId, isAreaService, placeOfHouse } from '../../houses/index.ts';
 import { getService, type Service } from '../../services/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
-import { setLinked, setRepair } from '../repo/outage-link.ts';
+import { additionsOf, setLinked, setRepair } from '../repo/outage-link.ts';
 import * as repo from '../repo/tasks.ts';
 import { ensure } from './access.ts';
-import { lockVisible } from './actions.ts';
+import { checkVersion, lockVisible } from './actions.ts';
 import { deliveryOf } from './deliver.ts';
 import { closeDispatch, restartDispatch } from './dispatch.ts';
 import { isUrgent } from './dispatch-rules.ts';
@@ -21,12 +21,13 @@ import { dueAt, statusRu } from './rules.ts';
 
 const DAY_MIN = 24 * 60;
 
-/** Обращение глазами отключения. Слова — нынешние: описание и вид работ мог исправить человек. */
+/** Обращение глазами отключения. Слова — нынешние: описание и вид работ мог исправить человек; плюс то, что житель дописал. */
 export async function claimOf(db: PoolClient, t: repo.Task): Promise<Claim> {
   const houseId = t.address.houseId ? await canonicalHouseId(db, t.address.houseId) : null;
   return {
     houseId, entrance: t.address.entrance?.trim() || null, at: new Date(t.receivedAt).toISOString(),
     hazard: t.hazard !== null, topics: [t.title, t.originalTopic], text: t.description,
+    added: sumOf(await additionsOf(db, t.id)),
   };
 }
 
@@ -36,11 +37,13 @@ export async function claimOf(db: PoolClient, t: repo.Task): Promise<Claim> {
  * Повтор для уже связанного с ним же — не ошибка (false).
  */
 export async function linkToOutage(
-  db: PoolClient, me: Principal, id: string, outageId: string, verified: (task: repo.Task) => Promise<boolean>,
+  db: PoolClient, me: Principal, id: string, to: { outageId: string; version?: number }, verified: (task: repo.Task) => Promise<boolean>,
 ): Promise<boolean> {
+  const { outageId } = to;
   const task = await lockVisible(db, me, id);
   ensure(me, 'tasks.resolve', task);
   if (task.outage?.link === 'linked' && task.outage.id === outageId) return false;
+  checkVersion(task, to.version);
   if (task.quiet) throw conflict('Задача из прошлого — только учёт', 'quiet_task');
   if (task.status !== 'new' && task.status !== 'assigned') throw conflict(`Задача ${statusRu(task.status)} — связать нельзя`, 'bad_status');
   const byHand = await verified(task);

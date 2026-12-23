@@ -6,6 +6,13 @@ import * as repo from '../repo/services.ts';
 
 const fail = (e: unknown) => Promise.reject(fromDbError(e) ?? e);
 
+type DeliveryOff = (db: PoolClient, me: Principal, serviceId: string) => Promise<void>;
+let deliveryOff: DeliveryOff | null = null;
+/** Что сделать в той же транзакции, когда служба перестаёт получать заявки по дежурству. */
+export function connectDeliveryOff(fn: DeliveryOff): void {
+  deliveryOff = fn;
+}
+
 export async function list(db: PoolClient, me: Principal) {
   return repo.listServices(db, serviceFilter(me, 'services.view'));
 }
@@ -33,6 +40,7 @@ export async function update(db: PoolClient, me: Principal, id: string, f: repo.
   if (!(await repo.getService(db, id))) throw notFound();
   checkOffers(f.offers);
   await repo.updateService(db, id, f).catch(fail);
+  if (f.deliveryMode && f.deliveryMode !== 'on_duty') await deliveryOff?.(db, me, id);
   const details = { changed: Object.keys(f), deliveryMode: f.deliveryMode ?? null };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'services.updated', objectType: 'service', objectId: id, details });
   return (await repo.getService(db, id))!;

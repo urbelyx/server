@@ -23,11 +23,11 @@ export interface Move {
 /** Срок исполнения и подъём по аварии или просрочке прежние: передача их не останавливает и не начинает заново. */
 export async function moveToService(db: PoolClient, me: Principal, task: repo.Task, m: Move): Promise<repo.Task> {
   const d = await deliveryOf(db, m.service);
+  // Новый вид работ сам может быть опасным («Запах газа»): тогда аварийный порядок, без подбора.
+  const danger = m.workType ? await newDanger(db, task, { title: m.workType.title }) : null;
   await repo.setTransfer(db, task.id, {
     serviceId: m.service.id, workTypeId: m.workType?.id ?? task.workTypeId, title: m.workType?.title ?? task.title, dueAt: task.dueAt, ...d, reason: m.reason,
   });
-  // Новый вид работ сам может быть опасным («Запах газа»): тогда аварийный порядок, без подбора.
-  const danger = m.workType ? newDanger(task, { title: m.workType.title }) : null;
   if (danger) await raiseDanger(db, task, danger, me.userId);
   const dispatch = d.dispatch && !danger;
   const details = {

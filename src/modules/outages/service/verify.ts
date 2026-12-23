@@ -3,7 +3,7 @@ import type { Queryable } from '../../../db/pool.ts';
 import { getOutage, type OutageFull } from '../repo/outages.ts';
 import { matches, type OutageMatch, type Where } from './match.ts';
 import { fitOf, startOf } from './places.ts';
-import { complaintOf } from './words.ts';
+import { complaintOf, type Addition } from './words.ts';
 
 /** Обращение глазами отключения. */
 export interface Claim extends Omit<Where, 'houseId'> {
@@ -13,6 +13,8 @@ export interface Claim extends Omit<Where, 'houseId'> {
   /** Вид работ и тема, как её записали. */
   topics: (string | null)[];
   text: string | null;
+  /** Что житель дописал к заявке потом. */
+  added?: Addition;
 }
 
 export interface Refusal {
@@ -40,7 +42,7 @@ export async function verify(db: Queryable, o: OutageFull, c: Claim): Promise<Re
   const fit = c.houseId !== null && startOf(o) <= at ? fitOf(o.places, c.houseId, c.entrance ?? null, at) : null;
   if (!fit) return refuse('not_covered');
   const said = complaintOf(c);
-  if (said.own) return refuse('own_fault');
+  if (said.own || c.added?.own) return refuse('own_fault');
   const water = said.anyWater && o.resource === 'hot_water';
   if (said.resources.length && !said.resources.includes(o.resource) && !water) return refuse('other_resource');
   // Названо несколько ресурсов — отключены должны быть все.
@@ -48,6 +50,13 @@ export async function verify(db: Queryable, o: OutageFull, c: Claim): Promise<Re
     if (other === o.resource || (water && other === 'cold_water')) continue;
     if (!(await matches(db, other, { ...c, houseId: c.houseId! }, false)).length) return refuse('other_resource');
   }
+  // Дописал о другом ресурсе — он тоже должен быть отключён.
+  const isWater = o.resource === 'cold_water' || o.resource === 'hot_water';
+  const later = [...(c.added?.resources ?? []), ...(c.added?.water && !isWater ? ['cold_water' as const] : [])];
+  for (const other of later) {
+    if (other !== o.resource && !(await matches(db, other, { ...c, houseId: c.houseId! }, false)).length) return refuse('other_resource');
+  }
+  if (c.added?.unclear) return unsure('Житель дописал к заявке, и из слов не понять, об отключении ли это. Прочитайте переписку');
   if (!said.resources.length || water) return unsure('Из обращения не понять, какого ресурса нет');
   if (said.otherwise.length && !said.otherwise.includes(o.resource)) return unsure('Вид работ говорит об одном ресурсе, а житель — о другом');
   if (!said.lack) return unsure('Из обращения не понять, что ресурса нет совсем');

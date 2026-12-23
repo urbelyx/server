@@ -1,6 +1,5 @@
-// Опасность появилась в уже созданной заявке: правка описания, вид работ, слова жителя вдогонку.
+// Опасность появилась в уже созданной заявке: правка описания и вид работ (слова жителя вдогонку — resident.db.test.ts).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { issueAgentKey } from '../../auth/index.ts';
 import { url } from '../../../testing/db.ts';
 import { Kit } from './kit.ts';
 
@@ -149,45 +148,5 @@ describe.skipIf(!url)('опасность есть, а сигнала об ав�
     await k.sql(`update core.tasks set received_at = now() - interval '3 days', due_at = now() + interval '1 minute' where id = $1`, [id]);
     const sent = (await k.run(2)) && k.sent.filter((s) => s.data.taskId === id).map((s) => s.data.signalKind);
     expect(sent).toEqual(['overdue']);
-  });
-});
-
-describe.skipIf(!url)('житель дописал об опасности к своей заявке', () => {
-  let bot = '';
-  let n = 0;
-  const send = async (extra: object) => {
-    const e = { eventId: `dg${++n}`, channel: 'max', kind: 'message', chat: { id: 'dg-1', kind: 'dialog' }, sender: { id: 'dg-u', name: 'Тест Житель' }, sentAt: new Date().toISOString(), ...extra };
-    expect((await k.t.api.raw('POST', '/channel/events', e, bot)).status).toBeLessThan(300);
-  };
-  /** Заявка уже связана с жителем; он пишет к ней через кнопку «Дописать». */
-  const write = async (text: string) => {
-    await send({ kind: 'button', button: 'add:1' });
-    await send({ text });
-    await k.sql(`update channel.dialogs set process_after = now() where org_id = $1 and process_after is not null`, [k.orgId]);
-    await k.t.api.raw('GET', '/channel/outbox?wait=0', undefined, bot);
-  };
-  const link = async (task: string) => {
-    const r = (await k.sql(`select id from channel.residents where org_id = $1`, [k.orgId])).rows[0].id;
-    await k.sql(`insert into channel.task_links (org_id, task_id, channel, chat_id, resident_id, number) values ($1, $2, 'max', 'dg-1', $3, 1)`, [k.orgId, task, r]);
-  };
-
-  it('открытая заявка: сигнал; обычные слова — нет; сданная работа — тоже сигнал, и он держится', async () => {
-    bot = (await issueAgentKey(k.t.appPool, k.orgId, 'бот', 'messenger')).token;
-    await send({ kind: 'started' });
-    const id = await call('Капает кран');
-    await link(id);
-    await k.run();
-    await write('Когда вы придёте?');
-    expect(await emergencies()).toEqual([]);
-    await write('Теперь ещё и сильно пахнет газом');
-    expect(await emergencies()).toEqual(BOTH);
-    expect(await get(id)).toMatchObject({ hazard: 'gas', originalText: 'Капает кран', description: 'Капает кран' });
-    await k.sql(`update core.tasks set status = 'done', done_at = now(), assignee_id = $2 where id = $1`, [id, k.ids.worker]);
-    await k.run();
-    expect((await k.signal('emergency', id)).end_reason).toBe('cause_gone');
-    await write('Опять пахнет газом');
-    expect(await emergencies()).toEqual(BOTH);
-    await k.run(1);
-    expect((await k.signal('emergency', id)).ended_at).toBeNull();
   });
 });
