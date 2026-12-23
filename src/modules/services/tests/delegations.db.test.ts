@@ -95,19 +95,47 @@ describe.skipIf(!url)('кто даёт', () => {
 });
 
 describe.skipIf(!url)('заместитель начальника', () => {
-  it('получает полномочие начальника по этой службе на время замещения, на всю организацию — нет', async () => {
-    const spec = loadContract().standIns.find((s) => s.code === 'test_signal')!;
-    spec.grants = ['settings.manage'];
-    const has = async () => (await call('senior', 'GET', '/me')).body.grants.find((g: { permission: string }) => g.permission === 'settings.manage')?.scope ?? null;
-    const own = await give('hr', { personId: ids.chief });
-    const stand = await call('hr', 'POST', `/services/${ids.svc}/stand-ins`, { personId: ids.senior, kind: 'deputy', endsAt: later(HOUR), reason });
-    expect(stand.status).toBe(201);
+  const rights = async () => (await call('senior', 'GET', '/me')).body.grants as { permission: string; scope: string }[];
+  const has = async () => (await rights()).find((g) => g.permission === 'settings.manage')?.scope ?? null;
+  const appoint = () => call('hr', 'POST', `/services/${ids.svc}/stand-ins`, { personId: ids.senior, kind: 'deputy', endsAt: later(HOUR), reason });
+  const spec = () => loadContract().standIns.find((s) => s.code === 'test_signal')!;
+
+  it('получает личное полномочие начальника только с разрешением на передачу, на всю организацию — никогда', async () => {
+    spec().grants = ['settings.manage'];
+    const stand = await appoint();
+    const kept = await give('hr', { personId: ids.chief });
+    expect(kept.body.toDeputy).toBe(false);
+    expect(await has()).toBeNull();
+    await stop(kept.body.id);
+    const passed = await give('hr', { personId: ids.chief, toDeputy: true });
+    expect(await has()).toBe('service');
+    await stop(passed.body.id);
+    expect(await has()).toBeNull();
+    expect((await give('hr', { personId: ids.chief, serviceId: null, toDeputy: true })).body.code).toBe('org_not_transferable');
+    const org = await give('hr', { personId: ids.chief, serviceId: null });
+    expect(await has()).toBeNull();
+    await stop(org.body.id);
+    await call('hr', 'POST', `/services/${ids.svc}/stand-ins/${stand.body.id}/end`, { reason });
+  });
+
+  it('после замещения снимается только переданное, своё такое же полномочие остаётся', async () => {
+    const passed = await give('hr', { personId: ids.chief, toDeputy: true });
+    const own = await give('hr', { personId: ids.senior });
+    const stand = await appoint();
+    expect(await has()).toBe('service');
+    await t.admin.query(`update core.delegations set starts_at = now() - interval '2 hours', ends_at = now() - interval '1 minute' where id = $1`, [stand.body.id]);
+    expect((await rights()).some((g) => g.permission === 'tasks.assign')).toBe(false);
     expect(await has()).toBe('service');
     await stop(own.body.id);
     expect(await has()).toBeNull();
-    await give('hr', { personId: ids.chief, serviceId: null });
-    expect(await has()).toBeNull();
-    spec.grants = ['duty.manage'];
+    await stop(passed.body.id);
+    spec().grants = ['duty.manage'];
+  });
+
+  it('управлять ролями и назначать заместителей не может', async () => {
+    await appoint();
+    const codes = (await rights()).map((g) => g.permission);
+    for (const code of ['people.manage', 'people.appoint', 'people.privileged', 'standins.manage', 'settings.manage']) expect(codes).not.toContain(code);
   });
 
   it('в списке имеющих право видно, почему человек недоступен', async () => {

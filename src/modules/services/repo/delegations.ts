@@ -9,6 +9,8 @@ export interface Delegation {
   personId: string;
   personName: string;
   kind: string;
+  /** Переходит заместителю начальника на время замещения. */
+  toDeputy: boolean;
   state: 'planned' | 'active' | 'ended';
   startsAt: string;
   endsAt: string | null;
@@ -20,7 +22,7 @@ export interface Delegation {
   endReason: string | null;
 }
 
-const SELECT = `select s.id, s.service_id as "serviceId", s.person_id as "personId", p.name as "personName", s.kind,
+const SELECT = `select s.id, s.service_id as "serviceId", s.person_id as "personId", p.name as "personName", s.kind, s.to_deputy as "toDeputy",
   case when s.ended_at is not null or s.ends_at <= clock_timestamp() then 'ended' when s.starts_at > clock_timestamp() then 'planned' else 'active' end as state,
   s.starts_at as "startsAt", s.ends_at as "endsAt", s.reason, s.created_by as "createdBy", s.created_at as "createdAt",
   s.ended_at as "endedAt", s.ended_by as "endedBy", s.end_reason as "endReason"
@@ -44,13 +46,13 @@ export async function getDelegation(db: Queryable, id: string): Promise<Delegati
   return rows[0] ?? null;
 }
 
-export type NewDelegation = Pick<Delegation, 'serviceId' | 'personId' | 'kind' | 'startsAt' | 'endsAt' | 'reason'>;
+export type NewDelegation = Pick<Delegation, 'serviceId' | 'personId' | 'kind' | 'startsAt' | 'endsAt' | 'reason'> & { toDeputy?: boolean };
 
 export async function insertDelegation(db: Queryable, orgId: string, by: string, s: NewDelegation): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `insert into core.delegations (org_id, service_id, person_id, kind, starts_at, ends_at, reason, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
-    [orgId, s.serviceId, s.personId, s.kind, s.startsAt, s.endsAt, s.reason, by],
+    `insert into core.delegations (org_id, service_id, person_id, kind, starts_at, ends_at, reason, created_by, to_deputy)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+    [orgId, s.serviceId, s.personId, s.kind, s.startsAt, s.endsAt, s.reason, by, s.toDeputy ?? false],
   );
   return rows[0]!.id;
 }
@@ -90,6 +92,7 @@ export async function lockPerson(db: Queryable, personId: string, serviceId: str
 }
 
 export interface HeldBy {
+  toDeputy: boolean;
   personId: string;
   personName: string;
   serviceId: string | null;
@@ -106,13 +109,13 @@ export function fits(kind: string, position: string | null): boolean {
 /** Действующие в момент at: у человека или в службе (вместе с полномочиями на всю организацию). */
 export async function inForce(db: Queryable, who: { personId?: string; serviceId?: string }, at: string): Promise<HeldBy[]> {
   const { rows } = await db.query<HeldBy & { position: string | null }>(
-    `select s.person_id as "personId", p.name as "personName", s.service_id as "serviceId", s.kind, m.position
+    `select s.person_id as "personId", p.name as "personName", s.service_id as "serviceId", s.kind, s.to_deputy as "toDeputy", m.position
      from core.delegations s join core.people p on p.id = s.person_id and p.active
      left join core.service_members m on m.person_id = s.person_id and m.service_id = s.service_id
      where ($1::uuid is null or s.person_id = $1) and ($2::uuid is null or s.service_id = $2 or s.service_id is null)
        and s.ended_at is null and s.starts_at <= $3 and (s.ends_at is null or s.ends_at > $3)
      order by s.starts_at, s.id`, [who.personId ?? null, who.serviceId ?? null, at]);
-  return rows.filter((r) => fits(r.kind, r.position)).map((r) => ({ personId: r.personId, personName: r.personName, serviceId: r.serviceId, kind: r.kind }));
+  return rows.filter((r) => fits(r.kind, r.position)).map((r) => ({ personId: r.personId, personName: r.personName, serviceId: r.serviceId, kind: r.kind, toDeputy: r.toDeputy }));
 }
 
 /** Активные сотрудники, у кого право по роли: orgRoles — везде, serviceRoles — если состоят в службе. */

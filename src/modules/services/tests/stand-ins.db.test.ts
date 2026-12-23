@@ -108,6 +108,29 @@ describe.skipIf(!url)('заместитель', () => {
   });
 });
 
+describe.skipIf(!url)('журнал заместителя', () => {
+  const last = async (action: string, objectId: string) => (await call('admin', 'GET', `/journal?action=${action}&objectId=${objectId}`)).body.items[0];
+
+  it('действие под своей учётной записью с отметкой о замещении; своя обычная работа — без отметки', async () => {
+    const s = await standIn('hr', { personId: ids.senior, kind: 'deputy', endsAt: later(DAY) });
+    const make = async (workTypeId = ids.wt) =>
+      (await call('dispatcher', 'POST', '/tasks', { workTypeId, title: 'Проверка', address: { text: 'ул. Выдуманная, 1' } })).body.id;
+    const id = await make();
+    expect((await call('senior', 'POST', `/tasks/${id}/assign`, { assigneeId: ids.worker })).status).toBe(200);
+    expect(await last('tasks.assign', id)).toMatchObject({ actorId: ids.senior, details: { deputyIn: [ids.svc] } });
+    await call('worker', 'POST', `/tasks/${id}/complete`, { note: 'Готово' });
+    expect(await confirm('senior', id)).toBe(200);
+    expect((await last('tasks.confirm', id)).details).toMatchObject({ as: 'deputy', deputyIn: [ids.svc] });
+    const shift = await call('senior', 'POST', `/services/${ids.svc}/duty`, { personId: ids.worker, startsAt: later(3600_000), endsAt: later(7200_000) });
+    expect((await last('duty.created', shift.body.id)).details.deputyIn).toEqual([ids.svc]);
+    for (const own of [await done(ids.svc, 'senior'), await done(ids.svc2, 'senior')]) {
+      expect((await last('tasks.complete', own)).details.deputyIn).toBeUndefined();
+    }
+    expect((await last('tasks.assign', await done())).details.deputyIn).toBeUndefined();
+    await stop('hr', s.body.id);
+  });
+});
+
 describe.skipIf(!url)('кто назначает', () => {
   it('начальник — только на срок и только из утверждённого списка; себя — никто', async () => {
     expect((await standIn('chief', { personId: ids.senior, kind: 'deputy', endsAt: later(DAY) })).body.code).toBe('not_in_order');

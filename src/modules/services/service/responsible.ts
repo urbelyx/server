@@ -48,23 +48,23 @@ export async function dutyChain(db: Queryable, serviceId: string, at = new Date(
   return { chiefs, deputies, acceptors };
 }
 
-/** Полномочия начальников службы, которые на время замещения получает и заместитель (на всю организацию — нет). */
+/** Личные полномочия начальников по этой службе, которые при выдаче разрешили передать заместителю. */
 async function chiefPowers(db: Queryable, serviceId: string, chain: DutyChain, at: string): Promise<string[]> {
   const chiefs = new Set(chain.chiefs.map((p) => p.personId));
-  const held = (await inForce(db, { serviceId }, at)).filter((p) => p.serviceId === serviceId && chiefs.has(p.personId));
+  const held = (await inForce(db, { serviceId }, at)).filter((p) => p.serviceId === serviceId && p.toDeputy && chiefs.has(p.personId));
   return [...new Set(held.map((p) => p.kind).filter((k) => !STAND_IN_KINDS.includes(k)))];
 }
 
 /** Именные полномочия человека сейчас — вместе с ролями это его права (вход, http/authenticate.ts). */
 export async function standInsOf(db: Queryable, personId: string): Promise<HeldPower[]> {
   const at = new Date().toISOString();
-  const result: HeldPower[] = (await inForce(db, { personId }, at)).map(({ serviceId, kind }) => ({ serviceId, kind }));
+  const result: HeldPower[] = (await inForce(db, { personId }, at)).map(({ serviceId, kind }) => ({ serviceId, kind, asDeputy: kind === 'deputy' }));
   const deputyIn = result.filter((p) => p.kind === 'deputy').map((p) => p.serviceId!);
   for (const serviceId of new Set([...deputyIn, ...(await repo.orderedIn(db, personId))])) {
     const chain = await dutyChain(db, serviceId, at);
     if (!chain.deputies.some((p) => p.personId === personId)) continue;
-    if (!deputyIn.includes(serviceId)) result.push({ serviceId, kind: 'deputy' });
-    for (const kind of await chiefPowers(db, serviceId, chain, at)) result.push({ serviceId, kind });
+    if (!deputyIn.includes(serviceId)) result.push({ serviceId, kind: 'deputy', asDeputy: true });
+    for (const kind of await chiefPowers(db, serviceId, chain, at)) result.push({ serviceId, kind, asDeputy: true });
   }
   return result;
 }

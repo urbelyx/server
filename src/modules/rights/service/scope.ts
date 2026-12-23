@@ -1,4 +1,5 @@
 import { loadContract, type Grant, type Scope, type StandInSpec } from '../../../contract/index.ts';
+import { noteDeputy } from './acting.ts';
 import { grantsForRoles } from './grants.ts';
 import type { Principal } from './guard.ts';
 
@@ -45,14 +46,23 @@ export function servicesWith(me: Principal, permission: string): string[] {
   return [...new Set([...own, ...delegatedAt(me, permission).filter((id) => id !== null)])];
 }
 
+/** Право в этой службе есть у него как у заместителя — отметить для журнала. */
+function markDeputy(me: Principal, permission: string, serviceId: string): void {
+  const deputy = (me.standIns ?? []).some((s) => s.asDeputy && s.serviceId === serviceId && powerGrants(s.kind).includes(permission));
+  if (deputy) noteDeputy(me.userId, permission, serviceId);
+}
+
 /** Можно ли действовать с правом в этой службе: охват org — везде, service — только в своих службах. */
 export function allowsService(me: Principal, permission: string, serviceId: string): boolean {
+  markDeputy(me, permission, serviceId);
   return scopeOf(me, permission) === 'org' || servicesWith(me, permission).includes(serviceId);
 }
 
 /** Дано ли право в этой службе поимённо: замещением, поручением или полномочием на всю организацию. */
-export const delegatedIn = (me: Principal, permission: string, serviceId: string): boolean =>
-  delegatedAt(me, permission).some((id) => id === null || id === serviceId);
+export const delegatedIn = (me: Principal, permission: string, serviceId: string): boolean => {
+  markDeputy(me, permission, serviceId);
+  return delegatedAt(me, permission).some((id) => id === null || id === serviceId);
+};
 
 /**
  * Фильтр списка по охвату: null — видно всё в организации, иначе список служб.
