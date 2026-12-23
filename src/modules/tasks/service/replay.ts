@@ -1,16 +1,17 @@
 // Ответ на повтор операции. Сохранённая заявка — без данных жителя: к повтору её могли передать другому.
 import type { PoolClient } from 'pg';
 import { HttpError } from '../../../http/errors.ts';
-import type { Principal } from '../../rights/index.ts';
+import { allowsService, type Principal } from '../../rights/index.ts';
 import { briefOf } from '../repo/brief.ts';
 import { getTask, type Task } from '../repo/tasks.ts';
 import { canView } from './access.ts';
+import { one as handoverNow } from './handover-view.ts';
 import { viewOne } from './report-view.ts';
 
 /** Поля заявки с введённым текстом и сведениями о жителе. */
 const PRIVATE = [
   'title', 'description', 'address', 'applicantPhone', 'originalText', 'originalTopic', 'resultNote', 'cancelReason', 'returnReason',
-  'transferReason', 'fieldWork',
+  'transferReason', 'fieldWork', 'referral',
 ] as const satisfies readonly (keyof Task)[];
 
 const isTask = (v: unknown): v is Task => typeof v === 'object' && v !== null && 'applicantPhone' in v && 'assigneeId' in v;
@@ -20,9 +21,15 @@ const blank = (): Partial<Task> => ({ ...Object.fromEntries(PRIVATE.map((k) => [
 interface Report { id: string; chainId: string; changes: unknown[] }
 const isReport = (v: unknown): v is Report => typeof v === 'object' && v !== null && 'chainId' in v && 'changes' in v;
 
-/** Что запомнить: заявку и отчёт — без закрытых полей, остальное как есть. */
+/** Передача между службами: в ней краткие сведения о заявке — адрес и текст. */
+type Transfer = Awaited<ReturnType<typeof handoverNow>>;
+const isTransfer = (v: unknown): v is Transfer => typeof v === 'object' && v !== null && 'canSettle' in v && 'task' in v;
+const blankTransfer = (h: Transfer): Transfer => ({ ...h, task: { ...h.task, title: '', description: null, address: { text: '' } } });
+
+/** Что запомнить: заявку, отчёт и передачу — без закрытых полей, остальное как есть. */
 export function forStore(response: unknown): unknown {
   if (isTask(response)) return { ...response, ...blank() };
+  if (isTransfer(response)) return blankTransfer(response);
   return isReport(response) ? { ...response, changes: [], contentStamp: null, workTypeTitle: null } : response;
 }
 
@@ -36,12 +43,21 @@ async function reportNow(db: PoolClient, me: Principal, stored: Report): Promise
   }
 }
 
+/** Передача — какой её сейчас видит одна из двух служб или диспетчер; больше не видит — без адреса и текста. */
+async function transferNow(db: PoolClient, me: Principal, stored: Transfer): Promise<Transfer> {
+  if ([stored.fromServiceId, stored.toServiceId].some((id) => allowsService(me, 'tasks.view', id))) return handoverNow(db, me, stored.id);
+  const brief = await briefOf(db, stored.task.id);
+  const h = blankTransfer(stored);
+  return { ...h, task: { ...h.task, title: brief?.title ?? 'Заявка', address: { text: brief?.address ?? 'Адрес уточняется' } } };
+}
+
 /**
  * Что вернуть на повтор. Действие было выполнено, поэтому это не ошибка: кто видит заявку — получает её с нынешними
  * данными жителя, прежний исполнитель — краткий вид.
  */
 export async function forReplay(db: PoolClient, me: Principal, stored: unknown): Promise<unknown> {
   if (isReport(stored)) return reportNow(db, me, stored);
+  if (isTransfer(stored)) return transferNow(db, me, stored);
   if (!isTask(stored)) return stored;
   const now = await getTask(db, stored.id);
   if (now && canView(me, now)) return { ...stored, ...Object.fromEntries(PRIVATE.map((k) => [k, now[k]])) };

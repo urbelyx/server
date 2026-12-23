@@ -13,9 +13,9 @@ const sender: Sender = { send: async (m) => (m.token.startsWith('hp.') && sent.p
 const push = async () => { await runPush(t.appPool, sender, { warn: () => undefined }); await runSignals(t.appPool, sender, { warn: () => undefined }); };
 const call = (who: string, method: string, path: string, body?: unknown) => t.api.call(who, method, path, body);
 
-/** Запрос работника с ключом операции — так отправляет приложение, в том числе после связи. */
-async function keyed(path: string, key: string, body: object) {
-  const token = (t.api as unknown as { tokens: Map<string, string> }).tokens.get('worker');
+/** Запрос с ключом операции — так отправляет приложение, в том числе после связи. */
+async function keyed(path: string, key: string, body: object, who = 'worker') {
+  const token = (t.api as unknown as { tokens: Map<string, string> }).tokens.get(who);
   const res = await t.api.app.inject({ method: 'POST', url: path, payload: body, headers: { authorization: `Bearer ${token}`, 'idempotency-key': key } });
   return { status: res.statusCode, body: res.json(), text: res.body };
 }
@@ -34,6 +34,8 @@ beforeAll(async () => {
   await person('dispatcher', ['dispatcher']);
   await person('worker', ['worker'], 'a', 'worker');
   await person('next', ['worker'], 'b', 'worker');
+  await person('chief', ['chief'], 'b', 'chief');
+  await person('asker', ['chief'], 'a', 'chief');
   await call('worker', 'PUT', '/me/device', { provider: 'fcm', token: `hp.worker-token-${'a'.repeat(20)}` });
 });
 afterAll(async () => {
@@ -41,17 +43,19 @@ afterAll(async () => {
   await t?.close();
 });
 
+const created = async (): Promise<{ id: string; number: number }> => (await call('dispatcher', 'POST', '/tasks', {
+  workTypeId: ids.wt, title: 'Течь у Петрова', description: 'Петрова, тел. 9990001122, течёт стояк',
+  address: { text: 'ул. Выдуманная, 5', premise: '7' }, applicantPhone: '+79990001122',
+})).body;
+
 /** Исполнитель начал работу, заявку передали и назначили другому. */
 async function moved(before?: (id: string) => Promise<unknown>) {
-  const task = (await call('dispatcher', 'POST', '/tasks', {
-    workTypeId: ids.wt, title: 'Течь у Петрова', description: 'Петрова, тел. 9990001122, течёт стояк',
-    address: { text: 'ул. Выдуманная, 5', premise: '7' }, applicantPhone: '+79990001122',
-  })).body;
+  const task = await created();
   await call('dispatcher', 'POST', `/tasks/${task.id}/assign`, { assigneeId: ids.worker });
   await before?.(task.id);
   expect((await call('dispatcher', 'POST', `/tasks/${task.id}/transfer`, { serviceId: ids.b, reason: 'Их дом' })).status).toBe(200);
   expect((await call('dispatcher', 'POST', `/tasks/${task.id}/assign`, { assigneeId: ids.next })).status).toBe(200);
-  return task as { id: string; number: number };
+  return task;
 }
 
 describe.skipIf(!url)('прежний исполнитель после передачи', () => {
@@ -88,6 +92,22 @@ describe.skipIf(!url)('прежний исполнитель после пере
     const key = `key-${randomUUID()}`;
     const task = await moved(async (id) => expect((await keyed(`/tasks/${id}/start`, key, {})).text).toMatch(SECRET));
     const again = await keyed(`/tasks/${task.id}/start`, key, {});
+    expect(again.text).not.toMatch(SECRET);
+  });
+
+  it('ответ на просьбу о передаче: текст заявки с ключом не хранится, ушедший из службы его повтором не получит', async () => {
+    const task = await created();
+    const h = (await call('asker', 'POST', `/tasks/${task.id}/handovers`, { serviceId: ids.b, reason: 'Их дом' })).body;
+    const key = `key-${randomUUID()}`;
+    const decline = () => keyed(`/handovers/${h.id}/decline`, key, { reason: 'Не наш' }, 'chief');
+    await call('chief', 'GET', '/me');
+    expect((await decline()).text).toMatch(SECRET);
+    expect((await decline()).text).toMatch(SECRET);
+    const stored = await t.admin.query(`select response from core.operation_keys where key = $1`, [key]);
+    expect(JSON.stringify(stored.rows)).not.toMatch(SECRET);
+    await t.admin.query(`delete from core.service_members where person_id = $1`, [ids.chief]);
+    const again = await decline();
+    expect([again.status, again.body.state]).toEqual([200, 'dispute']);
     expect(again.text).not.toMatch(SECRET);
   });
 });
