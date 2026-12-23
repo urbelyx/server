@@ -1,5 +1,6 @@
 // Что делает с сигналом человек: принять, передать дальше, подтвердить аварию или снять пометку.
 import type { PoolClient } from 'pg';
+import { dbNow } from '../../../db/clock.ts';
 import { conflict, forbidden, notFound } from '../../../http/errors.ts';
 import { namesOf } from '../../people/index.ts';
 import { allowsService, type Principal } from '../../rights/index.ts';
@@ -25,7 +26,7 @@ async function lock(db: PoolClient, me: Principal, id: string): Promise<repo.Sig
 }
 
 async function markAccepted(db: PoolClient, me: Principal, s: repo.SignalRow): Promise<void> {
-  const now = new Date();
+  const now = new Date(await dbNow(db));
   const { signalRules } = await getOrgSettings(db);
   const { urgent } = await factsOf(db, s.taskId);
   const onDuty = (await onShift(db, [me.userId], now)).size > 0;
@@ -46,7 +47,7 @@ export async function accept(db: PoolClient, me: Principal, id: string) {
   return one(db, me, id);
 }
 
-const ctxOf = async (db: PoolClient, me: Principal) => ({ orgId: me.orgId, rules: (await getOrgSettings(db)).signalRules, now: new Date() });
+const ctxOf = async (db: PoolClient, me: Principal) => ({ orgId: me.orgId, rules: (await getOrgSettings(db)).signalRules, now: new Date(await dbNow(db)) });
 
 export async function release(db: PoolClient, me: Principal, id: string) {
   const s = await lock(db, me, id);
