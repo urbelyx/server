@@ -10,7 +10,7 @@ export async function notifyStatuses(db: PoolClient, orgId: string, limit = 200)
   for (const n of news) {
     const notice = statusNotice(n.number, n.title, n.status, n.resolution);
     if (notice) await enqueue(db, orgId, n.channel, n.chatId, [notice], n.taskId);
-    await markNotified(db, n.taskId, n.status);
+    await markNotified(db, n.taskId, n.resolution === 'outage' ? 'outage' : n.status);
   }
   return news.length;
 }

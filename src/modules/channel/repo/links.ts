@@ -35,13 +35,14 @@ export interface NewsRow {
   number: number;
   title: string;
   status: 'in_progress' | 'closed' | 'cancelled';
-  resolution: 'consultation' | 'solved_by_phone' | null;
+  resolution: 'consultation' | 'solved_by_phone' | 'outage' | null;
 }
 
 /**
  * Заявки, о которых жителю есть что сказать: сейчас в работе, закрыты или отменены, а он этого ещё не знает.
  * Сколько бы ни было других открытых заявок и как давно ни подана эта — она в выборке; сначала давние новости.
  * notified_status — последнее, о чём сказано: после возврата на доработку «взята в работу» не повторяется.
+ * outage — о связи с отключением сказано; если обращение потом направят на ремонт, новости о нём пойдут как обычно.
  * «Тихие» (перенесённые, только учёт) — никогда. Занятые другим запросом пропускаются.
  */
 export async function linksWithNews(db: Queryable, limit: number): Promise<NewsRow[]> {
@@ -50,6 +51,7 @@ export async function linksWithNews(db: Queryable, limit: number): Promise<NewsR
      from channel.task_links l join core.tasks t on t.id = l.task_id
      where l.notified_status not in ('closed', 'cancelled') and not t.quiet
        and t.status in ('in_progress', 'closed', 'cancelled') and t.status <> l.notified_status
+       and not (l.notified_status = 'outage' and coalesce(t.resolution_kind, '') = 'outage')
      order by t.updated_at, l.task_id limit $1 for update of l skip locked`,
     [limit],
   );

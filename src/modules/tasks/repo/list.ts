@@ -22,6 +22,10 @@ export interface TaskFilters {
   from?: string;
   to?: string;
   overdue?: boolean;
+  outageId?: string;
+  outageLink?: 'check' | 'linked';
+  /** Без обращений, ждущих проверки связи с отключением. */
+  noOutageCheck?: boolean;
   quiet?: boolean;
   needsAttention?: boolean;
   escalated?: boolean;
@@ -92,6 +96,10 @@ export function filters(w: Where, f: TaskFilters): void {
   if (f.assigneeId) w.add((n) => `assignee_id = ${n(f.assigneeId)}`);
   if (f.unassigned !== undefined) w.add(() => `assignee_id is ${f.unassigned ? '' : 'not '}null`);
   if (f.houseId) w.add((n) => `address->>'houseId' = ${n(f.houseId)}`);
+  if (f.outageId) w.add((n) => `outage_id = ${n(f.outageId)}`);
+  // Ждёт проверки — пока новая: отменённая или закрытая консультацией уже решена.
+  if (f.outageLink) w.add((n) => `(outage_link = ${n(f.outageLink)} and (outage_link <> 'check' or status = 'new'))`);
+  if (f.noOutageCheck) w.add(() => `outage_link is distinct from 'check'`);
   if (f.source) w.add((n) => `source_kind = ${n(f.source)}`);
   if (f.from) w.add((n) => `received_at >= ${n(f.from)}`);
   if (f.to) w.add((n) => `received_at < ${n(f.to)}`);

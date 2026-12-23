@@ -8,6 +8,7 @@ import * as repo from '../repo/tasks.ts';
 import { canAccept, canTake, canView, ensure } from './access.ts';
 import { notVisible } from './moved.ts';
 import { keepNote } from './notes.ts';
+import { ensureNotWaiting } from './outage-link.ts';
 import { fieldWorkOf, saveResult } from '../repo/field-work.ts';
 import { checkResult, type FieldResult } from './field-rules.ts';
 import { nextStatus, type Action } from './rules.ts';
@@ -24,6 +25,8 @@ const PERMISSION: Record<Exclude<Action, 'take'>, string> = {
 
 /** «Тихая» задача из прошлого — только учёт: в работу её не отдать, отменить можно. */
 const QUIET_ALLOWED: Action[] = ['cancel'];
+/** Пока связь с отключением не проверена, задачу можно только отменить или закрыть без выезда. */
+const OUTAGE_ALLOWED: Action[] = ['cancel', 'resolve'];
 
 /** Задачу уже изменил другой: человек видел старую версию. */
 export function checkVersion(task: repo.Task, expected: number | undefined): void {
@@ -69,6 +72,7 @@ async function act(
   if (task.quiet && !QUIET_ALLOWED.includes(action)) {
     throw conflict('Задача из прошлого — только учёт: её можно отменить, но не отдать в работу', 'quiet_task');
   }
+  if (!OUTAGE_ALLOWED.includes(action)) ensureNotWaiting(task);
   const status = nextStatus(action, task.status);
   const extra = await change(task);
   await repo.updateTask(db, id, { status, ...extra });

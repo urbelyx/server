@@ -1,4 +1,7 @@
 export { tasksRoutes } from './routes/tasks.ts';
+export type { TaskOutage } from './repo/tasks.ts';
+export { linkToOutage } from './service/outage-link.ts';
+export { outageTaskCounts } from './repo/outage-link.ts';
 export { runEscalation } from './service/escalation.ts';
 export { taskFromCall, type CallTaskInput, type CallOutcome, type CallState } from './service/from-call.ts';
 export { classifyByDictionary } from './service/classify.ts';

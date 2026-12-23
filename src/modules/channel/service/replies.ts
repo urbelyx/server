@@ -46,6 +46,8 @@ export const T = {
   /** Перед первым вопросом заявки, если в том же сообщении был и справочный вопрос. */
   faultToo: 'А о неисправности оформлю отдельную заявку.',
   /** Нет воды, света или тепла, житель спрашивает «когда дадут», а согласованного ответа нет. Сроки не придумываем. */
+  /** То же, но адрес ещё не назван: отключение проверим по нему. */
+  termByAddress: 'Проверю, есть ли по вашему адресу сведения об отключении. Если их нет, оформлю заявку.',
   noTerm: 'Когда включат, сказать не могу: сведений о сроках у меня нет. Оформлю заявку.',
   dropped: reply('Черновик заявки удалён.', [B.menu]),
   nothingToCancel: reply('Черновика заявки нет. Поданную заявку может отменить только диспетчер — позвоните в диспетчерскую.', [B.menu]),
@@ -87,7 +89,7 @@ export const STATUS_WORD: Record<string, string> = {
 
 export function myRequests(items: MyRequest[]): Reply {
   if (items.length === 0) return T.noRequests;
-  const lines = items.map((r) => `№${r.number} — ${r.title} (${r.addressText}): ${r.withoutVisit ? 'закрыта без выезда' : (STATUS_WORD[r.status] ?? r.status)}`);
+  const lines = items.map((r) => `№${r.number} — ${r.title} (${r.addressText}): ${r.outage ? 'связана с отключением' : r.withoutVisit ? 'закрыта без выезда' : (STATUS_WORD[r.status] ?? r.status)}`);
   const open = items.filter((r) => r.status !== 'closed' && r.status !== 'cancelled').slice(0, 5);
   const add = open.map((r) => [btn(`Дополнить №${r.number}`, `add:${r.number}`)]);
   return reply(['Ваши последние заявки:', ...lines].join('\n'), ...add, [B.newRequest], [B.menu]);
@@ -95,6 +97,9 @@ export function myRequests(items: MyRequest[]): Reply {
 
 /** Сообщение жителю о ходе работ. Только смена статуса, без имени исполнителя и без фото. */
 export function statusNotice(number: number, title: string, status: string, resolution: string | null = null): Reply | null {
+  if (status === 'closed' && resolution === 'outage') {
+    return reply(`Обращение №${number} (${title}) связано с отключением по вашему адресу. Когда ресурс восстановят, а у вас его не будет, напишите сюда.`, [B.my]);
+  }
   if (status === 'closed' && resolution) {
     const how = resolution === 'solved_by_phone' ? 'вопрос решён по телефону' : 'вам ответил диспетчер';
     return reply(`Заявка №${number} (${title}) закрыта без выезда мастера: ${how}. Если вопрос остался — напишите сюда.`, [B.my]);

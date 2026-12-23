@@ -5,15 +5,16 @@ import { workTypeForTopic } from '../../integration/index.ts';
 import { getOrgSettings, intakeAt } from '../../settings/index.ts';
 import { residentMeters, submitReading } from '../../readings/index.ts';
 import { agreedTopic, matchTopic, menuTopics } from '../../reference/index.ts';
-import { taskBriefs, taskFromMessenger } from '../../tasks/index.ts';
-import { addLink, residentLinks } from '../repo/links.ts';
+import { matchOutage, ownFault, type Resource } from '../../outages/index.ts';
+import { taskBriefs, taskFromMessenger, type TaskOutage } from '../../tasks/index.ts';
+import { addLink, markNotified, residentLinks } from '../repo/links.ts';
 import { verifiedPhone } from '../repo/residents.ts';
 import { dbAccountPorts } from './account-check.ts';
 import { dbTalkPorts, photosWithRequest } from './requests.ts';
 import { kindTitle, type ProblemKind } from './problem.ts';
 import { clip } from './text.ts';
 import { messengerTopic } from './topic-code.ts';
-import type { Draft, Ports } from './types.ts';
+import type { Draft, OutageAnswer, OutageInfo, Ports } from './types.ts';
 
 export interface DialogRef {
   orgId: string;
@@ -26,12 +27,19 @@ export interface DialogRef {
 
 const HAZARD_LINE = { yes: 'Житель: есть опасность или ущерб.', unknown: 'Опасность: житель не знает — уточнить.', no: null };
 
+/** Отключение по адресу есть, но жалоба под него не подходит — чтобы диспетчер и мастер это видели. */
+const OUTAGE_LINE: Partial<Record<OutageAnswer, string>> = {
+  own: 'По дому действует отключение, но житель пишет, что так только у него.',
+  part: 'По дому действует отключение, но житель пишет, что так только в подъезде или по стояку.',
+};
+
 function description(d: Draft): string {
   const lines = [clip(d.problem ?? '', 1500)];
   if (d.common) lines.push('Место: подъезд, подвал или двор.');
   const hz = d.hazard ? HAZARD_LINE[d.hazard] : null;
   if (hz) lines.push(hz);
   if (d.aiHazard && d.hazard !== 'yes') lines.push('Помощник (ИИ): возможна опасность — уточнить.');
+  if (d.outage?.answer && d.outage.answer in OUTAGE_LINE) lines.push(OUTAGE_LINE[d.outage.answer]!);
   if (d.kind && d.kindByAi) lines.push('Вид неисправности определил помощник (ИИ) — проверить.');
   lines.push('Подано жителем через мессенджер.');
   return lines.join('\n');
@@ -43,17 +51,56 @@ export async function workTypeOf(db: PoolClient, kind: ProblemKind, text: string
   return (await workTypeForTopic(db, 'messenger', topic)) ?? (topic !== kind ? workTypeForTopic(db, 'messenger', kind) : null);
 }
 
-async function submit(db: PoolClient, ref: DialogRef, d: Draft, seq: number) {
+const RESOURCE: Partial<Record<ProblemKind, Resource>> = {
+  no_water: 'cold_water', no_hot_water: 'hot_water', no_heating: 'heating', weak_heating: 'heating', no_electricity: 'electricity',
+};
+
+async function activeOutage(db: PoolClient, kind: ProblemKind | null, houseId: string) {
+  const resource = kind ? RESOURCE[kind] : undefined;
+  return resource ? matchOutage(db, { resource, houseId, at: new Date().toISOString() }) : null;
+}
+
+async function outageInfo(db: PoolClient, kind: ProblemKind, houseId: string): Promise<OutageInfo | null> {
+  const m = await activeOutage(db, kind, houseId);
+  if (!m) return null;
+  const { outage: o } = m;
+  return { id: o.id, resource: o.resource, planned: o.kind === 'planned', reason: o.reason, until: o.plannedEndAt, overdue: m.overdue, part: m.fit === 'part' };
+}
+
+/**
+ * Как заявка соотносится с отключением. Проверяется заново в той же транзакции, что и сохранение: отключение могли завершить,
+ * а могли и подтвердить, пока житель отвечал, — тогда решает диспетчер.
+ */
+async function linkFor(db: PoolClient, d: Draft): Promise<{ outage: TaskOutage; attention: string } | null> {
+  const answer = d.outage?.answer;
+  if (answer === 'own' || answer === 'part' || d.hazard === 'yes' || d.aiHazard || ownFault(d.problem)) return null;
+  const m = await activeOutage(db, d.kind, d.house!.houseId);
+  return m ? { outage: { id: m.outage.id, link: 'check' }, attention: m.overdue ? 'outage_overdue' : 'outage_check' } : null;
+}
+
+type Link = { outage: TaskOutage; attention?: string } | null;
+
+async function save(db: PoolClient, ref: DialogRef, d: Draft, seq: number, link: Link) {
   const workTypeId = d.kind ? await workTypeOf(db, d.kind, d.problem ?? '') : null;
   const taskId = await taskFromMessenger(db, ref.orgId, ref.actorId, {
     sourceId: `${ref.channel}:${ref.dialogId}:${seq}`, receivedAt: new Date().toISOString(), workTypeId,
     fallbackTitle: kindTitle(d.kind), text: description(d),
     originalText: d.problem ?? undefined, hazard: d.hazard === 'yes' ? 'reported' : null,
-    address: { houseId: d.house!.houseId, text: d.house!.text, premise: d.flat }, applicantPhone: d.phone,
+    address: { houseId: d.house!.houseId, text: d.house!.text, premise: d.flat }, applicantPhone: d.phone, ...link,
   });
   const number = await addLink(db, ref.orgId, { taskId, channel: ref.channel, chatId: ref.chatId, residentId: ref.residentId });
+  // О связи с отключением бот говорит сразу — отдельного сообщения «закрыта» не нужно.
+  if (link?.outage.link === 'linked') await markNotified(db, taskId, 'outage');
   await photosWithRequest(db, ref, taskId, d.photos ?? []);
   return { number };
+}
+
+const submit = async (db: PoolClient, ref: DialogRef, d: Draft, seq: number) => save(db, ref, d, seq, await linkFor(db, d));
+
+async function report(db: PoolClient, ref: DialogRef, d: Draft, seq: number) {
+  const m = await activeOutage(db, d.kind, d.house!.houseId);
+  if (!m || m.overdue || m.fit === 'part') return null;
+  return save(db, ref, d, seq, { outage: { id: m.outage.id, link: 'linked' } });
 }
 
 async function myRequests(db: PoolClient, residentId: string) {
@@ -61,7 +108,7 @@ async function myRequests(db: PoolClient, residentId: string) {
   const briefs = new Map((await taskBriefs(db, links.map((l) => l.taskId))).map((b) => [b.id, b]));
   return links.flatMap((l) => {
     const b = briefs.get(l.taskId);
-    return b ? [{ number: l.number, title: b.title, status: b.status, addressText: b.addressText, withoutVisit: b.resolution !== null }] : [];
+    return b ? [{ number: l.number, title: b.title, status: b.status, addressText: b.addressText, withoutVisit: b.resolution !== null, outage: b.resolution === 'outage' }] : [];
   });
 }
 
@@ -75,6 +122,8 @@ export function dbPorts(db: PoolClient, ref: DialogRef): Ports {
     topic: (code) => agreedTopic(db, code),
     topics: () => menuTopics(db),
     submit: (d, seq) => submit(db, ref, d, seq),
+    outage: (kind, houseId) => outageInfo(db, kind, houseId),
+    report: (d, seq) => report(db, ref, d, seq),
     myRequests: () => myRequests(db, ref.residentId),
     readingMeters: async () => (await residentMeters(db, ref.residentId)).map((m) => ({
       id: m.id, label: [m.service, m.serialNumber ? `№${m.serialNumber}` : null, m.premise ? `кв. ${m.premise}` : null].filter(Boolean).join(', '),

@@ -6,6 +6,7 @@ import type { Principal } from '../../rights/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, ensure } from './access.ts';
+import { ensureNotWaiting } from './outage-link.ts';
 import { notVisible } from './moved.ts';
 import { joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { resolveService } from './insert.ts';
@@ -55,6 +56,7 @@ export async function classify(
   }
   ensure(me, 'tasks.assign', task);
   checkTriage(me, task);
+  ensureNotWaiting(task);
   if (task.status !== 'new') throw conflict('Вид работ меняется только у задачи в очереди', 'bad_status');
   const wt = await getWorkType(db, input.workTypeId);
   if (!wt) throw badRequest('Вид работ не найден');

@@ -4,6 +4,7 @@
 import type pg from 'pg';
 import { runAuthCleanup } from '../modules/auth/index.ts';
 import { runAccountJobs, runHouseChatJobs, runPhotoCleanup } from '../modules/channel/index.ts';
+import { runOutageChecks } from '../modules/outages/index.ts';
 import { runPush, senderFromEnv } from '../modules/push/index.ts';
 import { runSignals } from '../modules/signals/index.ts';
 import { runEscalation } from '../modules/tasks/index.ts';
@@ -17,6 +18,8 @@ export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) =
     { name: 'escalation', everyMs: 60_000, run: (p) => runEscalation(p) },
     // Сигналы идут и без уведомлений на телефон: их видно в панели и приложении.
     { name: 'signals', everyMs: 5_000, run: (p) => runSignals(p, sender, log) },
+    // Срок отключения прошёл или неизвестен — попросить ответственного уточнить.
+    { name: 'outages', everyMs: 60_000, run: (p) => runOutageChecks(p) },
     { name: 'auth-cleanup', everyMs: 3_600_000, run: (p) => runAuthCleanup(p) },
     // Привязки счетов жителей и напоминания о поверке (напоминания — только при двух галочках организации).
     { name: 'resident-accounts', everyMs: 3_600_000, run: (p) => runAccountJobs(p) },

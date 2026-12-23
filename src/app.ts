@@ -25,6 +25,7 @@ import { getOrgSettings, settingsRoutes } from './modules/settings/index.ts';
 import { housesRoutes } from './modules/houses/index.ts';
 import { referenceRoutes } from './modules/reference/index.ts';
 import { noticesRoutes } from './modules/notices/index.ts';
+import { outagesRoutes } from './modules/outages/index.ts';
 import { servicesRoutes } from './modules/services/index.ts';
 import { signalsRoutes } from './modules/signals/index.ts';
 import { tasksRoutes } from './modules/tasks/index.ts';
@@ -126,6 +127,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(integrationRoutes, ctx);
   app.register(settingsRoutes, ctx);
   app.register(noticesRoutes, ctx);
+  app.register(outagesRoutes, ctx);
   app.register(housesRoutes, ctx);
   app.register(channelRoutes, ctx);
   app.register(referenceRoutes, ctx);

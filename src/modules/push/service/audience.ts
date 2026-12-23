@@ -13,7 +13,7 @@ export interface Delivery {
 
 /** Разовые события. Авария, просрочка, неизвестная тема и приёмка — сигналы (modules/signals): их принимают и повторяют. */
 export const ACTIONS = [
-  'tasks.created', 'tasks.assign', 'tasks.classify', 'tasks.transfer', 'tasks.return', 'tasks.resident_message',
+  'tasks.created', 'tasks.assign', 'tasks.classify', 'tasks.transfer', 'tasks.outage_repair', 'tasks.return', 'tasks.resident_message',
 ];
 
 const ids = (list: StaffRef[]) => list.map((p) => p.id);
@@ -29,6 +29,7 @@ async function delivered(db: PoolClient, task: PushBrief, d: Record<string, unkn
   const assignee = typeof d.assigneeId === 'string' ? d.assigneeId : null;
   if (assignee) return { kind: 'assigned', to: [assignee] };
   if (d.attentionReason === 'unknown_topic' || d.attentionReason === 'no_area') return null; // это работа диспетчера в панели
+  if (d.outageLink) return null; // ждёт проверки связи с отключением — тоже диспетчер
   if (task.status !== 'new') return null;
   return { kind: 'unassigned', to: await leads(db, task.serviceId, 'tasks.assign') };
 }
@@ -39,6 +40,7 @@ export async function deliveryFor(db: PoolClient, e: RecentEntry, task: PushBrie
     case 'tasks.created':
     case 'tasks.classify':
     case 'tasks.transfer':
+    case 'tasks.outage_repair':
       return delivered(db, task, d);
     case 'tasks.assign':
       return typeof d.assigneeId === 'string' ? { kind: 'assigned', to: [d.assigneeId] } : null;

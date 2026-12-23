@@ -11,7 +11,12 @@ export interface TaskAddress {
   entrance?: string | null;
 }
 
-export type ResolutionKind = 'consultation' | 'solved_by_phone';
+export type ResolutionKind = 'consultation' | 'solved_by_phone' | 'outage';
+/** check — ждёт проверки диспетчером, linked — связь с отключением подтверждена. */
+export interface TaskOutage {
+  id: string;
+  link: 'check' | 'linked';
+}
 
 export interface Task {
   id: string;
@@ -51,6 +56,7 @@ export interface Task {
   externalState: string | null;
   resultNote: string | null;
   resolution: ResolutionKind | null;
+  outage: TaskOutage | null;
   cancelReason: string | null;
   returnReason: string | null;
   transferReason: string | null;
@@ -82,6 +88,7 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   escalation_level as "escalationLevel", escalated_at as "escalatedAt", started_at as "startedAt",
   due_at as "dueAt", received_at as "receivedAt", emergency_group as "emergencyGroup", external_due_at as "externalDueAt",
   external_state as "externalState", result_note as "resultNote", resolution_kind as resolution,
+  case when outage_id is not null then json_build_object('id', outage_id, 'link', outage_link) end as outage,
   cancel_reason as "cancelReason", return_reason as "returnReason", transfer_reason as "transferReason",
   created_at as "createdAt", closed_at as "closedAt", ${FIELD_WORK_JSON} as "fieldWork", ${SIGNAL_FIELDS}
   from core.tasks`;
@@ -89,7 +96,7 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
 export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
-  | 'emergencyGroup' | 'quiet' | 'residentWaiting' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'cancelReason'
+  | 'emergencyGroup' | 'quiet' | 'residentWaiting' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'outage' | 'cancelReason'
   | 'returnReason' | 'transferReason' | 'fieldWork' | 'hazard' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
 > & {
   createdAt: string;
@@ -98,6 +105,8 @@ export type NewTask = Omit<
   hazard?: HazardKind | null;
   originalText?: string | null;
   originalTopic?: string | null;
+  outage?: TaskOutage | null;
+  resolution?: ResolutionKind | null;
   /** Задача создаётся уже закрытой (например, консультация, закрытая диспетчером). */
   closed?: boolean;
 };
@@ -107,12 +116,13 @@ export async function insertTask(db: Queryable, orgId: string, t: NewTask): Prom
     `insert into core.tasks (org_id, work_type_id, title, description, address, applicant_phone, service_id, status,
        source_kind, source_external_id, assignee_id, needs_attention, attention_reason, due_at, external_due_at,
        external_state, received_at, created_at, closed_at, ai_created, reports,
-       hazard, original_text, original_topic)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, case when $19 then now() end, $20, $21, $22, $23, $24)
+       hazard, original_text, original_topic, outage_id, outage_link, resolution_kind)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, case when $19 then now() end, $20, $21, $22, $23, $24, $25, $26, $27)
      returning id`,
     [orgId, t.workTypeId, t.title, t.description, t.address, t.applicantPhone, t.serviceId, t.status, t.source.kind,
       t.source.externalId, t.assigneeId, t.needsAttention, t.attentionReason, t.dueAt, t.externalDueAt, t.externalState, t.receivedAt, t.createdAt,
-      t.closed ?? false, t.aiCreated ?? false, t.reports ?? 1, t.hazard ?? null, t.originalText ?? null, t.originalTopic ?? null],
+      t.closed ?? false, t.aiCreated ?? false, t.reports ?? 1, t.hazard ?? null, t.originalText ?? null, t.originalTopic ?? null,
+      t.outage?.id ?? null, t.outage?.link ?? null, t.resolution ?? null],
   );
   return rows[0]!.id;
 }

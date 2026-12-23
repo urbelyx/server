@@ -6,6 +6,7 @@ import type { Principal } from '../../rights/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
+import { ensureNotWaiting } from './outage-link.ts';
 import { ensure } from './access.ts';
 import { checkTriage } from './triage.ts';
 import { decideDelivery, dueAt, statusRu } from './rules.ts';
@@ -29,6 +30,7 @@ export async function transfer(db: PoolClient, me: Principal, id: string, input:
   checkTriage(me, task);
   if (task.quiet) throw conflict('Задача из прошлого — только учёт: её можно отменить, но не передать', 'quiet_task');
   if (!OPEN.includes(task.status)) throw conflict(`Задача ${statusRu(task.status)} — передать нельзя`, 'bad_status');
+  ensureNotWaiting(task);
   const service = await getService(db, input.serviceId);
   if (!service) throw badRequest('Служба не найдена');
   ensure(me, 'tasks.assign', { serviceId: service.id, assigneeId: null });

@@ -19,7 +19,7 @@ const BUTTON_STEPS = new Set<DialogState['step']>(['hazard', 'house_choice', 'co
 /** Темы справки, которые важнее заявки даже без вопроса: этим занимаются другие организации или абонентский отдел. */
 const REFERENCE_FIRST = new Set(['intercom', 'garbage', 'billing', 'recalculation', 'meter_readings', 'documents', 'capremont']);
 
-/** Темы про отключения: отключение по адресу ядру неизвестно, поэтому жалоба рядом с вопросом — всегда заявка (владелец, 23.12.2026). */
+/** Темы про отключения: справка не знает адреса, поэтому жалоба рядом с вопросом — всегда заявка (владелец, 23.12.2026). */
 const OUTAGE_TOPICS = new Set(['water_outage', 'heating_season']);
 const RESOURCE_KINDS = new Set<ProblemKind | null>(['no_water', 'no_hot_water', 'no_heating', 'weak_heating', 'no_electricity']);
 const ASKS_WHEN = /(?:когда|до\s+скольки|скоро\s+ли).{0,40}(?:дадут|включ|подключ|появ|будет|верн|восстанов)|как\s+долго|надолго/u;
@@ -109,7 +109,7 @@ async function withoutDraft(ports: Ports, state: DialogState, resident: Resident
   if (problem || p.houses.length > 0) {
     const draft = merge(emptyDraft(), p, 'problem', hint);
     const out = advance({ ...state, draft }, resident);
-    return ASKS_WHEN.test(n) && RESOURCE_KINDS.has(draft.kind) ? introduce(out, T.noTerm) : out;
+    return ASKS_WHEN.test(n) && RESOURCE_KINDS.has(draft.kind) ? introduce(out, draft.house ? T.noTerm : T.termByAddress) : out;
   }
   if (asked) {
     const fallback = await ports.topic('fallback');

@@ -24,6 +24,9 @@ export interface MessengerTaskInput {
   originalText?: string;
   hazard?: HazardKind | null;
   reports?: number;
+  outage?: repo.TaskOutage | null;
+  /** Почему нужен человек, если тема распознана (outage_check, outage_overdue). */
+  attention?: string;
 }
 
 /** Создать задачу. Вид работ не определён — задача в очереди службы по умолчанию с пометкой unknown_topic. */
@@ -36,7 +39,8 @@ export async function taskFromMessenger(db: PoolClient, orgId: string, actorId: 
     workTypeId: wt?.id ?? null, service, title: wt?.title ?? m.fallbackTitle, description: m.text, address: m.address,
     applicantPhone: m.applicantPhone, source: { kind: 'messenger', externalId: m.sourceId },
     dueAt: dueAt(received, wt?.dueMinutes ?? DAY_MIN), receivedAt: m.receivedAt, externalDueAt: null,
-    aiCreated: m.aiCreated, reports: m.reports, originalText: m.originalText, hazard: m.hazard, attention: wt ? undefined : 'unknown_topic',
+    aiCreated: m.aiCreated, reports: m.reports, originalText: m.originalText, hazard: m.hazard, outage: m.outage,
+    attention: m.attention ?? (wt ? undefined : 'unknown_topic'),
   });
 }
 

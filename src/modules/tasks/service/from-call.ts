@@ -23,6 +23,8 @@ export interface CallTaskInput {
   applicantPhone: string | null;
   externalDueAt: string | null;
   state: CallState;
+  /** По адресу во время звонка действовало отключение названного ресурса: на проверку диспетчеру. */
+  outage?: { id: string; overdue: boolean } | null;
 }
 
 export type CallOutcome = { taskId: string; result: 'created' | 'updated' | 'unchanged' };
@@ -49,12 +51,14 @@ async function createFromCall(
 ): Promise<string> {
   const service = await resolveService(db, wt, c.serviceId);
   const received = new Date(c.receivedAt);
+  const outage = closed ? null : c.outage;
   return insertPlanned(db, orgId, actorId, {
     workTypeId: wt?.id ?? null, service, title: titleWithHint(wt?.title ?? c.topicLabel, c.hint), description: c.text, address: c.address,
     applicantPhone: c.applicantPhone, source: { kind: 'call', externalId: c.sourceId },
     dueAt: wt ? dueAt(received, wt.dueMinutes) : (c.externalDueAt ?? dueAt(received, DAY_MIN)), receivedAt: c.receivedAt,
     externalDueAt: c.externalDueAt, externalState: c.state, originalTopic: c.topicLabel, finalStatus: closed ? 'closed' : undefined,
-    attention: !wt ? 'unknown_topic' : !c.serviceId && service.isDefault ? 'no_area' : undefined,
+    outage: outage ? { id: outage.id, link: 'check' } : null,
+    attention: outage ? (outage.overdue ? 'outage_overdue' : 'outage_check') : !wt ? 'unknown_topic' : !c.serviceId && service.isDefault ? 'no_area' : undefined,
   });
 }
 

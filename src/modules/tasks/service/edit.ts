@@ -31,7 +31,7 @@ export function addressLine(a: repo.TaskAddress): string {
  * а служба та, что ядро само выбрало для прежнего дома. Иначе служба остаётся (её выбрал человек).
  */
 async function serviceAfterMove(db: PoolClient, task: repo.Task, houseId: string | null): Promise<string | null> {
-  if (task.status !== 'new' || task.assigneeId || task.quiet) return null;
+  if (task.status !== 'new' || task.assigneeId || task.quiet || task.outage) return null;
   const wt = task.workTypeId ? await getWorkType(db, task.workTypeId) : null;
   const before = await resolveService(db, wt, null, task.address.houseId ?? null);
   if (before.id !== task.serviceId) return null;

@@ -21,6 +21,21 @@ export interface HouseRef {
 
 export type HazardAnswer = 'yes' | 'no' | 'unknown';
 
+export type OutageAnswer = 'house' | 'own' | 'part' | 'check';
+
+/** Подтверждённое отключение по адресу жителя. */
+export interface OutageInfo {
+  id: string;
+  resource: 'cold_water' | 'hot_water' | 'heating' | 'electricity' | 'gas';
+  planned: boolean;
+  reason: string;
+  /** Срок восстановления; null — неизвестен. */
+  until: Date | null;
+  overdue: boolean;
+  /** Отключена только часть дома: попадает ли туда житель, неизвестно. */
+  part: boolean;
+}
+
 /** Черновик заявки: бот спрашивает только то, чего не хватает. */
 export interface Draft {
   problem: string | null;
@@ -36,12 +51,15 @@ export interface Draft {
   kindByAi?: boolean;
   /** Помощник видит возможную опасность — пометка для диспетчера (вопрос жителю задают правила). */
   aiHazard?: boolean;
+  /** По адресу действует отключение: какое и что ответил житель. check — срок прошёл, решает диспетчер. */
+  outage?: { id: string; answer: OutageAnswer | null };
   /** Номера присланных фото. */
   photos?: string[];
 }
 
 export type Step =
   | 'idle' | 'problem' | 'address' | 'house_choice' | 'flat' | 'phone' | 'hazard' | 'confirm'
+  | 'outage_scale'
   | 'acc_phone' | 'acc_number' | 'acc_amount' | 'acc_reading'
   | 'note' | 'rate_comment' | 'jeu';
 
@@ -99,6 +117,8 @@ export interface MyRequest {
   addressText: string;
   /** Закрыта без выезда мастера. */
   withoutVisit?: boolean;
+  /** Связана с известным отключением. */
+  outage?: boolean;
 }
 
 export interface FoundHouse {
@@ -137,6 +157,10 @@ export interface Ports extends AccountPorts, TalkPorts {
   topic(code: string): Promise<Answer | null>;
   topics(): Promise<{ code: string; title: string }[]>;
   submit(draft: Draft, seq: number): Promise<{ number: number }>;
+  /** Действующее отключение того, на что жалуется житель, по его дому. */
+  outage(kind: ProblemKind, houseId: string): Promise<OutageInfo | null>;
+  /** Сохранить обращение и связать с отключением, без заявки на ремонт. null — отключение уже завершили. */
+  report(draft: Draft, seq: number): Promise<{ number: number } | null>;
   myRequests(): Promise<MyRequest[]>;
   /** Действующие приборы на подтверждённых счетах жителя. */
   readingMeters(): Promise<{ id: string; label: string }[]>;

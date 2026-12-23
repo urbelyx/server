@@ -31,7 +31,7 @@ export async function houseRequests(
   const { rows } = await db.query<HouseRequest>(
     `select id, emergency_group as "group", reports, status in ('new', 'assigned', 'in_progress') as open,
        ${CONFIRMED('core.tasks')} as confirmed from core.tasks
-     where house_id = $1::uuid and received_at between $2 and $3 and status <> 'cancelled' and not quiet and ${IS_REQUEST}
+     where house_id = $1::uuid and received_at between $2 and $3 and status <> 'cancelled' and not quiet and outage_link is null and ${IS_REQUEST}
      order by received_at, id for update`,
     [houseId, from, to],
   );

@@ -4,6 +4,7 @@ import type { ResolutionKind } from '../repo/tasks.ts';
 import * as actions from '../service/actions.ts';
 import { history } from '../service/history.ts';
 import { reassign, type ReassignInput } from '../service/reassign.ts';
+import { sendToRepair } from '../service/outage-link.ts';
 import { addProgress, listNotes } from '../service/notes.ts';
 import * as tasks from '../service/tasks.ts';
 import { transfer, type TransferInput } from '../service/transfer.ts';
@@ -37,6 +38,9 @@ export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   );
   app.post<{ Params: Tid; Body?: V }>('/tasks/:taskId/take', opts('takeTask'), async (req) =>
     acting(ctx, req, `take:${req.params.taskId}`, (db, me) => actions.take(db, me, req.params.taskId, req.body?.expectedVersion)),
+  );
+  app.post<{ Params: Tid; Body: V }>('/tasks/:taskId/outage-repair', opts('sendOutageTaskToRepair'), async (req) =>
+    acting(ctx, req, `outage-repair:${req.params.taskId}`, (db, me) => sendToRepair(db, me, req.params.taskId, req.body.expectedVersion)),
   );
   app.get<{ Params: Tid }>('/tasks/:taskId/notes', opts('listTaskNotes'), async (req) =>
     inOrg(ctx, req, (db, me) => listNotes(db, me, req.params.taskId)),

@@ -7,6 +7,7 @@ interface TaskRef {
   assigneeId: string | null;
   status?: string;
   quiet?: boolean;
+  outage?: { link: string } | null;
 }
 
 /** Может ли сотрудник действовать с правом над задачей: own — только своя, service — своей службы, org — любая. */
@@ -36,7 +37,7 @@ export function canTake(me: Principal, task: TaskRef): boolean {
   return (
     hasPermission(me.roles, 'tasks.complete') &&
     me.memberships.some((m) => m.serviceId === task.serviceId) &&
-    task.status === 'new' && task.assigneeId === null && !task.quiet
+    task.status === 'new' && task.assigneeId === null && !task.quiet && task.outage?.link !== 'check'
   );
 }
 

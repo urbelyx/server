@@ -18,7 +18,7 @@ export const CAUSES = {
   overdue: { holds: `${OPEN} and t.due_at <= $1 and not ${URGENT}`, opens: `t.due_at >= o.signals_since` },
   not_taken: {
     holds: `${OPEN} and t.escalation_level = 1 and t.status <> 'in_progress' and t.due_at > $1 and not ${URGENT}
-      and coalesce(t.attention_reason, '') not in ('unknown_topic', 'no_area')`,
+      and coalesce(t.attention_reason, '') not in ('unknown_topic', 'no_area', 'outage_check', 'outage_overdue')`,
     opens: `t.escalated_at >= o.signals_since`,
   },
   unclassified: {
@@ -111,7 +111,8 @@ export async function sweep(db: Queryable, now: Date): Promise<void> {
 }
 
 /** Действия, по которым видно, что делом занимаются. */
-const PROGRESS = ['tasks.assign', 'tasks.take', 'tasks.start', 'tasks.edit', 'tasks.note', 'tasks.transfer', 'tasks.classify'];
+const PROGRESS = ['tasks.assign', 'tasks.take', 'tasks.start', 'tasks.edit', 'tasks.note', 'tasks.transfer', 'tasks.classify',
+  'tasks.outage_repair'];
 
 /** Сдвинулось ли дело с прошлой проверки: авария — работы идут или закончены; срок и «не взяли» — человек что-то сделал. */
 export async function isMoving(db: Queryable, s: { kind: string; subjectId: string; taskId: string | null }, since: Date): Promise<boolean> {

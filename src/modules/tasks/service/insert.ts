@@ -40,6 +40,8 @@ export interface Planned {
   finalStatus?: 'closed' | 'cancelled';
   /** Причина, по которой нужен человек, без доставки исполнителю (например, unknown_topic). */
   attention?: string;
+  /** По адресу действует отключение: check — на проверку диспетчеру, linked — житель подтвердил, что нет во всём доме. */
+  outage?: repo.TaskOutage | null;
   /** Создал помощник (ИИ) по домовому чату; сколько обращений за задачей стоит. */
   aiCreated?: boolean;
   reports?: number;
@@ -70,7 +72,8 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   // Склеенный дом (миграция 0034) ведёт к главному: бот и старые ссылки могут помнить прежний номер.
   const given = planned.address.houseId;
   const houseId = given ? await canonicalHouseId(db, given) : await resolveHouse(db, planned.address.text);
-  const p = { ...planned, address: { ...planned.address, houseId } };
+  const p: Planned = { ...planned, address: { ...planned.address, houseId } };
+  if (p.outage?.link === 'linked') p.finalStatus = 'closed';
   const d = await delivery(db, p);
   const hazard = hazardOf(p);
   const id = await repo
@@ -78,15 +81,16 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
       workTypeId: p.workTypeId, title: p.title, description: p.description, address: p.address,
       applicantPhone: p.applicantPhone, serviceId: p.service.id, source: p.source, ...d, dueAt: p.dueAt,
       externalDueAt: p.externalDueAt, externalState: p.externalState ?? null, receivedAt: p.receivedAt, createdAt: new Date().toISOString(), closed: Boolean(p.finalStatus),
-      aiCreated: p.aiCreated, reports: p.reports, hazard,
+      aiCreated: p.aiCreated, reports: p.reports, hazard, outage: p.outage, resolution: p.outage?.link === 'linked' ? 'outage' : null,
       originalText: p.originalText ?? p.description, originalTopic: p.originalTopic ?? p.title,
     })
     .catch((e) => Promise.reject(fromDbError(e) ?? e));
   const details = {
     serviceId: p.service.id, delivery: p.service.deliveryMode, assigneeId: d.assigneeId, source: p.source.kind,
-    status: d.status, attentionReason: d.attentionReason, ...(hazard ? { hazard } : {}), ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
+    status: d.status, attentionReason: d.attentionReason, ...(hazard ? { hazard } : {}), ...(p.outage ? { outageId: p.outage.id, outageLink: p.outage.link } : {}), ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
-  if (houseId && !p.ownWork) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
+  // Обращения об известном отключении сами по себе «возможную аварию» не создают.
+  if (houseId && !p.ownWork && !p.outage) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
   return id;
 }
