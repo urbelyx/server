@@ -1,5 +1,5 @@
 import { forbidden, HttpError } from '../../../http/errors.ts';
-import { allowsService, delegatedIn, hasPermission, roleScopeOf, servicesWith, type Principal } from '../../rights/index.ts';
+import { allowsService, delegatedIn, hasPermission, roleScopeOf, serviceFilter, servicesWith, type Principal } from '../../rights/index.ts';
 import type { ListScope } from '../repo/list.ts';
 
 interface TaskRef {
@@ -63,8 +63,8 @@ export const canView = (me: Principal, task: TaskRef) => allows(me, 'tasks.view'
 
 /** Фильтр списка задач по охвату tasks.view. */
 export function listScope(me: Principal): ListScope {
+  if (serviceFilter(me, 'tasks.view') === null) return { serviceIds: null, assigneeId: null };
   const scope = roleScopeOf(me, 'tasks.view');
-  if (scope === 'org') return { serviceIds: null, assigneeId: null };
   const serviceIds = servicesWith(me, 'tasks.view');
   if (scope === 'service') return { serviceIds, assigneeId: null };
   return serviceIds.length ? { serviceIds, assigneeId: me.userId, either: true } : { serviceIds: null, assigneeId: me.userId };
