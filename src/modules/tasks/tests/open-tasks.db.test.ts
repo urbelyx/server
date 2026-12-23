@@ -25,6 +25,8 @@ beforeAll(async () => {
 afterEach(async () => {
   if (!url) return;
   await k.clear();
+  // Прежние заявки остаются у взявших и нашлись бы поиском.
+  await k.t.admin.query(`update core.tasks set assignee_id = null where org_id = $1`, [k.orgId]);
   await k.t.admin.query(`delete from core.duty_shifts where person_id = $1`, [k.ids.late]);
   await k.t.admin.query(`delete from core.absences where org_id = $1`, [k.orgId]);
   await k.call('chief', 'PUT', `/people/${k.ids.late}/availability`, { availability: 'available' });

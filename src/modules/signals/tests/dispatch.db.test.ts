@@ -19,7 +19,7 @@ const log = { warn: () => undefined };
 const phones = async () => {
   sent = [];
   await runPushFor(k.t.appPool, k.orgId, sender, log);
-  await runForOrg(k.t.appPool, k.orgId, sender, log, new Date());
+  await runForOrg(k.t.appPool, k.orgId, sender, log);
   return sent.sort();
 };
 const open = async (id: string): Promise<string[]> =>

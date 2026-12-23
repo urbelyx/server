@@ -80,7 +80,9 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
     // Другой дом — другая работа: согласившийся на прежний адрес должен решить заново. Квартира и текст подбор не меняют.
     await restartDispatch(db, me.orgId, me.userId, id, true);
   }
-  const details = { changes, ...(danger ? { hazard: danger } : {}), ...(serviceId ? { fromServiceId: task.serviceId, serviceId, assigneeId } : {}) };
+  const details = {
+    changes, ...(danger ? { hazard: danger } : {}), ...(serviceId ? { fromServiceId: task.serviceId, serviceId, assigneeId } : {}),
+  };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });
   if (danger && !moved && task.address.houseId) await joinAfterClassify(db, me.orgId, me.userId, id, task.address.houseId);
   return (await repo.getTask(db, id))!;
