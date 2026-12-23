@@ -9,7 +9,7 @@ import * as repo from '../repo/signals.ts';
 import { factsOf, isMoving, servicesOfGroup } from '../repo/sweep.ts';
 import { dropTriage } from '../repo/triage.ts';
 import { dueAfter, isWorkTime, nextWorkTime, plus } from './clock.ts';
-import { find, reserve, type About } from './who.ts';
+import { find, reserve, wakes, type About } from './who.ts';
 
 /** Личный сигнал вне смены человека: проверить снова через четверть часа. */
 const RECHECK_MINUTES = 15;
@@ -47,11 +47,11 @@ type Plan =
   | { step: number; people: Recipient[]; noDuty: boolean; unreached: boolean };
 
 /** Кому идти сейчас: нужная ступень, а если там никого нет — следующая, и так до конца порядка. */
-async function plan(db: PoolClient, s: repo.SignalRow, rule: SignalRule, about: About, ctx: Ctx, wide: boolean): Promise<Plan> {
+async function plan(db: PoolClient, s: repo.SignalRow, rule: SignalRule, about: About, ctx: Ctx, wide: boolean, awake: boolean): Promise<Plan> {
   const last = rule.steps.length - 1;
   const repeating = s.step >= last;
   const from = s.bumped ? Math.max(s.step, 0) : Math.min(s.step + 1, last);
-  const working = isWorkTime(ctx.rules, ctx.now);
+  const working = isWorkTime(ctx.rules, ctx.now) || awake;
   let noDuty = false;
   let night = false;
   for (let step = from; step <= last; step++) {
@@ -78,7 +78,7 @@ async function plan(db: PoolClient, s: repo.SignalRow, rule: SignalRule, about: 
 async function advance(db: PoolClient, s: repo.SignalRow, ctx: Ctx, wide = false): Promise<void> {
   const { about, urgent } = await aboutOf(db, s, ctx.now);
   const rule = ruleOf(ctx.rules, s.kind, urgent);
-  const p = await plan(db, s, rule, about, ctx, wide);
+  const p = await plan(db, s, rule, about, ctx, wide, wakes(s.kind, urgent));
   if ('wait' in p) return repo.postpone(db, s.id, p.wait);
   const round = await repo.saveStep(db, s.id, { step: p.step, nextAt: dueAfter(rule, p.step, ctx.now), noDuty: p.noDuty, unreached: p.unreached });
   await addRecipients(db, ctx.orgId, s.id, p.step, round, p.people, ctx.now);

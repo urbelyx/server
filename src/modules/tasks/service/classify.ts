@@ -5,7 +5,8 @@ import type { Service } from '../../services/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
-import { allows, ensure } from './access.ts';
+import { allows, ensure, ensureDirect } from './access.ts';
+import { closeOpen } from './handover-note.ts';
 import { ensureNotWaiting } from './outage-link.ts';
 import { notVisible } from './moved.ts';
 import { deliveryOf } from './deliver.ts';
@@ -37,6 +38,7 @@ async function apply(
     workTypeId: wt.id, serviceId: service.id, dueAt: dueAt(new Date(task.receivedAt), wt.dueMinutes), ...d,
     title, quiet: extra?.quiet ?? false,
   });
+  if (service.id !== task.serviceId) await closeOpen(db, { orgId, userId: actorId }, task.id);
   const details = { from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId, quiet: extra?.quiet ?? false, ...(d.dispatch ? { dispatch: true } : {}) };
   await record(db, { orgId, actorId, action: 'tasks.classify', objectType: 'task', objectId: task.id, details });
   await restartDispatch(db, orgId, actorId, task.id, d.dispatch && !isUrgent(task));
@@ -66,7 +68,7 @@ export async function classify(
   const wt = await getWorkType(db, input.workTypeId);
   if (!wt) throw badRequest('Вид работ не найден');
   const { service, attention } = await placeFor(db, wt, input.serviceId, task.address.houseId);
-  ensure(me, 'tasks.assign', { serviceId: service.id, assigneeId: null });
+  ensureDirect(me, task.serviceId, service.id);
   if (input.serviceId) await refuseArea(db, service, task.address.houseId, wt.id);
   // «Тихая» задача из прошлого остаётся тихой: иначе срок от старой даты сразу поднял бы её к начальству.
   await apply(db, me.orgId, me.userId, task, wt, service, task.quiet ? { quiet: true } : { attention });

@@ -11,6 +11,7 @@ import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
 import { closeDispatch, isUrgent } from './dispatch.ts';
+import { closeOpen } from './handover-note.ts';
 import { nextStatus } from './rules.ts';
 
 export interface ReferralInput {
@@ -54,6 +55,7 @@ async function close(db: PoolClient, w: { orgId: string; actorId: string | null;
   const details = { from: task.status, to: status, assigneeId: task.assigneeId, resolution: RESOLUTION[i.kind], partnerId: partner.id };
   await record(db, { orgId: w.orgId, actorId: w.actorId, action: 'tasks.referral', objectType: 'task', objectId: task.id, details });
   if (task.status === 'new') await closeDispatch(db, w.orgId, w.actorId, task.id, 'referral');
+  await closeOpen(db, { orgId: w.orgId, userId: w.actorId }, task.id);
 }
 
 export async function refer(db: PoolClient, me: Principal, id: string, i: ReferralInput): Promise<repo.Task> {

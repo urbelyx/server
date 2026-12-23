@@ -17,7 +17,7 @@ beforeAll(async () => {
   await k.person('lead', ['dispatcher']);
   await k.powers('lead', null);
   await k.ok('admin', 'PUT', '/integration/topic-codes', { items: [{ connector: 'accounting', topicCode: 'ВОДА', workTypeId: k.ids.wt }] });
-  await k.ok('admin', 'PATCH', '/settings', { taskOffers: true });
+  await k.ok('admin', 'PATCH', '/settings', { taskOffers: true, emergencyThreshold: 100 });
   await k.ok('admin', 'PATCH', `/services/${k.ids.b}`, { deliveryMode: 'on_duty' });
   await k.ok('admin', 'PATCH', `/work-types/${k.ids.wt}`, { specialties: ['plumber'] });
   await k.person('worker', ['worker'], k.ids.b, 'worker');
@@ -53,6 +53,22 @@ describe.skipIf(!url)('подбор исполнителя', () => {
   });
 });
 
+describe.skipIf(!url)('передача между службами', () => {
+  const handover = async (id: string) => (await k.sql(`select h.state, count(s.*) filter (where s.ended_at is null)::int as signals
+    from core.task_handovers h left join core.signals s on s.subject_id = h.id where h.task_id = $1 group by h.id`, [id])).rows;
+  const ask = (id: string) => k.call('chief', 'POST', `/tasks/${id}/handovers`, { serviceId: k.ids.power, reason: 'Это электрики' });
+
+  it('пока связь не проверена, передать нельзя; подтвердили связь — открытая просьба и её сигнал закрыты', async () => {
+    await k.person('chief', ['chief'], k.ids.b);
+    const { id } = await k.phone('h4', 'нет воды');
+    expect(await ask(id)).toMatchObject({ status: 409, body: { code: 'outage_check' } });
+    await repair(id);
+    expect((await ask(id)).status).toBe(201);
+    await k.ok('disp', 'POST', `/outages/${water.id}/tasks`, { taskIds: [id] });
+    expect(await handover(id)).toEqual([{ state: 'closed', signals: 0 }]);
+  });
+});
+
 describe.skipIf(!url)('дом другой организации', () => {
   it('жалоба остаётся у диспетчера и до проверки связи, и после «на ремонт»', async () => {
     await k.foreignHouse('h4');
@@ -68,6 +84,17 @@ describe.skipIf(!url)('дом другой организации', () => {
     const { id } = await k.phone('h4', 'нет воды');
     await k.ok('disp', 'POST', `/outages/${water.id}/tasks`, { taskIds: [id] });
     expect(await k.task(id)).toMatchObject({ status: 'closed', resolution: 'outage', needsAttention: false });
+  });
+});
+
+describe.skipIf(!url)('контакты другой организации', () => {
+  it('дали контакты — открытая просьба о передаче закрыта вместе с заявкой', async () => {
+    const t = await k.ok('disp', 'POST', '/tasks', { workTypeId: k.ids.wt, title: 'Нет воды', address: { houseId: k.ids.h4, text: 'ул. Выдуманная, 18' } });
+    await k.sql(`update core.tasks set service_id = $2 where id = $1`, [t.id, k.ids.b]);
+    expect((await k.call('chief', 'POST', `/tasks/${t.id}/handovers`, { serviceId: k.ids.power, reason: 'Это электрики' })).status).toBe(201);
+    const { rows } = await k.sql(`select id from core.partner_orgs where org_id = $1`, [k.orgId]);
+    await k.ok('disp', 'POST', `/tasks/${t.id}/referral`, { kind: 'contacts', partnerId: rows[0].id });
+    expect((await k.sql(`select state from core.task_handovers where task_id = $1`, [t.id])).rows).toEqual([{ state: 'closed' }]);
   });
 });
 

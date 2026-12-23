@@ -8,8 +8,9 @@ import { updateReport, WAITING, type ReportRow } from '../repo/reports.ts';
 import { updateTask, type Task } from '../repo/tasks.ts';
 import { canView } from './access.ts';
 import { acceptedAs } from '../../services/index.ts';
-import { closeDispatch } from './dispatch.ts';
 import { ensureMayAccept, isInterested, mayReview } from './acceptors.ts';
+import { closeDispatch } from './dispatch.ts';
+import { closeOpen } from './handover-note.ts';
 import { keepReportNote } from './notes.ts';
 import { log, noteOf, photosComplete } from './report-flow.ts';
 import { askReviewers, stopAsking } from './report-signals.ts';
@@ -73,7 +74,9 @@ async function closeBy(db: PoolClient, me: Principal, task: Task, r: ReportRow):
   }
   await keepReportNote(db, r.orgId, task.id, noteOf(r));
   await updateTask(db, task.id, { status: 'closed', closed: true, needsAttention: false, resultNote: r.text });
-  await closeDispatch(db, me.orgId, me.userId, task.id, 'closed'); // работа сделана — предложения другим исчезают
+  // Отвечать на передачу и предлагать исполнителям больше нечего.
+  await closeOpen(db, me, task.id);
+  await closeDispatch(db, r.orgId, me.userId, task.id, 'report_accepted');
 }
 
 export async function accept(db: PoolClient, me: Principal, id: string, choice?: CurrentWork) {

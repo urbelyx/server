@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import type { RecentEntry } from '../../journal/index.ts';
 import { staffOfService, type StaffRef } from '../../people/index.ts';
 import { hasPermission } from '../../rights/index.ts';
-import { dutyChain } from '../../services/index.ts';
+import { dispatchersAt, dutyChain } from '../../services/index.ts';
 import { stillOffered, type PushBrief } from '../../tasks/index.ts';
 import type { PushKind } from './kinds.ts';
 
@@ -15,7 +15,7 @@ export interface Delivery {
 /** Разовые события. Авария, просрочка, неизвестная тема и приёмка — сигналы (modules/signals): их принимают и повторяют. */
 export const ACTIONS = [
   'tasks.created', 'tasks.assign', 'tasks.classify', 'tasks.transfer', 'tasks.outage_repair', 'tasks.return', 'tasks.resident_message',
-  'tasks.offered', 'tasks.offers_closed',
+  'tasks.offered', 'tasks.offers_closed', 'tasks.handover_emergency', 'tasks.handover_worker', 'tasks.handover_kept',
 ];
 
 const idsIn = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
@@ -39,13 +39,22 @@ async function delivered(db: PoolClient, task: PushBrief, d: Record<string, unkn
   if (d.outageLink) return null; // ждёт проверки связи с отключением — тоже диспетчер
   if (DISPATCHER_ONLY.has(String(d.attentionReason))) return null;
   if (task.status !== 'new') return null;
-  if (task.hazard) return null; // об опасности уже зовёт сигнал «авария» (modules/signals)
   if (d.dispatch === true) return null; // раздаёт подбор: людей позовёт его сигнал, если никто не примет
+  if (task.hazard) return null; // об опасности уже зовёт сигнал «авария» (modules/signals)
   return { kind: 'unassigned', to: await leads(db, task.serviceId, 'tasks.assign') };
+}
+
+/** Передача между службами. Просьбу и спор ведут сигналы; здесь — прежний исполнитель, просивший и авария диспетчеру. */
+async function handoverDelivery(db: PoolClient, e: RecentEntry): Promise<Delivery> {
+  const text = (v: unknown) => (typeof v === 'string' ? [v] : []);
+  if (e.action === 'tasks.handover_worker') return { kind: 'handover_moved', to: text(e.details.formerId) };
+  if (e.action === 'tasks.handover_kept') return { kind: 'handover_kept', to: text(e.details.requestedBy) };
+  return { kind: 'handover_emergency', to: (await dispatchersAt(db)).personIds };
 }
 
 export async function deliveryFor(db: PoolClient, e: RecentEntry, task: PushBrief): Promise<Delivery | null> {
   const d = e.details;
+  if (e.action.startsWith('tasks.handover_')) return handoverDelivery(db, e);
   switch (e.action) {
     case 'tasks.created':
     case 'tasks.classify':

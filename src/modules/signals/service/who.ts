@@ -17,6 +17,9 @@ export interface About {
   at: Date;
 }
 
+/** Передача аварийной заявки не ждёт утра, как и сама авария. */
+export const wakes = (kind: SignalKind, urgent: boolean): boolean => urgent && (kind === 'transfer_request' || kind === 'transfer_dispute');
+
 export interface Found {
   people: Recipient[];
   /** Дежурного диспетчера не было, хотя порядок его требует. */

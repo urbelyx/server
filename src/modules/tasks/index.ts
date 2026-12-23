@@ -3,6 +3,7 @@ export type { TaskOutage } from './repo/tasks.ts';
 export { linkToOutage } from './service/outage-link.ts';
 export { outageTaskCounts } from './repo/outage-link.ts';
 export { runEscalation } from './service/escalation.ts';
+export { runHandovers } from './service/handover-view.ts';
 export { runDispatch } from './service/dispatch-run.ts';
 export { resumeDispatch } from './service/deliver.ts';
 export { closeDispatch } from './service/dispatch.ts';

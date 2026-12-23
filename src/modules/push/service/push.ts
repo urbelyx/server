@@ -66,11 +66,10 @@ export async function sendTo(db: PoolClient, sender: Sender, people: string[], d
 
 async function handle(db: PoolClient, orgId: string, e: RecentEntry, task: PushBrief | undefined, sender: Sender, log: PushLog) {
   if (!(await claim(db, orgId, e.id))) return 0;
+  // Отзыв предложения убирает уведомление с телефона — нужен и по уже закрытой заявке.
   // Отчёт важен и по закрытой, и по отменённой заявке: он как раз пришёл после этого.
   const report = REPORT_ACTIONS.includes(e.action);
-  // Отзыв предложения убирает уведомление с телефона — нужен и по уже закрытой заявке.
-  const always = report || e.action === 'tasks.offers_closed';
-  if (!task || task.quiet || (!always && SILENT.has(task.status))) return 0;
+  if (!task || task.quiet || (!report && e.action !== 'tasks.offers_closed' && SILENT.has(task.status))) return 0;
   const deliveries = report ? await reportDeliveries(db, e, task) : [await deliveryFor(db, e, task)].filter((d): d is Delivery => !!d);
   const reportId = report ? String(e.details.reportId) : undefined;
   let sent = 0;

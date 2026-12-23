@@ -1,4 +1,4 @@
-import { forbidden } from '../../../http/errors.ts';
+import { forbidden, HttpError } from '../../../http/errors.ts';
 import { allowsService, delegatedIn, hasPermission, roleScopeOf, serviceFilter, servicesWith, type Principal } from '../../rights/index.ts';
 import { isRunning } from './dispatch-rules.ts';
 import type { ListScope } from '../repo/list.ts';
@@ -29,6 +29,24 @@ export function ensure(me: Principal, permission: string, task: TaskRef): void {
 export function canAccept(me: Principal, task: TaskRef): boolean {
   const chief = me.memberships.some((m) => m.serviceId === task.serviceId && m.position === 'chief');
   return (chief && hasPermission(me.roles, 'tasks.confirm')) || delegatedIn(me, 'tasks.confirm', task.serviceId);
+}
+
+/** Просить о передаче и отвечать на неё за службу: её начальник или действующий заместитель (решение владельца 23.12). */
+export function canHandOver(me: Principal, serviceId: string): boolean {
+  const chief = me.memberships.some((m) => m.serviceId === serviceId && m.position === 'chief');
+  return (chief && hasPermission(me.roles, 'tasks.handover')) || delegatedIn(me, 'tasks.handover', serviceId);
+}
+
+export const handoverServices = (me: Principal): string[] => servicesWith(me, 'tasks.handover').filter((id) => canHandOver(me, id));
+
+/** Диспетчер: решает споры и передаёт сразу, без подтверждения. */
+export const settlesHandovers = (me: Principal): boolean => roleScopeOf(me, 'tasks.handover') === 'org';
+
+/** Служба меняется в обход подтверждения — так может только диспетчер. */
+export function ensureDirect(me: Principal, from: string, to: string): void {
+  if (from !== to && !settlesHandovers(me)) {
+    throw new HttpError(403, 'needs_confirmation', 'В другую службу заявка уходит после её согласия. Попросите о передаче');
+  }
 }
 
 /**

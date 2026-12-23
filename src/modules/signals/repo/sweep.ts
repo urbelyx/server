@@ -79,7 +79,11 @@ async function followService(db: Queryable, at: string): Promise<void> {
     `update core.signals s set service_id = t.service_id, step = -1, next_at = $1::timestamptz, accepted_by = null, accepted_at = null,
        accepted_on_duty = false from core.tasks t
      where s.ended_at is null and t.id = s.task_id and s.service_id <> t.service_id
-       and s.kind in ('overdue', 'not_taken', 'review', 'not_accepted', 'needs_manual')`, [at]);
+       and s.kind in ('overdue', 'not_taken', 'review', 'not_accepted', 'needs_manual', 'report_review')`, [at]);
+  // Аварийный сигнал не прерывается: меняется только служба, дальше по порядку он идёт уже её начальнику.
+  await db.query(
+    `update core.signals s set service_id = t.service_id from core.tasks t
+     where s.ended_at is null and t.id = s.task_id and s.service_id <> t.service_id and s.kind = 'emergency'`);
 }
 
 /**

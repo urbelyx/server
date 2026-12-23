@@ -149,3 +149,36 @@ describe.skipIf(!url)('другие входы и правки', () => {
     expect(await withOrg(t.appPool, orgId, (db) => placeOfHouse(db, house.uk!, null))).toEqual({ serviceId: null, attention: 'foreign_house' });
   });
 });
+
+describe.skipIf(!url)('передача между службами', () => {
+  const reason = 'Стояк в подвале';
+  const ask = (taskId: string) => call('chiefavar', 'POST', `/tasks/${taskId}/handovers`, { serviceId: id.z1, reason });
+  const foreign = async () => (await call('disp', 'POST', '/tasks', {
+    workTypeId: id.hot, title: 'Проверка', address: { houseId: house.uk, text: 'Выдуманная' }, serviceId: id.avar })).body.id as string;
+
+  it('чужой дом в участок не попадёт ни просьбой, ни согласием, ни решением спора; свой попадёт', async () => {
+    for (const [name, serviceId] of [['chiefavar', id.avar], ['chiefz', id.z1]] as const) {
+      const p = (await call('admin', 'POST', '/people', { name: `Тест ${name}`, roles: ['chief'], memberships: [{ serviceId, position: 'chief' }] })).body.id;
+      await t.api.enroll('admin', p, name);
+    }
+    const task = await foreign();
+    await block(true);
+    expect(await ask(task)).toMatchObject({ status: 409, body: { code: 'foreign_house' } });
+    await block(false);
+    const asked = await ask(task);
+    expect(asked).toMatchObject({ status: 201, body: { state: 'waiting' } });
+    // Пока ждали ответа, запрет включили.
+    await block(true);
+    const step = (who: string, name: string, body?: object) => call(who, 'POST', `/handovers/${asked.body.id}/${name}`, body);
+    expect(await step('chiefz', 'accept')).toMatchObject({ status: 409, body: { code: 'foreign_house' } });
+    expect((await call('disp', 'GET', `/tasks/${task}`)).body).toMatchObject({ serviceId: id.avar, handover: { state: 'waiting' } });
+    expect(await step('chiefz', 'decline', { reason: 'Дом не наш' })).toMatchObject({ status: 200, body: { state: 'dispute' } });
+    expect(await step('disp', 'settle', { serviceId: id.z1, reason })).toMatchObject({ status: 409, body: { code: 'foreign_house' } });
+    expect(await step('disp', 'settle', { serviceId: id.avar, reason })).toMatchObject({ status: 200, body: { state: 'settled' } });
+
+    const own = (await call('disp', 'POST', '/tasks', {
+      workTypeId: id.hot, title: 'Проверка', address: { houseId: house.two, text: 'Выдуманная' }, serviceId: id.avar })).body.id;
+    const fine = await ask(own);
+    expect(await call('chiefz', 'POST', `/handovers/${fine.body.id}/accept`)).toMatchObject({ status: 200, body: { state: 'accepted' } });
+  });
+});

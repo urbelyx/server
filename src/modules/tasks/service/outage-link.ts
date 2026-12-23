@@ -13,6 +13,7 @@ import { lockVisible } from './actions.ts';
 import { deliveryOf } from './deliver.ts';
 import { closeDispatch, isUrgent, restartDispatch } from './dispatch.ts';
 import { checkEmergency, recheckEmergencyGroups } from './emergency.ts';
+import { closeOpen } from './handover-note.ts';
 import { notOurs } from './insert.ts';
 import { dueAt, statusRu } from './rules.ts';
 
@@ -35,6 +36,7 @@ export async function linkToOutage(
   }
   await setLinked(db, id, outageId);
   await closeDispatch(db, me.orgId, me.userId, id, 'outage');
+  await closeOpen(db, me, id);
   if (task.emergencyGroup) await recheckEmergencyGroups(db, [task.emergencyGroup]);
   const details = { from: task.status, to: 'closed', outageId, resolution: 'outage' };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.outage_link', objectType: 'task', objectId: id, details });

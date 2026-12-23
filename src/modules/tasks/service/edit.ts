@@ -8,6 +8,7 @@ import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
+import { closeOpen } from './handover-note.ts';
 import { placeFor, type Place } from './insert.ts';
 import { deliveryOf } from './deliver.ts';
 import { isUrgent, restartDispatch } from './dispatch.ts';
@@ -65,6 +66,7 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
   await repo.setTextFields(db, id, address, description);
   let assigneeId: string | null = null;
   if (place) {
+    if (place.service.id !== task.serviceId) await closeOpen(db, me, id);
     const d = await deliveryOf(db, place.service, place.attention);
     await repo.setService(db, id, place.service.id, d);
     assigneeId = d.assigneeId;

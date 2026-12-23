@@ -65,6 +65,8 @@ export interface Task {
   createdAt: string;
   closedAt: string | null;
   fieldWork: unknown;
+  /** Открытая передача в другую службу. */
+  handover: { id: string; state: string; toServiceId: string; toServiceName: string; respondBy: string | null } | null;
   referral: unknown;
   /** Кому звонок передала внешняя система: факт, а не признак аварии. */
   externalRoute: string | null;
@@ -101,6 +103,9 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   case when outage_id is not null then json_build_object('id', outage_id, 'link', outage_link) end as outage,
   cancel_reason as "cancelReason", return_reason as "returnReason", transfer_reason as "transferReason",
   created_at as "createdAt", closed_at as "closedAt", ${FIELD_WORK_JSON} as "fieldWork", ${SIGNAL_FIELDS},
+  (select json_build_object('id', h.id, 'state', h.state, 'toServiceId', h.to_service_id, 'respondBy', h.respond_by,
+     'toServiceName', (select s.title from core.services s where s.id = h.to_service_id))
+   from core.task_handovers h where h.task_id = core.tasks.id and h.state in ('waiting', 'dispute')) as handover,
   ${REFERRAL_JSON} as referral, ${EXTERNAL_ROUTE} as "externalRoute",
   coalesce(complexity, (select w.complexity from core.work_types w where w.id = core.tasks.work_type_id), 2)::int as complexity,
   complexity is not null as "complexityManual",
@@ -113,7 +118,7 @@ export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
   | 'emergencyGroup' | 'quiet' | 'residentWaiting' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'outage' | 'cancelReason'
-  | 'returnReason' | 'transferReason' | 'fieldWork' | 'referral' | 'externalRoute' | 'dispatch' | 'complexity' | 'complexityManual' | 'hazard' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
+  | 'returnReason' | 'transferReason' | 'fieldWork' | 'handover' | 'referral' | 'externalRoute' | 'dispatch' | 'complexity' | 'complexityManual' | 'hazard' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
 > & {
   createdAt: string;
   aiCreated?: boolean;
@@ -152,6 +157,12 @@ export async function getTaskForUpdate(db: Queryable, id: string): Promise<Task 
 export async function getTask(db: Queryable, id: string): Promise<Task | null> {
   const { rows } = await db.query<Task>(`${SELECT} where id = $1`, [id]);
   return rows[0] ?? null;
+}
+
+export async function getTasks(db: Queryable, ids: string[]): Promise<Map<string, Task>> {
+  if (!ids.length) return new Map();
+  const { rows } = await db.query<Task>(`${SELECT} where id = any($1)`, [ids]);
+  return new Map(rows.map((t) => [t.id, t]));
 }
 
 export interface TaskChange {
@@ -240,11 +251,16 @@ export interface Transfer {
   reason: string;
 }
 
-/** Передать задачу в другую службу: исполнитель и подъём заново, причина остаётся у задачи. */
+/**
+ * Передать задачу в другую службу: исполнитель заново, причина остаётся у задачи. «Не взяли» считается заново,
+ * подъём по аварии и просрочке (уровень 2 и выше) остаётся.
+ */
 export async function setTransfer(db: Queryable, id: string, t: Transfer): Promise<void> {
   await db.query(
     `update core.tasks set service_id = $2, work_type_id = $3, title = $4, due_at = $5, status = $6, assignee_id = $7,
-       needs_attention = $8, attention_reason = $9, transfer_reason = $10, escalation_level = 0, escalated_at = null,
+       needs_attention = $8, attention_reason = $9, transfer_reason = $10,
+       escalation_level = case when escalation_level >= 2 then escalation_level else 0 end,
+       escalated_at = case when escalation_level >= 2 then escalated_at end,
        started_at = null, triage_by = null, triage_at = null, updated_at = now()
      where id = $1`,
     [id, t.serviceId, t.workTypeId, t.title, t.dueAt, t.status, t.assigneeId, t.needsAttention, t.attentionReason, t.reason],

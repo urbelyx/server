@@ -2,8 +2,9 @@
 // заблокированном экране). В уведомлении нет адреса, телефона, имени и текста жителя — только номер и вид работ.
 import type { PushBrief } from '../../tasks/index.ts';
 
-export type PushKind = 'assigned' | 'unassigned' | 'returned' | 'login_request' | 'device_pending' | 'resident_reply'
-  | 'offer' | 'offer_closed' | 'report_arrived' | 'report_accepted' | 'report_rejected' | 'report_closed';
+export type PushKind = 'assigned' | 'unassigned' | 'returned' | 'login_request' | 'device_pending' | 'resident_reply' | 'offer' | 'offer_closed'
+  | 'handover_emergency' | 'handover_moved' | 'handover_kept'
+  | 'report_arrived' | 'report_accepted' | 'report_rejected' | 'report_closed';
 
 interface Spec {
   title: string;
@@ -17,6 +18,9 @@ export const KINDS: Record<PushKind, Spec> = {
   assigned: { title: 'Новая заявка', lockText: 'Новая заявка', highPriority: true, ttlSeconds: 24 * HOUR },
   unassigned: { title: 'Заявка без исполнителя', lockText: 'Заявка без исполнителя', highPriority: false, ttlSeconds: 12 * HOUR },
   returned: { title: 'Заявку вернули на доработку', lockText: 'Заявку вернули', highPriority: true, ttlSeconds: 24 * HOUR },
+  handover_emergency: { title: 'Аварийную заявку передают', lockText: 'Аварийную заявку передают', highPriority: true, ttlSeconds: 2 * HOUR },
+  handover_moved: { title: 'Заявку передали другой службе', lockText: 'Заявку передали', highPriority: true, ttlSeconds: 24 * HOUR },
+  handover_kept: { title: 'Заявка осталась у вашей службы', lockText: 'Заявка осталась у вас', highPriority: false, ttlSeconds: 12 * HOUR },
   // Вид и канал «Ответы жителей» в приложении уже есть.
   resident_reply: { title: 'Житель написал по заявке', lockText: 'Сообщение жителя', highPriority: true, ttlSeconds: 24 * HOUR },
   // Предложение исполнителю: первым принял — твоя. Кто не успел, у того уведомление убирает offer_closed (без показа).
@@ -36,7 +40,7 @@ export function pushData(kind: PushKind, task: PushBrief, sentAt = new Date(), r
   return {
     type: kind,
     channel: kind,
-    // Бывший исполнитель заявку не видит — ему открывается отчёт; предложение открывает список предложений.
+    // Бывший исполнитель заявку не видит — ему открывается отчёт.
     screen: reportId ? 'report' : kind === 'offer' || kind === 'offer_closed' ? 'offers' : 'task',
     ...(reportId ? { reportId } : {}),
     title: `${spec.title} №${task.number}`,
