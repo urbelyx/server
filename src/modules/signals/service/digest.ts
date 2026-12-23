@@ -1,6 +1,7 @@
 // Сводка директору: раз в сутки одно уведомление с числами, сам список — в панели и приложении.
 import type pg from 'pg';
 import type { PoolClient } from 'pg';
+import { dbNow } from '../../../db/clock.ts';
 import { withOrg } from '../../../db/pool.ts';
 import { forbidden } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
@@ -28,7 +29,7 @@ async function collect(db: PoolClient, rules: SignalRules, now: Date) {
 /** Сводка сейчас — тому, кто видит задачи всей организации. */
 export async function digest(db: PoolClient, me: Principal) {
   if (roleScopeOf(me, 'tasks.view') !== 'org') throw forbidden();
-  return collect(db, (await getOrgSettings(db)).signalRules, new Date());
+  return collect(db, (await getOrgSettings(db)).signalRules, new Date(await dbNow(db)));
 }
 
 function text(d: Awaited<ReturnType<typeof collect>>): string {
