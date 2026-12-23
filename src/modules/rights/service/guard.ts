@@ -8,6 +8,8 @@ export type StandInKind = 'deputy' | 'acceptance';
 export interface HeldPower {
   serviceId: string | null;
   kind: string;
+  /** Действует как заместитель начальника: само замещение и переданные вместе с ним полномочия. */
+  asDeputy?: boolean;
 }
 
 /** Кто делает запрос: сотрудник организации. Заполняется при входе (src/http/authenticate.ts). */
