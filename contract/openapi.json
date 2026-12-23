@@ -5086,7 +5086,7 @@
       "post": {
         "operationId": "confirmTask",
         "summary": "Подтвердить выполнение и закрыть",
-        "description": "Свою работу принять нельзя при любой должности и любых ролях: если вошедший — исполнитель задачи\nили сам отметил её выполненной, ответ 403 `own_work`. Вернуть свою работу на доработку можно.\n",
+        "description": "Свою работу принять нельзя при любой должности и любых ролях: если вошедший — исполнитель задачи\nили сам отметил её выполненной, ответ 403 `own_work`. Вернуть свою работу на доработку можно.\nПо заявке идёт авария — 409 `emergency_active`: сначала человек решает, устранена ли она (`POST /signals/{signalId}/resolve`).\n",
         "tags": [
           "tasks"
         ],
@@ -5552,9 +5552,75 @@
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmergencyEnd"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Пометка снята",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals/{signalId}/resolve": {
+      "post": {
+        "operationId": "resolveEmergency",
+        "summary": "Авария устранена",
+        "description": "Только для вида emergency. Человек решил, что опасности больше нет: сигнал всей группы обращений заканчивается.\nЗаявки остаются, пометка опасности на них — история; ремонт может продолжаться. Новая опасность откроет новый сигнал.\nПока авария не устранена и не снята (`dismiss`), работу по заявке принять нельзя — 409 `emergency_active`.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SignalId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmergencyEnd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Авария закончена",
             "content": {
               "application/json": {
                 "schema": {
@@ -12732,7 +12798,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed (не авария),\nemergency_resolved (авария устранена)\n"
           },
           "actorId": {
             "oneOf": [
@@ -13353,6 +13419,14 @@
             "type": "boolean",
             "description": "Аварию подтвердил человек"
           },
+          "dangerAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда в последний раз назвали новую опасность. Верните в `resolve` и `dismiss`"
+          },
           "reports": {
             "type": "integer",
             "minimum": 1,
@@ -13490,6 +13564,20 @@
             "items": {
               "$ref": "#/components/schemas/DigestItem"
             }
+          }
+        }
+      },
+      "EmergencyEnd": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "dangerAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "`Signal.dangerAt` из карточки, которую видел человек. За это время назвали новую опасность — 409 `new_danger`, ничего не меняется\n"
           }
         }
       },

@@ -31,7 +31,7 @@ const signal = (id: string) => k.signal('emergency', id);
 const BOTH = ['chief:emergency', 'duty:emergency'];
 
 describe.skipIf(!url)('работу сдали, а приёмки ещё не было', () => {
-  it('сигнал держится и зовёт дальше, повторный отчёт и возврат его не сбивают; приняли работу — закончен', async () => {
+  it('сигнал держится и зовёт дальше, повторный отчёт и возврат его не сбивают; отменили заявку — закончен', async () => {
     const id = await call('Капает кран');
     await assign(id);
     await danger(id, 'Капает кран. Пахнет газом');
@@ -46,7 +46,8 @@ describe.skipIf(!url)('работу сдали, а приёмки ещё не б
     await complete(id);
     await k.run(6);
     expect(await signal(id)).toMatchObject({ id: first, ended_at: null });
-    await post('chief', `/tasks/${id}/confirm`);
+    await post('chief', `/tasks/${id}/return`, { reason: 'Приедет газовая служба' });
+    await post('chief', `/tasks/${id}/cancel`, { reason: 'Занимается газовая служба' });
     await k.run(6);
     expect((await signal(id)).end_reason).toBe('cause_gone');
   });

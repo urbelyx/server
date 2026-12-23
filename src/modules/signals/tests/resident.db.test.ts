@@ -74,7 +74,7 @@ describe.skipIf(!url)('житель дописал об опасности к с
     expect(second.id).not.toBe(first.id);
   });
 
-  it('работу не принять по карточке, открытой до сообщения об опасности; по свежей — можно, и сигнал закончен', async () => {
+  it('работу не принять по карточке, открытой до сообщения об опасности; по свежей — после «Авария устранена»', async () => {
     const id = await call('Капает кран');
     await link(id);
     await k.call('chief', 'POST', `/tasks/${id}/assign`, { assigneeId: k.ids.worker });
@@ -86,9 +86,22 @@ describe.skipIf(!url)('житель дописал об опасности к с
     expect(await emergencies()).toEqual(BOTH);
     const fresh = (await k.call('chief', 'GET', `/tasks/${id}`)).body;
     expect(fresh).toMatchObject({ status: 'done', hazard: 'gas' });
-    expect((await k.call('chief', 'POST', `/tasks/${id}/confirm`, { expectedVersion: fresh.version })).status).toBe(200);
+    const accept = () => k.call('chief', 'POST', `/tasks/${id}/confirm`, { expectedVersion: fresh.version });
+    expect((await accept()).body.code).toBe('emergency_active');
+    await act(id, 'resolve');
+    expect((await accept()).body.status).toBe('closed');
+  });
+});
+
+describe.skipIf(!url)('аварию устранили, заявка ещё открыта', () => {
+  it('житель снова пишет о том же газе — новый сигнал', async () => {
+    const id = await call('Пахнет газом');
+    await link(id);
     await k.run();
-    expect((await k.signal('emergency', id)).ended_at).not.toBeNull();
+    await act(id, 'resolve');
+    expect(await emergencies()).toEqual([]);
+    await write('Опять пахнет газом');
+    expect(await emergencies()).toEqual(BOTH);
   });
 });
 

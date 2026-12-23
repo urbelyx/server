@@ -1,22 +1,12 @@
 // Причины сигналов — по состоянию задач. Проверка ищет задачи, о которых сигнала ещё нет, и сигналы, причина которых ушла.
 // Поэтому сигнал нельзя потерять: не важно, кто и как изменил задачу, и работал ли сервер в эту минуту.
 import type { Queryable } from '../../../db/pool.ts';
+import { EMERGENCY } from '../../tasks/index.ts';
 
 const OPEN = `t.status in ('new', 'assigned', 'in_progress') and not t.quiet`;
-const URGENT = `(t.emergency_group is not null or t.hazard is not null)`;
-/** Запись, пришедшая из внешней системы с опозданием больше суток, аварией «сейчас» не считается. */
-const FRESH = `t.received_at > $1::timestamptz - interval '24 hours'`;
-/**
- * Авария длится, пока её не закончит человек: принял работу, закрыл или отменил заявку, решил «не авария».
- * Отчёт исполнителя сигнал не снимает, даже если опасность была известна до него: сданное ещё никто не проверил.
- */
-const LIVE = `(t.status in ('new', 'assigned', 'in_progress', 'done') and not t.quiet)`;
-/** Опасность дописал человек в уже созданную заявку: она случилась сейчас, сколько бы дней ни было самой заявке. */
-const ADDED = `exists (select 1 from audit.journal j where j.object_type = 'task' and j.object_id = t.id::text and j.action <> 'tasks.created'
-  and j.details ? 'hazard' and j.created_at > $1::timestamptz - interval '24 hours')`;
+const { LIVE, URGENT, OPEN_SIGNAL } = EMERGENCY;
 /** Об аварии уже зовёт свой сигнал — обычный о той же задаче не нужен. Своего сигнала нет — задача идёт обычным порядком, а не молчит. */
-const CALLED = `(${URGENT} and exists (select 1 from core.signals e where e.kind = 'emergency' and e.ended_at is null
-  and e.subject_id = coalesce(t.emergency_group, t.id)))`;
+const CALLED = `(${URGENT} and ${OPEN_SIGNAL})`;
 
 interface Cause {
   /** Причина держится: пока верно, сигнал живёт. */
@@ -65,8 +55,7 @@ async function openEmergencies(db: Queryable, at: string): Promise<void> {
      select t.org_id, 'emergency', coalesce(t.emergency_group, t.id), (array_agg(t.id order by t.received_at, t.id))[1],
        (array_agg(t.service_id order by t.received_at, t.id))[1], sum(t.reports), $1, $1
      from core.tasks t join core.organizations o on o.id = t.org_id
-     where ${LIVE} and ${URGENT} and ((t.created_at >= o.signals_since and ${FRESH}) or ${ADDED})
-       and not exists (select 1 from core.signals s where s.kind = 'emergency' and s.subject_id = coalesce(t.emergency_group, t.id) and s.ended_at is null)
+     where ${EMERGENCY.OPENS('$1::timestamptz')} and not ${OPEN_SIGNAL}
      group by t.org_id, coalesce(t.emergency_group, t.id)
      on conflict do nothing`, [at]);
 }
