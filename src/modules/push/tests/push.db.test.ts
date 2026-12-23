@@ -51,6 +51,19 @@ describe.skipIf(!url)('уведомления сотрудникам', () => {
     expect(await run()).toBe(0);
   });
 
+  it('заместитель получает уведомления службы наравне с мастером, после замещения — нет', async () => {
+    const got = async () => {
+      sent.length = 0;
+      await call('nd', 'POST', '/tasks', { workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Третья, 1' } });
+      await run();
+      return sent.filter((x) => x.data.type === 'unassigned').map((x) => x.token.split('-')[0]).sort();
+    };
+    const stand = await call('admin', 'POST', `/services/${ids.svc}/stand-ins`, { personId: ids.w, kind: 'deputy', reason: 'Проверка' });
+    expect(await got()).toEqual(['master', 'worker']);
+    await call('admin', 'POST', `/services/${ids.svc}/stand-ins/${stand.body.id}/end`, { reason: 'Проверка' });
+    expect(await got()).toEqual(['master']);
+  });
+
   it('после выхода уведомления не идут; мёртвый ключ удаляется; автор действия не получает', async () => {
     await device('nm', 'dead-token-aaaaaaaaaaaaaaaaaaa');
     await call('nw', 'POST', '/auth/logout');
