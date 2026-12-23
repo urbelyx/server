@@ -7,8 +7,8 @@ import { allowsService, scopeOf, type Principal } from '../../rights/index.ts';
 import { titlesOf } from '../../services/index.ts';
 import { uploadedOf } from '../repo/photos.ts';
 import * as repo from '../repo/reports.ts';
-import { getTask, type Task } from '../repo/tasks.ts';
-import { canView } from './access.ts';
+import { getTask, getTasks, type Task } from '../repo/tasks.ts';
+import { canView, listScope } from './access.ts';
 import { isInterested, mayAccept, mayReview } from './acceptors.ts';
 import { notVisible } from './moved.ts';
 import { hasStarted, timeline } from './report-assignment.ts';
@@ -109,16 +109,12 @@ export interface WaitingQuery {
 
 /** Что ждёт: свои отчёты или отчёты своих служб. Ленту событий отдаёт только один отчёт. */
 export async function listWaiting(db: PoolClient, me: Principal, q: WaitingQuery) {
-  const scope = scopeOf(me, 'tasks.view');
-  if (!scope) throw forbidden();
+  if (!scopeOf(me, 'tasks.view')) throw forbidden();
   const { items, total } = await repo.listReports(db, {
     states: q.state ?? repo.WAITING, limit: q.limit ?? 50, currentOnly: true,
-    ...(q.mine ? { authorId: me.userId } : {}),
-    ...(!q.mine && scope === 'service' ? { serviceIds: me.memberships.map((m) => m.serviceId) } : {}),
-    ...(!q.mine && scope === 'own' ? { ownerId: me.userId } : {}),
+    ...(q.mine ? { authorId: me.userId } : { scope: listScope(me) }),
   });
   const names = await namesFor(db, items);
-  const tasks = new Map<string, Task>();
-  for (const id of new Set(items.map((r) => r.taskId))) tasks.set(id, (await getTask(db, id))!);
+  const tasks = await getTasks(db, [...new Set(items.map((r) => r.taskId))]);
   return { items: items.map((r) => toView(me, tasks.get(r.taskId)!, r, names)), total };
 }
