@@ -60,6 +60,11 @@ export async function getOrgSettings(db: Queryable): Promise<OrgSettings> {
   return rows[0] ? { ...rows[0], botHours: rows[0].botHours ?? DEFAULT_HOURS, signalRules: { ...DEFAULT_SIGNAL_RULES, ...rows[0].signalRules } } : DEFAULTS;
 }
 
+/** Правки настроек — по очереди. */
+export async function lockOrgSettings(db: Queryable): Promise<void> {
+  await db.query('select 1 from core.org_settings for no key update');
+}
+
 export async function saveOrgSettings(db: Queryable, orgId: string, s: OrgSettings): Promise<void> {
   await db.query(
     `insert into core.org_settings (org_id, ${KEYS.map((k) => COLUMNS[k]).join(', ')})

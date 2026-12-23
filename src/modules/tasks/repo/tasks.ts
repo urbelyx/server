@@ -255,6 +255,12 @@ export async function setComplexity(db: Queryable, id: string, value: number | n
   await db.query(`update core.tasks set complexity = $2, updated_at = now() where id = $1`, [id, value]);
 }
 
+/** Статус под блокировкой: сообщение жителя и закрытие заявки не проходят одновременно. */
+export async function lockStatus(db: Queryable, id: string): Promise<TaskStatus | null> {
+  const { rows } = await db.query<{ status: TaskStatus }>(`select status from core.tasks where id = $1 for update`, [id]);
+  return rows[0]?.status ?? null;
+}
+
 /** Отметка «житель написал»: версию задачи не меняет — чужое открытое действие не сбивается. */
 export async function setResidentWaiting(db: Queryable, id: string, waiting: boolean): Promise<void> {
   await db.query(`update core.tasks set resident_waiting = $2 where id = $1 and resident_waiting <> $2`, [id, waiting]);

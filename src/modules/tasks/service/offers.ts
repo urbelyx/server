@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { conflict, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
-import { getDispatchForUpdate, lockDispatch, type DispatchRow } from '../repo/dispatch.ts';
+import { enterOfferGate, getDispatchForUpdate, lockDispatch, offersOn, type DispatchRow } from '../repo/dispatch.ts';
 import * as repo from '../repo/offers.ts';
 import { getTask, getTaskForUpdate, setComplexity, updateTask, type Task } from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
@@ -12,18 +12,21 @@ import { afterAnswer, closeDispatch, dropUnfit, Round } from './dispatch.ts';
 import { mine, UnfitError, unfitNow } from './open-tasks.ts';
 import { statusRu } from './rules.ts';
 
-interface Offered { task: Task; dispatch: DispatchRow; offer: repo.OfferRow }
+interface Offered { task: Task; dispatch: DispatchRow; offer: repo.OfferRow; on: boolean }
 
 /**
  * Заявка под блокировкой и предложение, на которое отвечают. Чужое предложение — «не найдено», как любая чужая заявка.
- * Предложение прежнего подбора находится, но ответить на него нельзя (ensureOpen).
+ * Предложение прежнего подбора находится, но ответить на него нельзя (ensureOpen). Само предложение читается после
+ * входа в раздачу: выключение, начатое раньше, уже отозвало его. alone — ответ изменит подбор, подборщик подождёт.
  */
-async function lockOffer(db: PoolClient, me: Principal, id: string, offerId: string): Promise<Offered> {
+async function lockOffer(db: PoolClient, me: Principal, id: string, offerId: string, alone = false): Promise<Offered> {
   const task = await getTaskForUpdate(db, id);
   const dispatch = task ? await getDispatchForUpdate(db, id) : null;
+  if (alone) await lockDispatch(db, me.orgId);
+  await enterOfferGate(db, me.orgId);
   const offer = dispatch ? await repo.offerOf(db, { id: offerId, taskId: id, personId: me.userId }) : null;
   if (!task || !dispatch || !offer) throw notFound();
-  return { task, dispatch, offer };
+  return { task, dispatch, offer, on: await offersOn(db, task.serviceId) };
 }
 
 function ensureOpen(o: Offered, me: Principal): void {
@@ -32,7 +35,7 @@ function ensureOpen(o: Offered, me: Principal): void {
   if (o.dispatch.emergency) throw conflict('Заявка стала аварийной — предложение отозвано', 'offer_closed');
   if (o.offer.cycle !== o.dispatch.cycle) throw conflict('Заявку изменили. Посмотрите новую карточку и ответьте ещё раз', 'offer_closed');
   if (o.offer.status === 'declined') throw conflict('Вы уже отказались от этой заявки', 'offer_declined');
-  if (o.offer.status !== 'offered' || o.dispatch.state === 'closed') throw conflict('Предложение отозвано', 'offer_closed');
+  if (!o.on || o.offer.status !== 'offered' || o.dispatch.state === 'closed') throw conflict('Предложение отозвано', 'offer_closed');
 }
 
 /** Отозвать предложения заявки, которые больше не подходят, и сразу предложить следующему. */
@@ -41,6 +44,7 @@ export async function dropMine(db: PoolClient, me: Principal, id: string): Promi
   const dispatch = task?.status === 'new' ? await getDispatchForUpdate(db, id) : null;
   if (!dispatch || dispatch.state === 'closed') return;
   await lockDispatch(db, me.orgId);
+  await enterOfferGate(db, me.orgId);
   await dropUnfit(new Round(db, me.orgId, new Date()), dispatch);
 }
 
@@ -61,10 +65,9 @@ export async function accept(db: PoolClient, me: Principal, id: string, offerId:
 }
 
 export async function decline(db: PoolClient, me: Principal, id: string, a: { offerId: string; reason: repo.DeclineReason; comment?: string }) {
-  const o = await lockOffer(db, me, id, a.offerId);
+  const o = await lockOffer(db, me, id, a.offerId, true);
   if (o.offer.status !== 'declined') {
     ensureOpen(o, me);
-    await lockDispatch(db, me.orgId);
     await repo.answerOffer(db, { id: a.offerId, status: 'declined', reason: a.reason, comment: a.comment });
     // Пояснение в журнал не пишется: в свободном тексте могут быть личные сведения.
     const details = { personIds: [me.userId], reason: a.reason, cycle: o.dispatch.cycle };

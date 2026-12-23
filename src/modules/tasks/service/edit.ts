@@ -67,7 +67,7 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
   if (!changes.length) return task;
   const moved = (address.houseId ?? null) !== (task.address.houseId ?? null);
   const place = moved ? await serviceAfterMove(db, task, address.houseId ?? null) : null;
-  const danger = newDanger(task, { description });
+  const danger = await newDanger(db, task, { description });
   await repo.setTextFields(db, id, address, description);
   if (danger) await raiseDanger(db, task, danger);
   let assigneeId: string | null = null;

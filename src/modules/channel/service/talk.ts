@@ -2,8 +2,9 @@
 // попросить связаться, оценить, узнать своё ЖЭУ. Черновик новой заявки при этом не теряется.
 import { parse } from './absorb.ts';
 import { advance } from './flow.ts';
+import { detectHazard } from './hazard.ts';
 import { intentOf, type Intent } from './intent.ts';
-import { looksLikeProblem } from './problem.ts';
+import { looksLikeProblem, problemKind } from './problem.ts';
 import { T } from './replies.ts';
 import { openRequests, serviceReply, TT } from './talk-replies.ts';
 import { looksLikeQuestion, normalize } from './text.ts';
@@ -42,8 +43,28 @@ function enter(state: DialogState, step: Step, number: number): DialogState {
 
 const REASON = { closed: TT.requestClosed, none: () => TT.requestUnknown };
 
+/**
+ * Об опасности написали к заявке, которую уже закрыли. Терять это нельзя, а ждать, пока человек ответит на вопросы, опасно:
+ * адрес известен из прежней заявки, новая уходит сразу. Дом неизвестен — обычный приём новой заявки.
+ */
+async function dangerAsNew(ports: Ports, state: DialogState, old: number, a: RequestAddition): Promise<Outcome> {
+  const s: DialogState = { ...leaveTalk(state), ask: undefined };
+  const place = await ports.requestPlace(old);
+  const said = { problem: a.text, kind: problemKind(normalize(a.text)), photos: a.photos };
+  if (!place) {
+    const problem = s.draft?.problem ? `${s.draft.problem}. ${a.text}` : a.text;
+    const draft = { ...withPhotos(s, a.photos), problem, kind: said.kind ?? s.draft?.kind ?? null, hazard: 'yes' as const };
+    return advance({ ...s, draft }, { phone: null, lastAddress: null }, [TT.requestClosed(old)]);
+  }
+  const { number } = await ports.submit({ ...emptyDraft(), ...said, ...place }, s.seq + 1);
+  // Дописанное следом относится уже к новой заявке.
+  const next: DialogState = { ...s, seq: s.seq + 1, ask: { number, until: until(HOUR) } };
+  return { state: next, replies: [TT.dangerAsNew(old, number, place.house.text)] };
+}
+
 async function add(ports: Ports, state: DialogState, number: number, a: RequestAddition): Promise<Outcome> {
   const r = await ports.addToRequest(number, a);
+  if (r === 'closed' && detectHazard(normalize(a.text))) return dangerAsNew(ports, state, number, a);
   const s = leaveTalk(state);
   if (r === 'closed' || r === 'none') return { state: { ...s, ask: undefined }, replies: [REASON[r](number)] };
   // Житель часто дописывает следом: ещё час его слова идут в эту же заявку.
@@ -121,6 +142,7 @@ async function stepText(ports: Ports, state: DialogState, raw: string, photos: s
   if (state.step === 'note') return add(ports, state, number, { kind: 'message', text: raw, photos });
   if (!raw.trim()) return null;
   if (intent !== 'no') await ports.rateComment(number, raw);
+  if (detectHazard(normalize(raw))) return dangerAsNew(ports, state, number, { kind: 'message', text: raw, photos });
   return { state: leaveTalk(state), replies: [intent === 'no' ? TT.rateThanks : TT.rateSaved] };
 }
 function talkCancel(state: DialogState): Outcome {
