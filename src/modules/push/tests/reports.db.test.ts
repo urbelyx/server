@@ -26,13 +26,13 @@ beforeAll(async () => {
 afterAll(async () => t?.close());
 
 describe.skipIf(!url)('уведомления об отчётах с телефона', () => {
-  it('новому исполнителю и начальнику — сразу; закрыли — исполнителю «ехать не нужно», автору «принят»; без адреса', async () => {
+  it('новому исполнителю — сразу (начальнику сообщает сигнал); закрыли — исполнителю «ехать не нужно», автору «принят»; без адреса', async () => {
     const task = await s.assigned();
     await s.call('disp', 'POST', `/tasks/${task.id}/assign`, { assigneeId: s.world.w2 });
     await run();
     const body = s.input(task);
     await s.send('w1', task.id, body);
-    expect(await run()).toEqual(['chief:report_review', 'w2:report_arrived']);
+    expect(await run()).toEqual(['w2:report_arrived']);
     expect(sent[0]!.data).toMatchObject({ screen: 'report', reportId: body.id });
     expect(JSON.stringify(sent)).not.toMatch(/Отчётная|9990001122|Заменил/);
     await s.act('chief', body.id, 'accept');
@@ -40,20 +40,20 @@ describe.skipIf(!url)('уведомления об отчётах с телеф�
     expect(await run()).toEqual([]);
   });
 
-  it('другая служба — ответственным обеих; отменённая заявка уведомление не глушит; отказ — автору', async () => {
+  it('другая служба — ответственным прежней (новой сообщает сигнал); отменённая заявка уведомление не глушит; отказ — автору', async () => {
     const task = await s.assigned();
     await s.call('disp', 'POST', `/tasks/${task.id}/transfer`, { serviceId: s.world.s2, reason: 'Не наш дом' });
     await s.call('disp', 'POST', `/tasks/${task.id}/cancel`, { reason: 'Отбой' });
     await run();
     const body = s.input(task);
     await s.send('w1', task.id, body);
-    expect(await run()).toEqual(['chief2:report_review', 'chief:report_review']);
+    expect(await run()).toEqual(['chief:report_arrived']);
     await s.act('chief2', body.id, 'reject', { reason: 'Не тот дом' });
     expect(await run()).toEqual(['w1:report_rejected']);
     const second = await s.assigned();
     await s.call('disp', 'POST', `/tasks/${second.id}/transfer`, { serviceId: s.world.s2, reason: 'Не наш дом' });
     await run();
     await s.send('w1', second.id, s.input(second));
-    expect(await run()).toEqual(['chief2:report_review', 'chief:report_review']);
+    expect(await run()).toEqual(['chief:report_arrived']);
   });
 });

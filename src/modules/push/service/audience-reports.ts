@@ -13,19 +13,16 @@ const str = (v: unknown) => (typeof v === 'string' ? v : null);
 /** Начальники и мастера службы, которые разбирают отчёты. */
 async function reviewers(db: PoolClient, serviceId: string): Promise<string[]> {
   const staff = await staffOfService(db, serviceId);
-  return staff.filter((p) => (p.position === 'chief' || p.position === 'master') && hasPermission(p.roles, 'tasks.confirm')).map((p) => p.id);
+  return staff.filter((p) => (p.position === 'chief' || p.position === 'master') && hasPermission(p.roles, 'tasks.assign')).map((p) => p.id);
 }
 
-/** Отчёт ждёт разбора: ответственным службы заявки и прежней службы, а нынешнему исполнителю — чтобы не делал повторно. */
+/** Ответственным службы заявки сообщает сигнал. Здесь — нынешний исполнитель (чтобы не делал повторно) и прежняя служба. */
 async function held(db: PoolClient, task: PushBrief, d: Record<string, unknown>, authorId: string): Promise<Delivery[]> {
   if (d.reason === 'content_changed') return [];
-  const services = [...new Set([task.serviceId, str(d.reportServiceId)].filter((v): v is string => !!v))];
-  const people = (await Promise.all(services.map((id) => reviewers(db, id)))).flat();
   const worker = task.assigneeId && task.assigneeId !== authorId ? [task.assigneeId] : [];
-  return [
-    { kind: 'report_arrived', to: worker },
-    { kind: 'report_review', to: people.filter((p) => !worker.includes(p) && p !== authorId) },
-  ];
+  const former = str(d.reportServiceId);
+  const people = former && former !== task.serviceId ? await reviewers(db, former) : [];
+  return [{ kind: 'report_arrived', to: [...worker, ...people.filter((p) => p !== authorId)] }];
 }
 
 export async function reportDeliveries(db: PoolClient, e: RecentEntry, task: PushBrief): Promise<Delivery[]> {

@@ -7,6 +7,7 @@ import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
+import { checkTriage } from './triage.ts';
 import { decideDelivery, dueAt, statusRu } from './rules.ts';
 
 export interface TransferInput {
@@ -25,6 +26,7 @@ const OPEN = ['new', 'assigned', 'in_progress'];
 export async function transfer(db: PoolClient, me: Principal, id: string, input: TransferInput): Promise<repo.Task> {
   const task = await lockVisible(db, me, id, input.expectedVersion);
   ensure(me, 'tasks.assign', task);
+  checkTriage(me, task);
   if (task.quiet) throw conflict('Задача из прошлого — только учёт: её можно отменить, но не передать', 'quiet_task');
   if (!OPEN.includes(task.status)) throw conflict(`Задача ${statusRu(task.status)} — передать нельзя`, 'bad_status');
   const service = await getService(db, input.serviceId);

@@ -7,6 +7,7 @@ import { saveResult } from '../repo/field-work.ts';
 import { updateReport, WAITING, type ReportRow } from '../repo/reports.ts';
 import { updateTask, type Task } from '../repo/tasks.ts';
 import { canView } from './access.ts';
+import { acceptedAs } from '../../services/index.ts';
 import { ensureMayAccept, isInterested, mayReview } from './acceptors.ts';
 import { keepReportNote } from './notes.ts';
 import { log, noteOf, photosComplete } from './report-flow.ts';
@@ -82,7 +83,7 @@ export async function accept(db: PoolClient, me: Principal, id: string, choice?:
   const closes = closesTask(task, !!report.otherWork, started, choice);
   if (closes) await closeBy(db, task, report);
   await updateReport(db, id, { state: 'accepted', decidedBy: me.userId, decidedAt: new Date().toISOString(), ...(choice ? { currentWork: choice } : {}) });
-  const details = { closes, currentWork: choice ?? null, currentWorkStarted: started, ...(closes ? { from: task.status, to: 'closed' } : {}) };
+  const details = { as: await acceptedAs(db, me, task.serviceId), closes, currentWork: choice ?? null, currentWorkStarted: started, ...(closes ? { from: task.status, to: 'closed' } : {}) };
   await log(db, report, me.userId, 'accepted', details);
   await stopAsking(db, 'report_review', id, 'accepted');
   return viewOne(db, me, id);
@@ -92,7 +93,7 @@ export async function reject(db: PoolClient, me: Principal, id: string, reason: 
   const { task, report } = await lockForReview(db, me, id);
   ensureMayAccept(me, { ...task, authorId: report.authorId });
   await updateReport(db, id, { state: 'rejected', decidedBy: me.userId, decidedAt: new Date().toISOString(), decisionNote: reason.trim() });
-  await log(db, report, me.userId, 'rejected');
+  await log(db, report, me.userId, 'rejected', { as: await acceptedAs(db, me, task.serviceId) });
   await stopAsking(db, 'report_confirm', id, 'rejected');
   await stopAsking(db, 'report_review', id, 'rejected');
   return viewOne(db, me, id);

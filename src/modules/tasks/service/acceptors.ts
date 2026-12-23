@@ -1,19 +1,16 @@
-// Кому можно решать по отчёту. Одно место: сюда подключается общая очерёдность начальник → заместитель → мастер с поручением.
+// Кому можно решать по отчёту.
 import { forbidden, HttpError } from '../../../http/errors.ts';
 import { allowsService, type Principal } from '../../rights/index.ts';
+import { canAccept } from './access.ts';
 
 const positionIn = (me: Principal, serviceId: string) => me.memberships.find((m) => m.serviceId === serviceId)?.position;
 
-/**
- * Принимает работу начальник службы (решение владельца 23.12.2026). Заместитель и мастер с поручением появятся вместе
- * с замещением; до него мастер отчёт разбирает, но не принимает. Директор и диспетчер не принимают.
- */
-export const mayAccept = (me: Principal, serviceId: string): boolean =>
-  allowsService(me, 'tasks.confirm', serviceId) && positionIn(me, serviceId) === 'chief';
+/** Принимает тот же круг, что и обычную работу: начальник службы, его заместитель, мастер с поручением (core.delegations). */
+export const mayAccept = (me: Principal, serviceId: string): boolean => canAccept(me, { serviceId, assigneeId: null });
 
-/** Разобрать отчёт (забрать у молчащего работника, написать заключение) может и мастер. */
+/** Разобрать отчёт (забрать у молчащего работника, написать заключение) может и мастер: права приёмки для этого не нужно. */
 export const mayReview = (me: Principal, serviceId: string): boolean =>
-  allowsService(me, 'tasks.confirm', serviceId) && ['chief', 'master'].includes(positionIn(me, serviceId) ?? '');
+  mayAccept(me, serviceId) || (allowsService(me, 'tasks.assign', serviceId) && ['chief', 'master'].includes(positionIn(me, serviceId) ?? ''));
 
 interface Parties {
   authorId: string;
