@@ -1,10 +1,11 @@
 export { tasksRoutes } from './routes/tasks.ts';
 export { runEscalation } from './service/escalation.ts';
 export { runHandovers } from './service/handover-view.ts';
-export { runDispatch } from './service/dispatch-run.ts';
+export { runDispatch, runDispatchFor } from './service/dispatch-run.ts';
 export { resumeDispatch } from './service/deliver.ts';
 export { closeDispatch } from './service/dispatch.ts';
 export { stillOffered } from './repo/offers.ts';
+export { briefTitles } from './repo/brief.ts';
 export type { DispatchReason } from './service/dispatch-rules.ts';
 export { runReportSweep } from './service/report-sweep.ts';
 export { connectSignals, type ReportSignal, type SignalPort } from './service/report-signals.ts';
@@ -20,6 +21,7 @@ export { checkNotice, ACTIONS as POWER_ACTIONS, type PowerKind } from './service
 export { FIELD_WORK_JSON } from './repo/field-work.ts';
 export { giveContacts, type GivenContacts } from './service/referral.ts';
 export { taskForAction, taskToView } from './service/lookup.ts';
+export { dangerFromResident } from './service/danger.ts';
 export { setResidentWaiting } from './repo/tasks.ts';
 export { photosDir, readPhotoFile, removeFile, saveFile } from './service/storage.ts';
 export { smallOf, smallPath } from './service/small.ts';

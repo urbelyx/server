@@ -2,9 +2,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { Kit } from '../../../testing/dispatch-kit.ts';
-import { runPush, type Sender } from '../../push/index.ts';
+import { runPushFor, type Sender } from '../../push/index.ts';
 import { runEscalation } from '../../tasks/index.ts';
-import { runSignals } from '../index.ts';
+import { runForOrg } from '../service/run.ts';
 
 const k = new Kit(['w1', 'w2']);
 let sent: string[] = [];
@@ -15,11 +15,11 @@ const sender: Sender = {
   },
 };
 const log = { warn: () => undefined };
-/** Всё, что ушло на телефоны: разовые события и сигналы. */
+/** Всё, что ушло на телефоны: разовые события и сигналы. Только своя организация: в общей базе проверок их сотни. */
 const phones = async () => {
   sent = [];
-  await runPush(k.t.appPool, sender, log);
-  await runSignals(k.t.appPool, sender, log);
+  await runPushFor(k.t.appPool, k.orgId, sender, log);
+  await runForOrg(k.t.appPool, k.orgId, sender, log);
   return sent.sort();
 };
 const open = async (id: string): Promise<string[]> =>

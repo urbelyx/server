@@ -10,7 +10,8 @@ import { insertReferral } from '../repo/referrals.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
-import { closeDispatch, isUrgent } from './dispatch.ts';
+import { closeDispatch } from './dispatch.ts';
+import { isUrgent } from './dispatch-rules.ts';
 import { nextStatus } from './rules.ts';
 
 export interface ReferralInput {

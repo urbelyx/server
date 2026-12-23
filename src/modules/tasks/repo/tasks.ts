@@ -138,10 +138,13 @@ export async function insertTask(db: Queryable, orgId: string, t: NewTask): Prom
   return rows[0]!.id;
 }
 
-/** Строка задачи под блокировкой — чтобы два действия над одной задачей не прошли одновременно. */
+/**
+ * Строка задачи под блокировкой — чтобы два действия над одной задачей не прошли одновременно. Сначала блокировка, потом
+ * чтение: после ожидания база перечитывает только саму строку, а подзапросы (подбор, опасность, исполнитель) были бы прежними.
+ */
 export async function getTaskForUpdate(db: Queryable, id: string): Promise<Task | null> {
-  const { rows } = await db.query<Task>(`${SELECT} where id = $1 for update`, [id]);
-  return rows[0] ?? null;
+  await db.query('select 1 from core.tasks where id = $1 for update', [id]);
+  return getTask(db, id);
 }
 
 export async function getTask(db: Queryable, id: string): Promise<Task | null> {

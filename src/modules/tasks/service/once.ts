@@ -3,6 +3,7 @@ import { conflict } from '../../../http/errors.ts';
 import type { Principal } from '../../rights/index.ts';
 import { findOperation, lockOperation, saveOperation } from '../repo/operation-keys.ts';
 import { fingerprint } from './fingerprint.ts';
+import { forReplay, forStore } from './replay.ts';
 
 export interface Operation {
   /** Ключ операции из заголовка; нет ключа — просто выполнить. */
@@ -17,7 +18,8 @@ export interface Operation {
 const MARK = '#';
 
 /**
- * Выполнить действие один раз на ключ операции: повтор с тем же ключом и содержимым возвращает первый ответ.
+ * Выполнить действие один раз на ключ операции: повтор с тем же ключом и содержимым возвращает первый ответ
+ * (данные жителя — только тому, кто видит заявку сейчас, replay.ts).
  * Ключ от другого сотрудника, для другого действия или с другими данными — отказ.
  * Ответ запоминается в той же транзакции, что и само действие; одновременные повторы идут по очереди.
  */
@@ -35,9 +37,9 @@ export async function once<T>(db: PoolClient, me: Principal, op: Operation, fn: 
     if (content && prior.operation !== operation) {
       throw conflict('Первая отправка уже принята, а сейчас пришли другие данные. Обновите карточку и проверьте', 'idempotency_key_reused');
     }
-    return prior.response as T;
+    return (await forReplay(db, me, prior.response)) as T;
   }
   const result = await fn();
-  await saveOperation(db, me.orgId, op.key, { personId: me.userId, operation, response: result });
+  await saveOperation(db, me.orgId, op.key, { personId: me.userId, operation, response: forStore(result) });
   return result;
 }

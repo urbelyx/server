@@ -9,7 +9,7 @@ import * as repo from '../repo/handovers.ts';
 import { getTaskForUpdate, type Task } from '../repo/tasks.ts';
 import { canHandOver, settlesHandovers } from './access.ts';
 import { lockVisible } from './actions.ts';
-import { isUrgent } from './dispatch.ts';
+import { isUrgent } from './dispatch-rules.ts';
 import { note, signal } from './handover-note.ts';
 import { refuseArea } from './insert.ts';
 import { moveToService } from './move.ts';

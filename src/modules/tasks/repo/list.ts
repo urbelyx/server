@@ -29,6 +29,8 @@ export interface TaskFilters {
   residentWaiting?: boolean;
   /** Как закрыта без выезда; repair — закрыта обычным порядком, то есть работа выполнена. */
   resolution?: ResolutionKind | 'repair';
+  /** Только эти службы (очередь своих служб). */
+  among?: string[];
   /** Идёт ли подбор исполнителя (такие нельзя «взять себе»). */
   offering?: boolean;
 }
@@ -93,6 +95,7 @@ export function filters(w: Where, f: TaskFilters): void {
   if (f.status?.length) w.add((n) => `status = any(${n(f.status)}::text[])`);
   if (f.q) search(w, f.q);
   if (f.serviceId) w.add((n) => `service_id = ${n(f.serviceId)}`);
+  if (f.among) w.add((n) => `service_id = any(${n(f.among)}::uuid[])`);
   if (f.assigneeId) w.add((n) => `assignee_id = ${n(f.assigneeId)}`);
   if (f.unassigned !== undefined) w.add(() => `assignee_id is ${f.unassigned ? '' : 'not '}null`);
   if (f.houseId) w.add((n) => `address->>'houseId' = ${n(f.houseId)}`);

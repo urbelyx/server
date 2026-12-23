@@ -41,6 +41,11 @@ describe.skipIf(!url)('аварию передали в другую служб�
     expect(await k.signal('emergency', task)).toMatchObject({ id: signal, step: 0, accepted_by: null, handover_from: null });
     expect(await emergencies()).toEqual([]);
     expect(await emergencies(4)).toEqual([]);
+    // Введённый заголовок видит тот, кто видит заявку; прежнему начальнику — вид работ.
+    await k.sql(`update core.tasks set title = 'Петровой из 7-й плохо' where id = $1`, [task]);
+    const shown = async (who: string) => (await k.call(who, 'GET', '/signals')).body.items.find((x: { id: string }) => x.id === signal);
+    expect(await shown('chief')).toMatchObject({ title: 'Отопление', addressText: null });
+    expect(await shown('chiefb')).toMatchObject({ title: 'Петровой из 7-й плохо' });
     // Никто не принял — следующая ступень, прежнего начальника не зовут.
     expect(await emergencies(6)).toEqual(['chiefb:emergency', 'duty:emergency']);
     expect((await k.call('chiefb', 'POST', `/signals/${signal}/accept`)).status).toBe(200);

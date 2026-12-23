@@ -15,6 +15,9 @@ export const SPECIALTIES: Record<string, string> = {
 
 export const unknownSpecialties = (codes: string[]) => codes.filter((c) => !(c in SPECIALTIES));
 
+/** Названия специальностей по кодам, для показа. */
+export const titlesOfSpecialties = (codes: string[]) => codes.map((c) => SPECIALTIES[c]).filter((t): t is string => !!t);
+
 export const specialties = () => ({ items: Object.entries(SPECIALTIES).map(([code, title]) => ({ code, title })) });
 
 export async function setAvailability(db: PoolClient, me: Principal, id: string, availability: repo.Person['availability']) {
