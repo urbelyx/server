@@ -69,6 +69,19 @@ describe.skipIf(!url)('передача между службами', () => {
   });
 });
 
+describe.skipIf(!url)('неясно, кто выполняет работу на нашем доме', () => {
+  it('сначала проверка связи с отключением; «на ремонт» возвращает вопрос диспетчеру, подбор не идёт', async () => {
+    await k.outage('lead', [k.place('h3')]);
+    const spec = { performer: 'us', houses: 'listed', houseIds: [k.ids.h3], workTypeIds: [k.ids.wt], validFrom: at(-2 * 24 * 60).slice(0, 10), basis: 'Договор (проверка)' };
+    for (const serviceId of [k.ids.b, k.ids.power]) await k.ok('admin', 'POST', '/agreements', { ...spec, partnerId: null, serviceId });
+    const { id } = await k.phone('h3', 'нет воды');
+    expect(await k.task(id)).toMatchObject({ serviceId: k.ids.a, attentionReason: 'outage_check', outage: { link: 'check' } });
+    expect(await repair(id)).toMatchObject({ status: 'new', assigneeId: null, attentionReason: 'work_conflict', outage: null });
+    await run();
+    expect(await offers(id)).toEqual([]);
+  });
+});
+
 describe.skipIf(!url)('дом другой организации', () => {
   it('жалоба остаётся у диспетчера и до проверки связи, и после «на ремонт»', async () => {
     await k.foreignHouse('h4');

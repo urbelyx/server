@@ -4,7 +4,10 @@ import type { AddressRecord } from '../repo/standing.ts';
 
 const OWN = {
   own: ['Район 1', 'Район 4'], ignored: ['Район 3'],
-  partners: [{ id: 'p8', sections: ['Район 8', 'Район 9'] }, { id: 'p6', sections: ['Район 6'] }, { id: 'p0', sections: [] }],
+  partners: [
+    { id: 'p8', kinds: ['management'], sections: ['Район 8', 'Район 9'] }, { id: 'p6', kinds: ['management', 'billing'], sections: ['Район 6'] },
+    { id: 'p10', kinds: ['supply'], sections: ['Район 10'] }, { id: 'p7', kinds: [] as string[], sections: ['Район 7'] }, { id: 'p0', kinds: ['management'], sections: [] },
+  ],
 };
 const standingOf = (r: AddressRecord[], rules: typeof OWN) => {
   const { kind, serviceId, conflict, partnerId } = decide(r, rules);
@@ -13,11 +16,21 @@ const standingOf = (r: AddressRecord[], rules: typeof OWN) => {
 const rec = (text: string, extra: object = {}) =>
   ({ houseId: 'h', self: false, active: true, openAccounts: null, address: { text }, houseAddress: { text: 'Район 8, Выдуманная ул, д.5' }, serviceId: null, ...extra });
 
-describe('чей дом по всем записям адреса', () => {
-  const own = rec('Район 1, Выдуманная ул, д.5', { self: true, serviceId: 'z1' });
-  const mine = { kind: 'own', serviceId: 'z1', conflict: false };
+const own = rec('Район 1, Выдуманная ул, д.5', { self: true, serviceId: 'z1' });
+const mine = { kind: 'own', serviceId: 'z1', conflict: false };
 
-  it('действующие записи своя и чужая — решает диспетчер, с какой бы записи ни пришли', () => {
+describe('свой дом и записи других организаций', () => {
+  it('несколько организаций у дома — не спор: ресурсы, без подтверждённой функции, не из справочника', () => {
+    for (const n of ['Район 10', 'Район 7', 'Район 2']) {
+      const other = rec(`${n}, Выдуманная ул, д.5`, { openAccounts: 3 });
+      expect(standingOf([own, other], OWN)).toMatchObject(mine);
+      expect(standingOf([{ ...other, self: true }, { ...own, self: false }], OWN)).toMatchObject(mine);
+      expect(standingOf([rec('Район 8, Выдуманная ул, д.5', { self: true }), other], OWN)).toMatchObject({ kind: 'foreign', partnerId: 'p8' });
+    }
+    expect(standingOf([rec('Район 7, Выдуманная ул, д.5', { self: true })], OWN)).toMatchObject({ kind: 'foreign', partnerId: null });
+  });
+
+  it('вторая действующая управляющая — решает диспетчер, с какой бы записи ни пришли', () => {
     const other = rec('Район 6, Выдуманная ул, д.5', { openAccounts: 3 });
     expect(standingOf([own, other], OWN)).toMatchObject({ kind: 'unclear', conflict: true, serviceId: null });
     expect(standingOf([{ ...other, self: true }, { ...own, self: false }], OWN)).toMatchObject({ kind: 'unclear', conflict: true });
@@ -32,8 +45,10 @@ describe('чей дом по всем записям адреса', () => {
     expect(standingOf([rec('Район 3, Выдуманная ул, д.5', { self: true }), { ...own, self: false }], OWN)).toMatchObject(mine);
     expect(standingOf([rec('Район 3, Выдуманная ул, д.5', { self: true })], OWN)).toMatchObject({ kind: 'unclear', conflict: false });
   });
+});
 
-  it('чужой дом: организация по разделу; два раздела одной — не спор; две организации — неясно чей', () => {
+describe('чужой дом, участок и населённый пункт', () => {
+  it('чужой дом: организация по разделу; два раздела одной — не спор; две управляющие — неясно чей', () => {
     const r = (n: string, x: object = {}) => rec(`${n}, Выдуманная ул, д.5`, x);
     expect(standingOf([r('Район 8', { self: true }), r('Район 9')], OWN)).toMatchObject({ kind: 'foreign', partnerId: 'p8' });
     expect(standingOf([r('Район 2', { self: true })], OWN)).toMatchObject({ kind: 'foreign', partnerId: null });

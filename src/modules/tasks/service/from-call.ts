@@ -15,7 +15,7 @@ export interface CallTaskInput {
   workTypeId: string | null;
   /** Служба из словаря служб внешней системы, если код известен. */
   serviceId: string | null;
-  /** Дом другой организации или неясно чей (foreign_house, house_unclear) либо наш без участка (no_area) — задача у диспетчера. */
+  /** Дом другой организации или неясно чей (foreign_house, house_unclear), спорный исполнитель (work_conflict) либо наш без участка (no_area) — задача у диспетчера. */
   houseAttention?: string;
   topicLabel: string;
   /** Уточнение по ручной теме оператора («Течь трубы отопления») — к заголовку; текст оператора не меняется. */

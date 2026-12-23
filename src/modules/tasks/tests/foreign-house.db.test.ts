@@ -72,10 +72,12 @@ describe.skipIf(!url)('звонки по домам других организ�
     await scope(['Район 1', 'Район 4']);
   });
 
-  it('запрет выключен (по умолчанию): чужой дом и дом без записи идут, как раньше; спорный — диспетчеру', async () => {
+  it('запрет выключен (по умолчанию): чужой дом и дом без записи идут, как раньше; второй управляющей у дома нет — в своё ЖЭУ', async () => {
     expect(await push('off-uk', 'uk')).toMatchObject({ service_id: id.z1, needs_attention: false });
     expect(await push('off-none', null)).toMatchObject({ service_id: id.z1, needs_attention: false });
-    expect(await push('off-kom', 'kom')).toMatchObject(toDispatcher('house_unclear'));
+    expect(await push('off-kom', 'kom')).toMatchObject({ service_id: id.z1, needs_attention: false });
+    await call('admin', 'POST', '/partners', { title: 'Вторая УК', kinds: ['management'], sections: ['Район 6 ООО "К"'] });
+    expect(await push('off-kom2', 'kom')).toMatchObject(toDispatcher('house_unclear'));
     await block(true);
   });
 
@@ -89,7 +91,7 @@ describe.skipIf(!url)('звонки по домам других организ�
     expect(await push('c-avar', 'uk', { routedTo: 'Аварийная' })).toMatchObject({ service_id: id.avar, needs_attention: false });
   });
 
-  it('свой дом — в своё ЖЭУ; свой рядом с действующей чужой записью — диспетчеру, дома не склеиваются', async () => {
+  it('свой дом — в своё ЖЭУ; с действующей записью второй управляющей — диспетчеру, дома не склеиваются', async () => {
     expect(await push('c-two', 'two')).toMatchObject({ service_id: id.z1, needs_attention: false });
     expect(await push('c-own', 'own')).toMatchObject(toDispatcher('house_unclear'));
     expect(await push('c-kom', 'kom')).toMatchObject({ ...toDispatcher('house_unclear'), house_id: house.kom });

@@ -9540,7 +9540,7 @@
       "get": {
         "operationId": "getHouseStanding",
         "summary": "Чей дом и кто его обслуживает",
-        "description": "Решение диспетчера важнее записей учётной системы. Записи разных организаций по одному адресу —\n`unclear`, пока диспетчер не решит. Дома при этом не склеиваются.\n",
+        "description": "Решение диспетчера важнее записей учётной системы. Несколько организаций у одного дома — не противоречие:\n`unclear` — только если действуют записи двух управляющих организаций или адрес неоднозначен. Дома не склеиваются.\n",
         "tags": [
           "partners"
         ],
@@ -15180,7 +15180,7 @@
               "string",
               "null"
             ],
-            "description": "Код причины: unknown_topic — тема не распознана; no_one_on_duty — нет дежурного;\nno_area — наш дом без участка (или дом не найден): ЖЭУ определяет диспетчер;\nforeign_house — дом другой организации; house_unclear — неясно, чей дом, решает диспетчер;\noutage_check — совпало с действующим отключением, проверить связь; outage_overdue — то же, но срок отключения прошёл;\nпри подборе исполнителя — причина из `DispatchReason` (например, no_specialty, not_accepted)\n"
+            "description": "Код причины: unknown_topic — тема не распознана; no_one_on_duty — нет дежурного;\nno_area — наш дом без участка (или дом не найден): ЖЭУ определяет диспетчер;\nforeign_house — дом другой организации; house_unclear — неясно, чей дом, решает диспетчер;\noutage_check — совпало с действующим отключением, проверить связь; outage_overdue — то же, но срок отключения прошёл;\nwork_conflict — на этот вид работ действуют равные договорённости с разными исполнителями, решает диспетчер;\nпри подборе исполнителя — причина из `DispatchReason` (например, no_specialty, not_accepted)\n"
           },
           "handover": {
             "$ref": "#/components/schemas/TaskHandoverOrNull"
@@ -21244,10 +21244,14 @@
       },
       "PartnerKind": {
         "type": "string",
-        "description": "house_service — обслуживает дома; contractor — подрядчик на отдельные работы",
+        "description": "management — управляет домами; maintenance — обслуживает; supply — поставляет ресурсы; billing — расчёты и квитанции;\ncontractor — подрядчик на отдельные работы; other — прочее\n",
         "enum": [
-          "house_service",
-          "contractor"
+          "management",
+          "maintenance",
+          "supply",
+          "billing",
+          "contractor",
+          "other"
         ]
       },
       "Partner": {
@@ -21413,6 +21417,64 @@
           }
         }
       },
+      "HouseRecord": {
+        "type": "object",
+        "required": [
+          "address",
+          "role",
+          "live",
+          "partner"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Адрес, как он записан в учётной системе"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "own",
+              "other",
+              "service"
+            ],
+            "description": "own — наш раздел; other — другой организации; service — раздел, который о принадлежности дома не говорит"
+          },
+          "live": {
+            "type": "boolean",
+            "description": "Запись действует — используется и есть открытые счета"
+          },
+          "partner": {
+            "description": "Организация из справочника, чей это раздел; пусто — в справочнике её нет",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "kinds"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "kinds": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/PartnerKind"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "HouseOwnerRecord": {
         "type": "object",
         "required": [
@@ -21482,6 +21544,7 @@
           "serviceId",
           "partner",
           "serving",
+          "records",
           "history"
         ],
         "properties": {
@@ -21529,6 +21592,13 @@
             "description": "Действующие сегодня договорённости по этому дому (и виду работ из запроса)",
             "items": {
               "$ref": "#/components/schemas/Agreement"
+            }
+          },
+          "records": {
+            "type": "array",
+            "description": "Все записи учётной системы по этому адресу без изменений, действующие первыми. Несколько организаций у дома — не противоречие",
+            "items": {
+              "$ref": "#/components/schemas/HouseRecord"
             }
           },
           "history": {
@@ -21601,8 +21671,8 @@
           },
           "kinds": {
             "type": "array",
-            "minItems": 1,
             "uniqueItems": true,
+            "description": "Функции организации, можно несколько. Пусто — функция не подтверждена, управляющей организация не считается",
             "items": {
               "$ref": "#/components/schemas/PartnerKind"
             }
@@ -21659,8 +21729,8 @@
           },
           "kinds": {
             "type": "array",
-            "minItems": 1,
             "uniqueItems": true,
+            "description": "Функции организации, можно несколько. Пусто — функция не подтверждена, управляющей организация не считается",
             "items": {
               "$ref": "#/components/schemas/PartnerKind"
             }
