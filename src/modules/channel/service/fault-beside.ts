@@ -10,8 +10,6 @@ import type { Hint } from './types.ts';
 const OWN_KINDS: Record<string, readonly ProblemKind[]> = {
   intercom: ['intercom_door'],
   garbage: ['garbage_chute'],
-  water_outage: ['no_water', 'no_hot_water'],
-  heating_season: ['no_heating', 'weak_heating'],
 };
 /** Темы про деньги и бумаги: если помощник (ИИ) при этом видит жалобу, речь о чём-то ещё, а не о самой теме. */
 const PAPER_TOPICS = new Set(['recalculation', 'billing', 'meter_readings', 'documents']);

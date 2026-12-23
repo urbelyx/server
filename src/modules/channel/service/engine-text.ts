@@ -7,7 +7,7 @@ import { hintHazard, hintIntent, hintKind, hintReference, hintRefines, hintSaysP
 import { faultBeside } from './fault-beside.ts';
 import { advance } from './flow.ts';
 import { intentOf, type Intent } from './intent.ts';
-import { looksLikeProblem, problemKind } from './problem.ts';
+import { looksLikeProblem, problemKind, type ProblemKind } from './problem.ts';
 import { humanReply, openRequests } from './talk-replies.ts';
 import { menu, myRequests, otherCityReply, reply, T, topicButtons } from './replies.ts';
 import { looksLikeQuestion, normalize } from './text.ts';
@@ -18,6 +18,17 @@ const BUTTON_STEPS = new Set<DialogState['step']>(['hazard', 'house_choice', 'co
 
 /** Темы справки, которые важнее заявки даже без вопроса: этим занимаются другие организации или абонентский отдел. */
 const REFERENCE_FIRST = new Set(['intercom', 'garbage', 'billing', 'recalculation', 'meter_readings', 'documents', 'capremont']);
+
+/** Темы про отключения: отключение по адресу ядру неизвестно, поэтому жалоба рядом с вопросом — всегда заявка (владелец, 23.12.2026). */
+const OUTAGE_TOPICS = new Set(['water_outage', 'heating_season']);
+const RESOURCE_KINDS = new Set<ProblemKind | null>(['no_water', 'no_hot_water', 'no_heating', 'weak_heating', 'no_electricity']);
+const ASKS_WHEN = /(?:когда|до\s+скольки|скоро\s+ли).{0,40}(?:дадут|включ|подключ|появ|будет|верн|восстанов)|как\s+долго|надолго/u;
+
+/** Первый вопрос заявки с пояснением перед ним в том же сообщении. */
+function introduce(out: Outcome, intro: string): Outcome {
+  const ask = out.replies.at(-1)!;
+  return { ...out, replies: [...out.replies.slice(0, -1), { ...ask, text: `${intro}\n\n${ask.text}` }] };
+}
 
 async function emergencyText(ports: Ports): Promise<string> {
   return (await ports.topic('emergency_phones'))?.text ?? T.urgent;
@@ -87,15 +98,20 @@ async function withoutDraft(ports: Ports, state: DialogState, resident: Resident
   // Помощник уверенно видит вопрос, а правила — лишь слова-приметы без вида неисправности: это вопрос, не заявка.
   const aiQuestion = hintSaysQuestion(hint) && problemKind(n) === null;
   const problem = (looksLikeProblem(n) && !aiQuestion) || hintSaysProblem(hint);
-  if (ref && (looksLikeQuestion(raw) || aiQuestion || !problem || REFERENCE_FIRST.has(ref.code))) {
-    if (!faultBeside(p.rest || raw, ref.code, hint)) return { state, replies: [reply(ref.answer.text, ...topicButtons(ref.answer.buttons))] };
+  const asked = looksLikeQuestion(raw) || aiQuestion;
+  const outage = ref !== null && OUTAGE_TOPICS.has(ref.code);
+  if (ref && (asked || !problem || outage || REFERENCE_FIRST.has(ref.code))) {
+    const fault = faultBeside(p.rest || raw, ref.code, hint) || (outage && problem && !asked);
+    if (!fault) return { state, replies: [reply(ref.answer.text, ...topicButtons(ref.answer.buttons))] };
     // И вопрос, и неисправность: ответ справки и сразу заявка. Кнопок у ответа нет — бот ждёт следующий шаг заявки.
-    const out = advance({ ...state, draft: merge(emptyDraft(), p, 'problem', hint) }, resident, [reply(ref.answer.text)]);
-    const ask = out.replies.at(-1)!;
-    return { ...out, replies: [...out.replies.slice(0, -1), { ...ask, text: `${T.faultToo}\n\n${ask.text}` }] };
+    return introduce(advance({ ...state, draft: merge(emptyDraft(), p, 'problem', hint) }, resident, [reply(ref.answer.text)]), T.faultToo);
   }
-  if (problem || p.houses.length > 0) return advance({ ...state, draft: merge(emptyDraft(), p, 'problem', hint) }, resident);
-  if (looksLikeQuestion(raw) || aiQuestion) {
+  if (problem || p.houses.length > 0) {
+    const draft = merge(emptyDraft(), p, 'problem', hint);
+    const out = advance({ ...state, draft }, resident);
+    return ASKS_WHEN.test(n) && RESOURCE_KINDS.has(draft.kind) ? introduce(out, T.noTerm) : out;
+  }
+  if (asked) {
     const fallback = await ports.topic('fallback');
     return { state, replies: [fallback ? reply(fallback.text, ...topicButtons(fallback.buttons)) : T.noAnswer] };
   }
