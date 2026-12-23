@@ -1,4 +1,5 @@
 export { servicesRoutes } from './routes/services.ts';
+export { connectDeliveryOff } from './service/services.ts';
 export { onDutyNow } from './service/duty.ts';
 export { absentNow } from './service/absences.ts';
 export { dispatchersAt, dutyChain, holdersOf, standInsOf, type DutyChain, type Holder, type ResponsiblePerson } from './service/responsible.ts';

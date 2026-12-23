@@ -43,9 +43,23 @@ export async function answerOffer(
 /** Отозвать всё, на что ещё не ответили (или только у этих людей); возвращает, у кого отозвали. */
 export async function withdrawOffers(db: Queryable, taskId: string, only: string[] | null = null): Promise<string[]> {
   const { rows } = await db.query<{ personId: string }>(
-    `update core.task_offers set status = 'withdrawn', answered_at = now()
-     where task_id = $1 and status = 'offered' and ($2::uuid[] is null or person_id = any($2)) returning person_id as "personId"`, [taskId, only]);
+    `with mine as (select id from core.task_offers
+       where task_id = $1 and status = 'offered' and ($2::uuid[] is null or person_id = any($2)) order by id for update)
+     update core.task_offers o set status = 'withdrawn', answered_at = now() from mine where o.id = mine.id
+     returning o.person_id as "personId"`, [taskId, only]);
   return rows.map((r) => r.personId);
+}
+
+/** Отозвать все предложения организации или одной службы: заявка → у кого отозвали. Строки — в том же порядке, что и у одной заявки. */
+export async function withdrawAll(db: Queryable, serviceId: string | null): Promise<Map<string, string[]>> {
+  const { rows } = await db.query<{ taskId: string; personId: string }>(
+    `with open as (select o.id from core.task_offers o join core.tasks t on t.id = o.task_id
+       where o.status = 'offered' and ($1::uuid is null or t.service_id = $1) order by o.id for update of o)
+     update core.task_offers o set status = 'withdrawn', answered_at = now() from open where o.id = open.id
+     returning o.task_id as "taskId", o.person_id as "personId"`, [serviceId]);
+  const out = new Map<string, string[]>();
+  for (const r of rows) out.set(r.taskId, [...(out.get(r.taskId) ?? []), r.personId]);
+  return out;
 }
 
 /** Время ответа вышло у всех сразу: людей позвали, предложения больше не в загрузке. Принять ещё можно. Возвращает, у кого освободилось место. */

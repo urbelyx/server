@@ -44,17 +44,40 @@ export async function lockDispatch(db: Queryable, orgId: string): Promise<void> 
 }
 
 /**
+ * Выключение раздачи и всё, что выдаёт предложения или отвечает на них, не идут одновременно: выключение ждёт начатые
+ * ответы, а следующие видят уже новую настройку. Порядок блокировок: заявка, подбор организации, эта — последней.
+ */
+export async function closeOfferGate(db: Queryable, orgId: string): Promise<void> {
+  await db.query(`select pg_advisory_xact_lock(hashtextextended('offers:' || $1, 0))`, [orgId]);
+}
+export async function enterOfferGate(db: Queryable, orgId: string): Promise<void> {
+  await db.query(`select pg_advisory_xact_lock_shared(hashtextextended('offers:' || $1, 0))`, [orgId]);
+}
+
+/** Раздаёт ли служба предложениями сейчас. Читать после enterOfferGate. */
+export async function offersOn(db: Queryable, serviceId: string): Promise<boolean> {
+  const { rows } = await db.query<{ ok: boolean }>(
+    `select s.delivery_mode = 'on_duty' and coalesce((select task_offers from core.org_settings), false) as ok
+     from core.services s where s.id = $1`, [serviceId]);
+  return rows[0]?.ok ?? false;
+}
+
+/**
  * Заявки, к которым пора вернуться: поднятые выше, потом с ближайшим сроком. Занятые действием человека
  * пропускаются — подборщик никогда не ждёт строку заявки, поэтому взаимной блокировки с отказом нет.
- * all — все идущие подборы (распределение выключили).
+ * off — раздачу в организации выключили. Тогда, как и у службы с другой доставкой, — все подборы, даже переданные людям,
+ * но каждый один раз: после switchOff причина уже switched_off. Предложения отозваны, а подбор идёт (выключили и сразу
+ * включили) — тоже пора.
  */
-export async function lockDue(db: Queryable, now: Date, limit: number, all: boolean): Promise<DispatchRow[]> {
+export async function lockDue(db: Queryable, now: Date, limit: number, off: boolean): Promise<DispatchRow[]> {
   const { rows } = await db.query<DispatchRow>(
     `select ${COLS} ${FROM}
-     where d.state in ('queued', 'waiting_shift', 'offering') and ($3 or d.next_run_at <= $1)
+     where (d.state in ('queued', 'waiting_shift', 'offering') and ($3 or s.delivery_mode <> 'on_duty' or d.next_run_at <= $1
+         or (d.state = 'offering' and not exists (select 1 from core.task_offers o where o.task_id = d.task_id and o.status = 'offered'))))
+       or (d.state in ('alerted', 'manual') and d.reason is distinct from 'switched_off' and ($3 or s.delivery_mode <> 'on_duty'))
      order by t.escalation_level desc, t.due_at, t.received_at, t.id limit $2
      for update of t, d skip locked`,
-    [now, limit, all],
+    [now, limit, off],
   );
   return rows;
 }

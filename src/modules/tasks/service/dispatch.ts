@@ -159,6 +159,10 @@ async function fresh(r: Round, d: rows.DispatchRow, seen: string[]): Promise<Wor
 
 /** Никто не принял: через widenMinutes — всем остальным подходящим, через alertMinutes — руководителю и диспетчеру. */
 async function goOn(r: Round, d: rows.DispatchRow): Promise<void> {
+  // Предложения отозвали, пока раздача была выключена, и её включили снова: подбор с начала.
+  if (!(await offers.offersOf(r.db, d.taskId, d.cycle)).some((o) => o.status === 'offered')) {
+    return rows.startCycle(r.db, r.orgId, d.taskId, r.now, plus(r.now, MARGIN));
+  }
   const rules = await r.rulesOf(d.serviceId);
   const first = d.firstOfferAt!;
   const alertAt = plus(first, rules.alertMinutes * MINUTE);
@@ -171,9 +175,12 @@ async function goOn(r: Round, d: rows.DispatchRow): Promise<void> {
   if (r.now >= alertAt) await toPeople(r, d, 'not_accepted', 'alerted');
 }
 
+/** Подбирать уже некого: заявку взяли или она стала аварийной. */
+export const over = (d: rows.DispatchRow) => d.taskStatus !== 'new' || d.emergency;
+
 /** Один шаг подбора по заявке. Заявку уже взяли или она стала аварийной — подбор закрывается. */
 export async function step(r: Round, d: rows.DispatchRow): Promise<void> {
-  if (d.taskStatus !== 'new' || d.emergency) return closeDispatch(r.db, r.orgId, null, d.taskId, 'closed');
+  if (over(d)) return closeDispatch(r.db, r.orgId, null, d.taskId, 'closed');
   return d.state === 'offering' ? goOn(r, d) : begin(r, d);
 }
 

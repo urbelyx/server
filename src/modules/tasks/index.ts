@@ -3,6 +3,7 @@ export { runEscalation } from './service/escalation.ts';
 export { runDispatch, runDispatchFor } from './service/dispatch-run.ts';
 export { resumeDispatch } from './service/deliver.ts';
 export { closeDispatch } from './service/dispatch.ts';
+export { withdrawSwitchedOff } from './service/offers-off.ts';
 export { stillOffered } from './repo/offers.ts';
 export type { DispatchReason } from './service/dispatch-rules.ts';
 export { runReportSweep } from './service/report-sweep.ts';
