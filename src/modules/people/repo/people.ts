@@ -114,6 +114,12 @@ export async function namesOf(db: Queryable, ids: string[]): Promise<Map<string,
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
+/** Кто из этих людей отключён. */
+export async function peopleOff(db: Queryable, ids: string[]): Promise<string[]> {
+  const { rows } = await db.query<{ id: string }>(`select id from core.people where id = any($1::uuid[]) and not active`, [ids]);
+  return rows.map((r) => r.id);
+}
+
 export interface StaffRef {
   id: string;
   roles: string[];

@@ -125,12 +125,12 @@ export async function listReports(db: Queryable, f: ReportFilter): Promise<{ ite
 
 /**
  * Отчёты, которым пора к другому человеку: неподтверждённый, а автор заявку уже не ведёт (подтверждать нечего),
- * или ждущий разбора, а заявку передали в другую службу.
+ * или ждущий разбора, а заявку передали в другую службу. Автора отключили — подтвердить он тоже не сможет.
  */
 export async function misplacedReports(db: Queryable, limit: number): Promise<{ id: string; taskId: string }[]> {
   const { rows } = await db.query<{ id: string; taskId: string }>(
-    `select r.id, r.task_id as "taskId" from core.task_reports r join core.tasks t on t.id = r.task_id
-     where (r.state = 'awaiting_worker' and (t.assignee_id is distinct from r.author_id or t.status not in ('assigned', 'in_progress')))
+    `select r.id, r.task_id as "taskId" from core.task_reports r join core.tasks t on t.id = r.task_id join core.people p on p.id = r.author_id
+     where (r.state = 'awaiting_worker' and (t.assignee_id is distinct from r.author_id or t.status not in ('assigned', 'in_progress') or not p.active))
         or (r.state = 'awaiting_review' and t.service_id is distinct from r.review_service_id)
      order by r.received_at limit $1`,
     [limit],
