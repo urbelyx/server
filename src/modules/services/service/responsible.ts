@@ -1,5 +1,6 @@
 // Кто сейчас отвечает за службу: начальник, заместители, кто принимает работу (решения владельца 23.12).
 import type { PoolClient } from 'pg';
+import { dbNow } from '../../../db/clock.ts';
 import type { Queryable } from '../../../db/pool.ts';
 import { grantsForRoles, hasPermission, powersWith, roleCodes, type HeldPower, type Principal } from '../../rights/index.ts';
 import { absentAt, type AbsenceKind } from '../repo/absences.ts';
@@ -27,7 +28,8 @@ export interface DutyChain {
  * Начальник → назначенные заместители → первый доступный из утверждённого порядка.
  * Порядок вступает сам, только когда нет ни доступного начальника, ни доступного назначенного заместителя.
  */
-export async function dutyChain(db: Queryable, serviceId: string, at = new Date().toISOString()): Promise<DutyChain> {
+export async function dutyChain(db: Queryable, serviceId: string, moment?: string): Promise<DutyChain> {
+  const at = moment ?? (await dbNow(db));
   const members = await repo.membersOf(db, serviceId);
   const named = await inForce(db, { serviceId }, at);
   const order = await repo.deputyOrder(db, serviceId);
@@ -57,7 +59,7 @@ async function chiefPowers(db: Queryable, serviceId: string, chain: DutyChain, a
 
 /** Именные полномочия человека сейчас — вместе с ролями это его права (вход, http/authenticate.ts). */
 export async function standInsOf(db: Queryable, personId: string): Promise<HeldPower[]> {
-  const at = new Date().toISOString();
+  const at = await dbNow(db);
   const result: HeldPower[] = (await inForce(db, { personId }, at)).map(({ serviceId, kind }) => ({ serviceId, kind, asDeputy: kind === 'deputy' }));
   const deputyIn = result.filter((p) => p.kind === 'deputy').map((p) => p.serviceId!);
   for (const serviceId of new Set([...deputyIn, ...(await repo.orderedIn(db, personId))])) {
@@ -74,8 +76,9 @@ export interface Holder extends ResponsiblePerson {
   via: 'role' | 'delegation' | 'deputy';
 }
 
-/** Кто в момент at имеет право в службе и доступен ли. Для приёмки работ — dutyChain: там правила строже роли. */
-export async function holdersOf(db: Queryable, permission: string, serviceId: string, at = new Date().toISOString()): Promise<Holder[]> {
+/** Кто в указанный момент (по умолчанию сейчас) имеет право в службе и доступен ли. Для приёмки работ — dutyChain: там правила строже роли. */
+export async function holdersOf(db: Queryable, permission: string, serviceId: string, moment?: string): Promise<Holder[]> {
+  const at = moment ?? (await dbNow(db));
   const rolesFor = (scope: string) => roleCodes().filter((r) => grantsForRoles([r]).some((g) => g.permission === permission && g.scope === scope));
   const kinds = powersWith(permission);
   const chain = await dutyChain(db, serviceId, at);
@@ -94,7 +97,8 @@ export async function holdersOf(db: Queryable, permission: string, serviceId: st
 }
 
 /** Дежурные диспетчеры; смена не заполнена — все доступные, onDuty: false. */
-export async function dispatchersAt(db: Queryable, at = new Date().toISOString()): Promise<{ personIds: string[]; onDuty: boolean }> {
+export async function dispatchersAt(db: Queryable, moment?: string): Promise<{ personIds: string[]; onDuty: boolean }> {
+  const at = moment ?? (await dbNow(db));
   const all = await repo.dispatchers(db, at);
   const absent = await absentAt(db, all.map((d) => d.personId), at);
   const free = all.filter((d) => !absent.has(d.personId));

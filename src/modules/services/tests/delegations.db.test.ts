@@ -1,5 +1,5 @@
 // Именные полномочия для любых модулей. Вид test_signal заведён только здесь, данные выдуманные.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadContract } from '../../../contract/index.ts';
 import { withOrg } from '../../../db/pool.ts';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
@@ -64,6 +64,30 @@ describe.skipIf(!url)('кому и где', () => {
     await t.admin.query(`update core.delegations set starts_at = now() - interval '2 hours', ends_at = now() - interval '1 minute' where id = $1`, [d.body.id]);
     expect(await scope('outsider')).toBeNull();
     expect((await holders(ids.svc2)).some((h) => h.personId === ids.outsider)).toBe(false);
+  });
+});
+
+describe.skipIf(!url)('часы ядра и базы расходятся', () => {
+  // Меняется только Date у ядра: таймеры и соединение с базой настоящие.
+  it.each([['спешат', 60_000], ['отстают', -60_000]])('часы ядра %s: полномочие и замещение действуют сразу и снимаются сразу', async (_name, shift) => {
+    await call('hr', 'GET', '/me');
+    await call('outsider', 'GET', '/me');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + shift });
+    try {
+      const d = await give('hr', { personId: ids.outsider });
+      expect(d.body.state).toBe('active');
+      expect(await scope('outsider')).toBe('service');
+      expect((await holders()).some((h) => h.personId === ids.outsider)).toBe(true);
+      expect((await give('hr', { personId: ids.outsider })).body.code).toBe('already_assigned');
+      expect((await stop(d.body.id)).body.state).toBe('ended');
+      expect(await scope('outsider')).toBeNull();
+      const s = await call('hr', 'POST', `/services/${ids.svc}/stand-ins`, { personId: ids.senior, kind: 'deputy', reason });
+      expect(s.body.state).toBe('active');
+      expect((await call('hr', 'GET', `/services/${ids.svc}/responsible`)).body.deputies).toMatchObject([{ personId: ids.senior }]);
+      await call('hr', 'POST', `/services/${ids.svc}/stand-ins/${s.body.id}/end`, { reason });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
