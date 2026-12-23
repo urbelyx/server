@@ -2,7 +2,7 @@
 // заблокированном экране). В уведомлении нет адреса, телефона, имени и текста жителя — только номер и вид работ.
 import type { PushBrief } from '../../tasks/index.ts';
 
-export type PushKind = 'assigned' | 'unassigned' | 'returned' | 'login_request' | 'device_pending' | 'resident_reply' | 'offer' | 'offer_closed'
+export type PushKind = 'assigned' | 'unassigned' | 'returned' | 'login_request' | 'device_pending' | 'resident_reply' | 'task_note' | 'offer' | 'offer_closed'
   | 'handover_emergency' | 'handover_moved' | 'handover_kept'
   | 'report_arrived' | 'report_accepted' | 'report_rejected' | 'report_closed';
 
@@ -23,6 +23,8 @@ export const KINDS: Record<PushKind, Spec> = {
   handover_kept: { title: 'Заявка осталась у вашей службы', lockText: 'Заявка осталась у вас', highPriority: false, ttlSeconds: 12 * HOUR },
   // Вид и канал «Ответы жителей» в приложении уже есть.
   resident_reply: { title: 'Житель написал по заявке', lockText: 'Сообщение жителя', highPriority: true, ttlSeconds: 24 * HOUR },
+  // Запись по ходу работы: «нет доступа», «нужны материалы». Самого текста в уведомлении нет.
+  task_note: { title: 'Новая запись по заявке', lockText: 'Запись по заявке', highPriority: true, ttlSeconds: 24 * HOUR },
   // Предложение исполнителю: первым принял — твоя. Кто не успел, у того уведомление убирает offer_closed (без показа).
   offer: { title: 'Вам предложена заявка', lockText: 'Предложена заявка', highPriority: true, ttlSeconds: HOUR },
   offer_closed: { title: 'Заявку взял другой', lockText: '', highPriority: false, ttlSeconds: HOUR },

@@ -140,10 +140,10 @@ describe.skipIf(!url)('передача, история, ключ операци
 });
 
 describe.skipIf(!url)('нагрузка, свежесть подключений, дома', () => {
-  it('нагрузка: сотрудники службы с числом открытых задач, без права — 403', async () => {
+  it('нагрузка: исполнители службы с числом открытых задач, без права — 403', async () => {
     const w = (await call('dispatcher', 'GET', `/tasks/workload?serviceId=${ids.zheu}`)).body.items;
     const names = w.map((x: { name: string }) => x.name);
-    expect(names).toEqual(expect.arrayContaining(['Тест worker', 'Тест worker2', 'Тест chief']));
+    expect(names.sort()).toEqual(['Тест worker', 'Тест worker2']); // начальник заявки не выполняет
     expect(w.find((x: { name: string }) => x.name === 'Тест worker').open).toBeGreaterThanOrEqual(1);
     expect((await call('worker', 'GET', `/tasks/workload?serviceId=${ids.zheu}`)).status).toBe(403);
     expect((await call('chief', 'GET', `/tasks/workload?serviceId=${ids.avar}`)).status).toBe(403);

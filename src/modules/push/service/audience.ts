@@ -14,7 +14,7 @@ export interface Delivery {
 
 /** Разовые события. Авария, просрочка, неизвестная тема и приёмка — сигналы (modules/signals): их принимают и повторяют. */
 export const ACTIONS = [
-  'tasks.created', 'tasks.assign', 'tasks.classify', 'tasks.transfer', 'tasks.outage_repair', 'tasks.return', 'tasks.resident_message',
+  'tasks.created', 'tasks.assign', 'tasks.classify', 'tasks.transfer', 'tasks.outage_repair', 'tasks.return', 'tasks.resident_message', 'tasks.note',
   'tasks.offered', 'tasks.offers_closed', 'tasks.handover_emergency', 'tasks.handover_worker', 'tasks.handover_kept',
 ];
 
@@ -52,6 +52,16 @@ async function handoverDelivery(db: PoolClient, e: RecentEntry): Promise<Deliver
   return { kind: 'handover_emergency', to: (await dispatchersAt(db)).personIds };
 }
 
+/** Запись исполнителя — тем, кто назначает в службе; назначать некому — диспетчерам. Запись руководителя — исполнителю. */
+async function noteDelivery(db: PoolClient, task: PushBrief, authorId: string | null): Promise<Delivery> {
+  const heads = await leads(db, task.serviceId, 'tasks.assign');
+  if (task.assigneeId && task.assigneeId !== authorId && authorId && heads.includes(authorId)) {
+    return { kind: 'task_note', to: [task.assigneeId] };
+  }
+  const to = heads.filter((id) => id !== authorId);
+  return { kind: 'task_note', to: to.length ? to : (await dispatchersAt(db)).personIds };
+}
+
 export async function deliveryFor(db: PoolClient, e: RecentEntry, task: PushBrief): Promise<Delivery | null> {
   const d = e.details;
   if (e.action.startsWith('tasks.handover_')) return handoverDelivery(db, e);
@@ -67,6 +77,8 @@ export async function deliveryFor(db: PoolClient, e: RecentEntry, task: PushBrie
       return task.assigneeId ? { kind: 'returned', to: [task.assigneeId] } : null;
     case 'tasks.resident_message':
       return { kind: 'resident_reply', to: task.assigneeId ? [task.assigneeId] : await leads(db, task.serviceId, 'tasks.assign') };
+    case 'tasks.note':
+      return noteDelivery(db, task, e.actorId);
     case 'tasks.offered':
       return task.status === 'new' ? { kind: 'offer', to: await stillOffered(db, task.id, idsIn(d.personIds)) } : null;
     case 'tasks.offers_closed':

@@ -1,7 +1,6 @@
 import type { PoolClient } from 'pg';
 import { conflict, forbidden, HttpError } from '../../../http/errors.ts';
 import { lastActorOf, record } from '../../journal/index.ts';
-import { membershipOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { acceptedAs } from '../../services/index.ts';
 import * as repo from '../repo/tasks.ts';
@@ -12,6 +11,7 @@ import { notVisible } from './moved.ts';
 import { ensureSelfTake } from './open-tasks.ts';
 import { keepNote, keepReportNote, type ReportNote } from './notes.ts';
 import { ensureNotWaiting } from './outage-link.ts';
+import { ensurePerformer } from './performers.ts';
 import { fieldWorkOf, saveResult } from '../repo/field-work.ts';
 import { checkResult, type FieldResult } from './field-rules.ts';
 import { nextStatus, type Action } from './rules.ts';
@@ -97,9 +97,7 @@ type V = number | undefined;
 
 export function assign(db: PoolClient, me: Principal, id: string, assigneeId: string, v?: V) {
   return act(db, me, id, 'assign', v, async (task) => {
-    if (!(await membershipOf(db, assigneeId, task.serviceId))) {
-      throw conflict('Исполнитель не состоит в службе задачи или неактивен', 'not_in_service');
-    }
+    await ensurePerformer(db, task.serviceId, assigneeId);
     return { assigneeId, needsAttention: false };
   });
 }
