@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.34.0",
+    "version": "0.36.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -1926,10 +1926,11 @@
       "post": {
         "operationId": "createPerson",
         "summary": "Добавить сотрудника",
+        "description": "Роли с пометкой `privileged` (администратор, директор, ответственный за сотрудников, подключения)\nдаёт только тот, у кого есть `people.privileged`, иначе 403 `privileged_role`.\n",
         "tags": [
           "people"
         ],
-        "x-permission": "people.manage",
+        "x-permission": "people.appoint",
         "requestBody": {
           "required": true,
           "content": {
@@ -2038,6 +2039,7 @@
       "patch": {
         "operationId": "updatePerson",
         "summary": "Изменить сотрудника: роли, службы, активность",
+        "description": "Имя и телефон — `people.manage`. Менять роли, службы и активность может только `people.appoint`\nи обязательно с основанием (`reason`), иначе 400 `reason_required`. Себе их не меняет никто: 403 `own_rights`.\nРоли с пометкой `privileged` и сотрудников с ними ведёт только `people.privileged`:\n403 `privileged_role` и `privileged_person`. В журнал пишутся значения до и после.\n",
         "tags": [
           "people"
         ],
@@ -3042,6 +3044,461 @@
         "responses": {
           "204": {
             "description": "Смена убрана"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delegations": {
+      "get": {
+        "operationId": "listDelegations",
+        "summary": "Именные полномочия и их история",
+        "description": "Все виды, вместе с замещениями и законченными. Новые первыми, не больше 500.\nТолько с охватом org; начальник видит замещения своей службы в `/services/{serviceId}/stand-ins`.\n",
+        "tags": [
+          "people"
+        ],
+        "x-permission": "standins.manage",
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "serviceId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Полномочия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createDelegation",
+        "summary": "Дать именное полномочие",
+        "description": "Только с охватом org. Себе — нельзя: 403 `own_rights`. Состоять в службе не нужно, если вид этого не требует.\nНеизвестный вид — 400 `unknown_kind`; недопустимый охват — 400 `bad_scope`.\n`toDeputy` вместе с `serviceId: null` — 400 `org_not_transferable`: на всю организацию заместителю не передаётся.\nЗаместителя и приёмку назначают через `/services/{serviceId}/stand-ins`: здесь 400 `use_stand_ins`.\n",
+        "tags": [
+          "people"
+        ],
+        "x-permission": "standins.manage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelegationCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Полномочие дано",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delegation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delegations/{delegationId}/end": {
+      "post": {
+        "operationId": "endDelegation",
+        "summary": "Прекратить полномочие досрочно",
+        "description": "Только с охватом org. Права снимаются сразу. Уже законченное — 409 `already_ended`.",
+        "tags": [
+          "people"
+        ],
+        "x-permission": "standins.manage",
+        "parameters": [
+          {
+            "name": "delegationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StandInEnd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Прекращено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delegation"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/services/{serviceId}/stand-ins": {
+      "get": {
+        "operationId": "listStandIns",
+        "summary": "Замещения и поручения службы",
+        "description": "Вместе с законченными: это история назначений. Новые первыми, не больше 200.\n",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "services.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServiceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Назначения",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandInList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createStandIn",
+        "summary": "Назначить заместителя или поручить приёмку мастеру",
+        "description": "Охват org — любой сотрудник службы, на срок или бессрочно.\nОхват service (начальник) — только временно, только заместителя и только из утверждённого списка\nсвоей службы (`deputy-order`), иначе 403 `not_in_order` или 400 `end_required`.\nСебя назначить нельзя: 403 `own_rights`. Приёмку поручают только мастеру этой службы: 409 `not_master`.\nПрава на время назначения — в справочнике прав, `standIns`. По окончании срока снимаются сами.\n",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "standins.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServiceId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StandInCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Назначено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandIn"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/services/{serviceId}/stand-ins/{standInId}/end": {
+      "post": {
+        "operationId": "endStandIn",
+        "summary": "Прекратить замещение досрочно",
+        "description": "Права снимаются сразу. Начальник прекращает только временное замещение в своей службе. Уже законченное — 409 `already_ended`.\n",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "standins.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServiceId"
+          },
+          {
+            "name": "standInId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StandInEnd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Прекращено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandIn"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/services/{serviceId}/deputy-order": {
+      "get": {
+        "operationId": "getDeputyOrder",
+        "summary": "Утверждённый порядок замещения",
+        "description": "Кто и в каком порядке замещает начальника при внезапном отсутствии.\n",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "services.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServiceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Список по порядку",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeputyOrder"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setDeputyOrder",
+        "summary": "Утвердить порядок замещения",
+        "description": "Только с охватом org. Список заменяется целиком. В списке только сотрудники этой службы, кроме начальника.\nВключить в список себя нельзя: 403 `own_rights`.\n",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "standins.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServiceId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeputyOrderUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Список утверждён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeputyOrder"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/services/{serviceId}/responsible": {
+      "get": {
+        "operationId": "getResponsible",
+        "summary": "Кто сейчас отвечает за службу",
+        "description": "Начальник, заместители и кто вправе принять работу — с учётом отпуска, больничного и «не на связи».\nСвободная смена в графике недоступностью не считается.\n",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "services.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServiceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ответственные на сейчас",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Responsible"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -4625,6 +5082,7 @@
       "post": {
         "operationId": "confirmTask",
         "summary": "Подтвердить выполнение и закрыть",
+        "description": "Свою работу принять нельзя при любой должности и любых ролях: если вошедший — исполнитель задачи\nили сам отметил её выполненной, ответ 403 `own_work`. Вернуть свою работу на доработку можно.\n",
         "tags": [
           "tasks"
         ],
@@ -9786,6 +10244,12 @@
             "items": {
               "$ref": "#/components/schemas/Membership"
             }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Основание (приказ, распоряжение) без личных подробностей. Попадает в журнал"
           }
         }
       },
@@ -9848,6 +10312,12 @@
           },
           "active": {
             "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Основание (приказ, распоряжение) без личных подробностей. Попадает в журнал"
           }
         }
       },
@@ -10265,6 +10735,424 @@
           }
         }
       },
+      "Reason": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "Основание (приказ, распоряжение) без личных подробностей"
+      },
+      "Delegation": {
+        "type": "object",
+        "required": [
+          "id",
+          "serviceId",
+          "personId",
+          "personName",
+          "kind",
+          "toDeputy",
+          "state",
+          "startsAt",
+          "endsAt",
+          "reason",
+          "createdAt",
+          "endedAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "serviceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "toDeputy": {
+            "type": "boolean",
+            "description": "Переходит заместителю на время замещения"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "active",
+              "ended"
+            ]
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "endedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "endReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "DelegationList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Delegation"
+            }
+          }
+        }
+      },
+      "DelegationCreate": {
+        "type": "object",
+        "required": [
+          "personId",
+          "kind",
+          "serviceId",
+          "reason"
+        ],
+        "properties": {
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Код вида из справочника прав"
+          },
+          "serviceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Служба, где действует полномочие; null — вся организация (если вид это допускает)"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "По умолчанию сейчас. Задним числом нельзя"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Нет — бессрочно"
+          },
+          "toDeputy": {
+            "type": "boolean",
+            "default": false,
+            "description": "Разрешить передачу заместителю начальника на время замещения. Только для полномочия в службе"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        }
+      },
+      "StandInEnd": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        }
+      },
+      "StandInKind": {
+        "type": "string",
+        "description": "deputy — заместитель начальника, acceptance — мастер, которому поручена приёмка",
+        "enum": [
+          "deputy",
+          "acceptance"
+        ]
+      },
+      "StandIn": {
+        "type": "object",
+        "required": [
+          "id",
+          "serviceId",
+          "personId",
+          "personName",
+          "kind",
+          "state",
+          "startsAt",
+          "endsAt",
+          "reason",
+          "createdAt",
+          "endedAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StandInKind"
+          },
+          "state": {
+            "type": "string",
+            "description": "planned — ещё не началось, active — действует, ended — закончилось или прекращено",
+            "enum": [
+              "planned",
+              "active",
+              "ended"
+            ]
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда прекратили досрочно"
+          },
+          "endedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "endReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "StandInList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StandIn"
+            }
+          }
+        }
+      },
+      "StandInCreate": {
+        "type": "object",
+        "required": [
+          "personId",
+          "kind",
+          "reason"
+        ],
+        "properties": {
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StandInKind"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "По умолчанию сейчас. Задним числом нельзя"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Нет — бессрочно (только при охвате org)"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        }
+      },
+      "DeputyOrder": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "personId",
+                "personName"
+              ],
+              "properties": {
+                "personId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "personName": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "DeputyOrderUpdate": {
+        "type": "object",
+        "required": [
+          "personIds",
+          "reason"
+        ],
+        "properties": {
+          "personIds": {
+            "type": "array",
+            "maxItems": 20,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "По порядку; первый доступный замещает при внезапном отсутствии начальника"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        }
+      },
+      "ResponsiblePerson": {
+        "type": "object",
+        "required": [
+          "personId",
+          "personName",
+          "available",
+          "reason"
+        ],
+        "properties": {
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Почему недоступен — вид отсутствия или offline («не на связи»)"
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "Замещает по утверждённому порядку, потому что начальник недоступен"
+          }
+        }
+      },
+      "Responsible": {
+        "type": "object",
+        "required": [
+          "chiefs",
+          "deputies",
+          "acceptors"
+        ],
+        "properties": {
+          "chiefs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResponsiblePerson"
+            }
+          },
+          "deputies": {
+            "type": "array",
+            "description": "Назначенные заместители, затем замещающий по порядку",
+            "items": {
+              "$ref": "#/components/schemas/ResponsiblePerson"
+            }
+          },
+          "acceptors": {
+            "type": "array",
+            "description": "Кто сейчас вправе принять работу (свою — никто)",
+            "items": {
+              "$ref": "#/components/schemas/ResponsiblePerson"
+            }
+          }
+        }
+      },
       "AbsenceKind": {
         "type": "string",
         "description": "vacation — отпуск, sick — больничный, business_trip — командировка, day_off — отгул, other — другое",
@@ -10414,7 +11302,8 @@
           },
           "details": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "description": "`deputyIn` — номера служб, где сотрудник сделал это как заместитель начальника. Нет поля — действовал по своим правам.\n"
           }
         }
       },

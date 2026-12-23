@@ -24,6 +24,8 @@ beforeAll(async () => {
   ids.svc = (await call('admin', 'POST', '/services', { title: 'ЖЭУ push', deliveryMode: 'manual' })).body.id;
   ids.w = await person('nw', ['worker'], [{ serviceId: ids.svc, position: 'worker' }]);
   ids.m = await person('nm', ['master'], [{ serviceId: ids.svc, position: 'master' }]);
+  const given = await call('admin', 'POST', `/services/${ids.svc}/stand-ins`, { personId: ids.m, kind: 'acceptance', reason: 'Проверка' });
+  expect(given.status).toBe(201);
   await person('nd', ['dispatcher'], []);
   ids.wt = (await call('admin', 'POST', '/work-types', { code: 'push', title: 'Течь крана', dueMinutes: 120, serviceId: ids.svc })).body.id;
   await run(); // старое не шлётся повторно
@@ -47,6 +49,19 @@ describe.skipIf(!url)('уведомления сотрудникам', () => {
     await call('nw', 'POST', `/tasks/${task.id}/complete`, { note: 'ok' });
     expect(await run()).toBe(1);
     expect(sent[2]?.data.type).toBe('review');
+  });
+
+  it('заместитель получает уведомления службы наравне с мастером, после замещения — нет', async () => {
+    const got = async () => {
+      sent.length = 0;
+      await call('nd', 'POST', '/tasks', { workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Третья, 1' } });
+      await run();
+      return sent.filter((x) => x.data.type === 'unassigned').map((x) => x.token.split('-')[0]).sort();
+    };
+    const stand = await call('admin', 'POST', `/services/${ids.svc}/stand-ins`, { personId: ids.w, kind: 'deputy', reason: 'Проверка' });
+    expect(await got()).toEqual(['master', 'worker']);
+    await call('admin', 'POST', `/services/${ids.svc}/stand-ins/${stand.body.id}/end`, { reason: 'Проверка' });
+    expect(await got()).toEqual(['master']);
   });
 
   it('после выхода уведомления не идут; мёртвый ключ удаляется; автор действия не получает', async () => {

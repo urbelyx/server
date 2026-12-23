@@ -20,7 +20,7 @@ import { debtsRoutes } from './modules/debts/index.ts';
 import { healthRoutes } from './modules/health/index.ts';
 import { peopleRoutes } from './modules/people/index.ts';
 import { pushRoutes } from './modules/push/index.ts';
-import { authorize, rightsRoutes, type Principal } from './modules/rights/index.ts';
+import { authorize, rightsRoutes, runAs, type Principal } from './modules/rights/index.ts';
 import { getOrgSettings, settingsRoutes } from './modules/settings/index.ts';
 import { housesRoutes } from './modules/houses/index.ts';
 import { referenceRoutes } from './modules/reference/index.ts';
@@ -69,6 +69,8 @@ function addAccessHooks(app: FastifyInstance, authenticate: (r: FastifyRequest) 
     const decision = authorize(request.principal, operationId ? findOperation(operationId) : undefined);
     if (!decision.ok) return reply.code(decision.status).send(errorBody(decision.code, decision.message, request.id));
   });
+  // Дальше запрос идёт от имени этого человека: журнал сам отметит действия заместителя.
+  app.addHook('preHandler', (request, _reply, done) => (request.principal ? runAs(request.principal.userId, done) : done()));
 }
 
 /** Устаревшая сборка приложения (заголовок X-App-Build ниже минимальной) — 426 до входа и проверки прав. */
