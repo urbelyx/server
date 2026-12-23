@@ -227,6 +227,7 @@ describe.skipIf(!url)('подбор исполнителя', () => {
     expect(await task(x.id)).toMatchObject({ serviceId: ids.b, status: 'new', dueAt: x.dueAt, dispatch: { state: 'offering' } });
     expect((await push()).filter((p) => /offer/.test(p)).sort()).toEqual(['seniorb:offer', 'workera:offer_closed']);
     await call('admin', 'PATCH', '/settings', { taskOffers: false });
+    for (const k of ['a', 'b']) await call('admin', 'PATCH', `/services/${ids[k]}`, { deliveryMode: 'manual' });
   });
 });
 

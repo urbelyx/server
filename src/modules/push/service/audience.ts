@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import type { RecentEntry } from '../../journal/index.ts';
 import { staffOfService, type StaffRef } from '../../people/index.ts';
 import { hasPermission } from '../../rights/index.ts';
-import { dispatchersAt } from '../../services/index.ts';
+import { dispatchersAt, dutyChain } from '../../services/index.ts';
 import { stillOffered, type PushBrief } from '../../tasks/index.ts';
 import type { PushKind } from './kinds.ts';
 

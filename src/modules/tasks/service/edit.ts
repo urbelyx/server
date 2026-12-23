@@ -69,8 +69,8 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
     const service = await resolveService(db, null, serviceId, null);
     const d = await deliveryOf(db, service);
     await repo.setService(db, id, serviceId, d);
-    await restartDispatch(db, me.orgId, me.userId, id, d.dispatch && !isUrgent(task));
     assigneeId = d.assigneeId;
+    await restartDispatch(db, me.orgId, me.userId, id, d.dispatch && !isUrgent(task));
   } else if (task.dispatch && (moved || address.text !== task.address.text)) {
     // Другой дом — другая работа: согласившийся на прежний адрес должен решить заново. Квартира и текст подбор не меняют.
     await restartDispatch(db, me.orgId, me.userId, id, true);
