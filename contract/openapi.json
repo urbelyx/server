@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.36.0",
+    "version": "0.41.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -40,6 +40,10 @@
       "description": "Единая задача"
     },
     {
+      "name": "signals",
+      "description": "Сигналы сотрудникам: кому, когда, кто принял. Открывает и закрывает их ядро; порядок и сроки — настройка `signalRules`\n"
+    },
+    {
       "name": "settings",
       "description": "Настройки организации"
     },
@@ -50,6 +54,10 @@
     {
       "name": "notices",
       "description": "Оповещения жителям по дому (плановые работы, отключения)"
+    },
+    {
+      "name": "outages",
+      "description": "Единый реестр отключений воды, тепла, света и газа"
     },
     {
       "name": "integration",
@@ -4001,6 +4009,22 @@
             }
           },
           {
+            "name": "outageId",
+            "in": "query",
+            "description": "Обращения, связанные с этим отключением",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "outageLink",
+            "in": "query",
+            "description": "check — ждут проверки связи с отключением, linked — связь подтверждена",
+            "schema": {
+              "$ref": "#/components/schemas/TaskOutageLink"
+            }
+          },
+          {
             "name": "overdue",
             "in": "query",
             "description": "Только открытые задачи с прошедшим сроком",
@@ -5174,6 +5198,390 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/triage": {
+      "post": {
+        "operationId": "triageTask",
+        "summary": "Взять на разбор",
+        "description": "Для задачи в очереди. Пока она у одного диспетчера, другой не укажет вид работ и не передаст её: 409 `triage_taken`.\n`takeOver` — забрать у другого осознанно (видно в истории).\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriageTake"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Задача на разборе",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/triage/release": {
+      "post": {
+        "operationId": "releaseTriage",
+        "summary": "Вернуть с разбора",
+        "description": "Задача снова свободна для разбора, сигнал о ней открывается заново.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Задача свободна для разбора",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals": {
+      "get": {
+        "operationId": "listSignals",
+        "summary": "Сигналы",
+        "description": "Открытые сигналы (или недавно закончившиеся — `state=ended`, не больше 100, новые сверху).\n`mine` (по умолчанию) — где сотрудник получатель или уже принял; `all` — все по его праву на просмотр задач (нет права — пусто).\nСигнал не расширяет права: адрес есть только у задачи, которую сотрудник и так видит.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "self.view",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mine",
+                "all"
+              ],
+              "default": "mine"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "ended"
+              ],
+              "default": "open"
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "query",
+            "description": "Только по этой задаче",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ответ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals/digest": {
+      "get": {
+        "operationId": "getSignalDigest",
+        "summary": "Сводка для директора",
+        "description": "То же, что приходит директору раз в сутки, но на текущий момент: просроченные задачи, работы, которые ждут приёмки\nдольше срока, и сигналы, которые никто не принял. Нужен просмотр задач по всей организации, иначе 403.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "tasks.view",
+        "responses": {
+          "200": {
+            "description": "Ответ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalDigest"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals/{signalId}/accept": {
+      "post": {
+        "operationId": "acceptSignal",
+        "summary": "Принять сигнал",
+        "description": "«Вижу и занимаюсь». Повторы остальным прекращаются. Принять может получатель сигнала или тот, кто вправе назначать\nв службе задачи. Если за время контроля ничего не сдвинулось, сигнал снова открывается и идёт выше. У сигнала о\nнеизвестной теме это же означает «взять на разбор». Уже принят другим — 409 `already_accepted`, закончился — 409 `signal_ended`.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "self.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SignalId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Сигнал принят",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals/{signalId}/release": {
+      "post": {
+        "operationId": "releaseSignal",
+        "summary": "Передать дальше",
+        "description": "Отказаться от принятого сигнала (конец смены, не могу заняться). Сигнал открывается заново и идёт нынешним\nдежурным и ответственным. Может принявший или тот, кто вправе назначать в службе задачи.\nКогда смена принявшего кончилась или его отметили отсутствующим, ядро делает это само.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "self.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SignalId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Сигнал снова открыт",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals/{signalId}/confirm": {
+      "post": {
+        "operationId": "confirmEmergency",
+        "summary": "Подтвердить аварию",
+        "description": "Только для вида emergency. После подтверждения новые обращения с тем же видом работ по этому дому присоединяются без\nновых уведомлений; каждое остаётся своей задачей. Тот, кто подтвердил, считается принявшим, если сигнал ещё никто не принял.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SignalId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Авария подтверждена",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals/{signalId}/dismiss": {
+      "post": {
+        "operationId": "dismissEmergency",
+        "summary": "Это не авария",
+        "description": "Только для вида emergency. Снимает с задач пометку аварии, сигнал заканчивается. Задачи остаются и идут обычным порядком.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SignalId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Пометка снята",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signal"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -6993,6 +7401,687 @@
         }
       }
     },
+    "/outages": {
+      "get": {
+        "operationId": "listOutages",
+        "summary": "Отключения, новые сверху",
+        "description": "Охват org — все; охват службы — отключения своей службы и по домам своего участка.\n`nextCursor` действует только с теми же отборами. `counts` — числа вкладок по своим правам, без отборов.\n",
+        "tags": [
+          "outages"
+        ],
+        "x-permission": "outages.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "description": "active — действуют; pending — ждут подтверждения (в том числе новые дома); planned — ещё не начались; finished — завершены и отменены",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "pending",
+                "planned",
+                "finished"
+              ]
+            }
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/OutageResource"
+            }
+          },
+          {
+            "name": "houseId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница списка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutagePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "registerOutage",
+        "summary": "Зарегистрировать отключение",
+        "description": "Запись ждёт подтверждения: до него бот и звонки её не учитывают.\nЕсли по этому же ресурсу, дому и времени отключение уже есть — 409 `outage_exists` и сами записи:\nдополните существующую (`POST /outages/{id}/places`). Разные подъезды одного дома повтором не считаются.\n",
+        "tags": [
+          "outages"
+        ],
+        "x-permission": "outages.register",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutageCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Зарегистрировано",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Такое отключение уже есть (`outage_exists`, список — в `existing`) или запись уже изменили",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutageConflict"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/outages/{outageId}": {
+      "get": {
+        "operationId": "getOutage",
+        "summary": "Карточка отключения",
+        "tags": [
+          "outages"
+        ],
+        "x-permission": "outages.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OutageId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Отключение",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateOutage",
+        "summary": "Исправить запись до подтверждения",
+        "description": "Только пока запись ждёт подтверждения, иначе 409 `bad_state`. После подтверждения причину и сроки\nменяет тот, кто подтверждает (`POST /outages/{id}/terms`). `places` заменяет список целиком.\n",
+        "tags": [
+          "outages"
+        ],
+        "x-permission": "outages.register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OutageId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutageUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Исправлено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Такое отключение уже есть (`outage_exists`, список — в `existing`) или запись уже изменили",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutageConflict"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/outages/{outageId}/places": {
+      "post": {
+        "operationId": "addOutagePlaces",
+        "summary": "Дополнить отключение домами, подъездами, стояками",
+        "description": "Если отключение уже подтверждено, новые места ждут своего подтверждения; прежние продолжают действовать.\n",
+        "tags": [
+          "outages"
+        ],
+        "x-permission": "outages.register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OutageId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutagePlacesAdd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Дополнено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Такое отключение уже есть (`outage_exists`, список — в `existing`) или запись уже изменили",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutageConflict"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/outages/{outageId}/confirm": {
+      "post": {
+        "operationId": "confirmOutage",
+        "summary": "Подтвердить отключение или его новые места",
+        "tags": [
+          "outages"
+        ],
+        "x-permission": "outages.confirm",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OutageId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutageVersion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Такое отключение уже есть (`outage_exists`, список — в `existing`) или запись уже изменили",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutageConflict"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/outages/{outageId}/terms": {
+      "post": {
+        "operationId": "changeOutageTerms",
+        "summary": "Изменить причину или сроки подтверждённого отключения",
+        "description": "Прежние значения остаются в истории.\n",
+        "tags": [
+          "outages"
+        ],
+        "x-permission": "outages.confirm",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OutageId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutageTerms"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Изменено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Такое отключение уже есть (`outage_exists`, список — в `existing`) или запись уже изменили",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutageConflict"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/outages/{outageId}/restore": {
+      "post": {
+        "operationId": "restoreOutage",
+        "summary": "Отметить восстановление ресурса",
+        "description": "Без `places` — восстановлено везде. С `places` — только там; остальное продолжает действовать.\nКогда восстановлены все места, отключение завершается. Само по сроку оно не завершается никогда.\n",
+        "tags": [
+          "outages"
+        ],
+        "x-permission": "outages.close",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OutageId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutageRestore"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Отмечено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/outages/{outageId}/cancel": {
+      "post": {
+        "operationId": "cancelOutage",
+        "summary": "Отменить запись",
+        "description": "Ошибочная запись или работы не состоялись. Обращения, ждавшие проверки, остаются на проверке у диспетчера.\n",
+        "tags": [
+          "outages"
+        ],
+        "x-permission": "outages.confirm",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OutageId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutageCancel"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Отменено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/outages/{outageId}/history": {
+      "get": {
+        "operationId": "getOutageHistory",
+        "summary": "История отключения: кто, когда и что изменил",
+        "tags": [
+          "outages"
+        ],
+        "x-permission": "outages.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OutageId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "История, старые сверху",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutageHistory"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/outages/{outageId}/tasks": {
+      "post": {
+        "operationId": "linkOutageTasks",
+        "summary": "Подтвердить связь обращений с отключением",
+        "description": "Одно или сразу несколько. Каждое обращение остаётся отдельной записью: закрывается с итогом `outage`,\nкак выполненный ремонт не считается. Неподходящие пропускаются с причиной, остальные проходят.\nПраво проверяется и на каждую задачу. Список — `GET /tasks?outageId=…&outageLink=check`.\n",
+        "tags": [
+          "outages"
+        ],
+        "x-permission": "tasks.resolve",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OutageId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutageTasksLink"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Итог по каждому обращению",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutageTasksResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/outage-repair": {
+      "post": {
+        "operationId": "sendOutageTaskToRepair",
+        "summary": "Направить обращение на ремонт",
+        "description": "Обращение не относится к отключению: связь снимается, задача идёт обычным порядком службы.\nРаботает и для обращения, связь которого уже подтвердили.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskVersionCheck"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Задача",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/houses": {
       "get": {
         "operationId": "listHouses",
@@ -8146,6 +9235,22 @@
       },
       "TaskId": {
         "name": "taskId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
+      "OutageId": {
+        "name": "outageId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
+      "SignalId": {
+        "name": "signalId",
         "in": "path",
         "required": true,
         "schema": {
@@ -11461,6 +12566,14 @@
           "cancelled"
         ]
       },
+      "TaskOutageLink": {
+        "type": "string",
+        "description": "check — совпало с отключением, ждёт проверки диспетчером, исполнитель не назначается;\nlinked — связь подтверждена, обращение закрыто с итогом `outage`\n",
+        "enum": [
+          "check",
+          "linked"
+        ]
+      },
       "TaskAddress": {
         "type": "object",
         "required": [
@@ -11703,11 +12816,99 @@
       },
       "TaskResolutionKind": {
         "type": "string",
-        "description": "consultation — консультация, работа не нужна; solved_by_phone — решено по телефону.\nПередано аварийной или электрикам устно — это не закрытие, а передача (`transfer`)\n",
+        "description": "consultation — консультация, работа не нужна; solved_by_phone — решено по телефону.\noutage — обращение по известному отключению (`POST /outages/{id}/tasks`), вручную через resolve не ставится.\nПередано аварийной или электрикам устно — это не закрытие, а передача (`transfer`)\n",
         "enum": [
           "consultation",
-          "solved_by_phone"
+          "solved_by_phone",
+          "outage"
         ]
+      },
+      "TaskOutage": {
+        "type": "object",
+        "required": [
+          "id",
+          "link"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "link": {
+            "$ref": "#/components/schemas/TaskOutageLink"
+          }
+        }
+      },
+      "HazardKind": {
+        "type": "string",
+        "description": "gas — газ, carbon_monoxide — угарный газ, trapped — человек не может выйти, medical — человеку плохо, fire — огонь или дым,\nelectric_water — вода у электричества, burst — прорыв горячей воды, explosion — взрыв, lift_trapped — застряли в лифте,\nreported — житель сам ответил, что есть опасность\n",
+        "enum": [
+          "gas",
+          "carbon_monoxide",
+          "trapped",
+          "medical",
+          "fire",
+          "electric_water",
+          "burst",
+          "explosion",
+          "lift_trapped",
+          "reported"
+        ]
+      },
+      "PersonRef": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Triage": {
+        "type": "object",
+        "required": [
+          "by",
+          "at"
+        ],
+        "properties": {
+          "by": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ReviewState": {
+        "type": "object",
+        "required": [
+          "level",
+          "responsible"
+        ],
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "reminded",
+              "digest"
+            ],
+            "description": "waiting — ждёт; reminded — напомнили ответственному и начальнику; digest — попала в сводку директору"
+          },
+          "responsible": {
+            "type": "array",
+            "description": "Кому ушёл сигнал о приёмке",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            }
+          }
+        }
       },
       "Task": {
         "type": "object",
@@ -11827,7 +13028,7 @@
               "string",
               "null"
             ],
-            "description": "Код причины: unknown_topic — тема не распознана; no_one_on_duty — нет дежурного;\nno_area — дом не закреплён за участком (или не найден), задача у диспетчера\n"
+            "description": "Код причины: unknown_topic — тема не распознана; no_one_on_duty — нет дежурного;\nno_area — дом не закреплён за участком (или не найден), задача у диспетчера;\noutage_check — совпало с действующим отключением, проверить связь; outage_overdue — то же, но срок отключения прошёл\n"
           },
           "residentWaiting": {
             "type": "boolean",
@@ -11938,6 +13139,17 @@
             ],
             "description": "Как закрыта без выезда (`POST /tasks/{id}/resolve`); пусто — обычным порядком"
           },
+          "outage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskOutage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Связь с отключением из реестра"
+          },
           "cancelReason": {
             "type": [
               "string",
@@ -11958,6 +13170,65 @@
               "null"
             ],
             "description": "Почему последний раз передали в другую службу"
+          },
+          "hazard": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HazardKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Признак опасности в тексте обращения. По нему идёт аварийный сигнал, даже если тема не распознана"
+          },
+          "emergencyConfirmed": {
+            "type": "boolean",
+            "description": "Аварию подтвердил человек (`POST /signals/{id}/confirm`)"
+          },
+          "originalText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Текст обращения, каким он пришёл; правка описания его не меняет. У задач до версии 0.37.0 пусто"
+          },
+          "originalTopic": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Тема, какой она пришла (до указания вида работ)"
+          },
+          "triage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Triage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Кто сейчас разбирает задачу с нераспознанной темой"
+          },
+          "doneAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда ядро приняло отметку «выполнено»; от этого времени считается ожидание приёмки. Возврат на доработку очищает"
+          },
+          "review": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReviewState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ожидание приёмки; есть только у выполненной задачи"
           },
           "createdAt": {
             "type": "string",
@@ -12194,7 +13465,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание)\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\noutage_check (совпало с отключением), outage_link (связь подтверждена), outage_repair (направлена на ремонт),\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed\n"
           },
           "actorId": {
             "oneOf": [
@@ -12393,7 +13664,11 @@
         ],
         "properties": {
           "kind": {
-            "$ref": "#/components/schemas/TaskResolutionKind"
+            "type": "string",
+            "enum": [
+              "consultation",
+              "solved_by_phone"
+            ]
           },
           "note": {
             "type": "string",
@@ -12603,6 +13878,355 @@
           },
           "expectedVersion": {
             "$ref": "#/components/schemas/ExpectedVersion"
+          }
+        }
+      },
+      "TriageTake": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "takeOver": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "SignalKind": {
+        "type": "string",
+        "description": "emergency — авария или признак опасности; overdue — срок прошёл; not_taken — не взяли в работу вовремя;\nunclassified — тема или участок не распознаны; review — ждёт приёмки; not_accepted — никто из предложенных\nне принял; needs_manual — распределить можно только вручную; report_confirm — работнику нужно подтвердить отчёт;\nreport_review — отчёт ждёт решения ответственного; transfer_request — другая служба просит принять заявку;\ntransfer_dispute — служба не приняла передачу, решает диспетчер; outage_check — срок отключения прошёл или не указан, уточнить\n",
+        "enum": [
+          "emergency",
+          "overdue",
+          "not_taken",
+          "unclassified",
+          "review",
+          "not_accepted",
+          "needs_manual",
+          "report_confirm",
+          "report_review",
+          "transfer_request",
+          "transfer_dispute",
+          "outage_check"
+        ]
+      },
+      "SignalTarget": {
+        "type": "string",
+        "description": "duty_dispatcher — дежурный диспетчер (никто не дежурит — все доступные диспетчеры); all_dispatchers — все доступные диспетчеры;\nservice_lead — начальник службы, а если его нет на месте — заместитель; chief — начальник; deputy — заместитель;\nmaster — мастера службы (нет мастеров — начальник); acceptor — кто вправе принять работу; dispatch_lead — начальник\nдиспетчерской службы или заместитель; director — директор; person — названный сотрудник (работник — по его отчёту, тот, кто вправе завершить, — по отключению); reserve — все ответственные,\nкогда по порядку не нашлось никого (в настройке не указывается)\n",
+        "enum": [
+          "duty_dispatcher",
+          "all_dispatchers",
+          "service_lead",
+          "chief",
+          "deputy",
+          "master",
+          "acceptor",
+          "dispatch_lead",
+          "director",
+          "person",
+          "reserve"
+        ]
+      },
+      "SignalRecipient": {
+        "type": "object",
+        "required": [
+          "personId",
+          "name",
+          "reason",
+          "step",
+          "notifiedAt",
+          "sentAt"
+        ],
+        "properties": {
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/SignalTarget"
+          },
+          "step": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "notifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Когда сигнал появился у человека в панели и приложении (последний раз)"
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда ушло уведомление на телефон; пусто — телефона нет или ещё не отправлено. Это не принятие"
+          }
+        }
+      },
+      "Signal": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "subjectId",
+          "taskId",
+          "taskNumber",
+          "title",
+          "serviceId",
+          "serviceName",
+          "state",
+          "step",
+          "openedAt",
+          "nextAt",
+          "acceptedBy",
+          "acceptedAt",
+          "endedAt",
+          "confirmed",
+          "reports",
+          "noDuty",
+          "unreached",
+          "handover",
+          "mine",
+          "canAccept",
+          "canRelease",
+          "canConfirm",
+          "recipients"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SignalKind"
+          },
+          "subjectId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "taskId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Пусто, если сигнал не о задаче (например, об отключении — его номер в subjectId)"
+          },
+          "taskNumber": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "addressText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Пусто, если задачу сотрудник не видит"
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "serviceName": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted",
+              "ended"
+            ]
+          },
+          "step": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "На какой ступени порядка сигнал сейчас, с нуля"
+          },
+          "openedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nextAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Открытый — когда пойдёт повтор или следующая ступень; принятый — когда ядро проверит, сдвинулось ли дело"
+          },
+          "acceptedBy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "acceptedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "description": "Аварию подтвердил человек"
+          },
+          "reports": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Сколько обращений стоит за сигналом"
+          },
+          "noDuty": {
+            "type": "boolean",
+            "description": "На момент сигнала дежурного диспетчера не было"
+          },
+          "unreached": {
+            "type": "boolean",
+            "description": "Никто из предусмотренных людей не доступен — сигнал ушёл всем ответственным независимо от графика и повторяется"
+          },
+          "handover": {
+            "type": "boolean",
+            "description": "Передан от прежнего принявшего и ждёт нового"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "canAccept": {
+            "type": "boolean"
+          },
+          "canRelease": {
+            "type": "boolean"
+          },
+          "canConfirm": {
+            "type": "boolean",
+            "description": "Можно подтвердить аварию или снять пометку"
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignalRecipient"
+            }
+          }
+        }
+      },
+      "SignalList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Signal"
+            }
+          }
+        }
+      },
+      "DigestItem": {
+        "type": "object",
+        "required": [
+          "taskId",
+          "number",
+          "title",
+          "serviceName",
+          "since",
+          "waitingMinutes",
+          "responsible"
+        ],
+        "properties": {
+          "taskId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "serviceName": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Срок (просрочка), отметка «выполнено» (приёмка) или время сигнала"
+          },
+          "waitingMinutes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "responsible": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            }
+          }
+        }
+      },
+      "SignalDigest": {
+        "type": "object",
+        "required": [
+          "at",
+          "overdue",
+          "reviews",
+          "unanswered",
+          "overdueTotal",
+          "reviewsTotal",
+          "unansweredTotal"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "overdueTotal": {
+            "type": "integer"
+          },
+          "reviewsTotal": {
+            "type": "integer"
+          },
+          "unansweredTotal": {
+            "type": "integer"
+          },
+          "overdue": {
+            "type": "array",
+            "description": "Самые давние, не больше 100; полное число — overdueTotal",
+            "items": {
+              "$ref": "#/components/schemas/DigestItem"
+            }
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DigestItem"
+            }
+          },
+          "unanswered": {
+            "type": "array",
+            "description": "Аварийные и другие сигналы, которые никто не принял",
+            "items": {
+              "$ref": "#/components/schemas/DigestItem"
+            }
           }
         }
       },
@@ -15032,6 +16656,162 @@
           }
         }
       },
+      "SignalStep": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "afterMinutes",
+          "to",
+          "anyTime"
+        ],
+        "properties": {
+          "afterMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10080,
+            "description": "Через сколько минут после прошлой ступени, если сигнал никто не принял"
+          },
+          "to": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "duty_dispatcher",
+                "all_dispatchers",
+                "service_lead",
+                "chief",
+                "deputy",
+                "master",
+                "acceptor",
+                "dispatch_lead",
+                "director",
+                "person"
+              ]
+            }
+          },
+          "anyTime": {
+            "type": "boolean",
+            "description": "Присылать и в нерабочее время. Без этого вне рабочих часов сигнал получают только те, кто на смене, а остальные — с началом рабочего дня"
+          }
+        }
+      },
+      "SignalRule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "steps",
+          "repeatMinutes",
+          "controlMinutes"
+        ],
+        "properties": {
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "items": {
+              "$ref": "#/components/schemas/SignalStep"
+            }
+          },
+          "repeatMinutes": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 10080,
+            "description": "После последней ступени сигнал повторяется всем получателям с этим промежутком, пока его не примут"
+          },
+          "controlMinutes": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 10080,
+            "description": "Через сколько минут после принятия проверить, сдвинулось ли дело"
+          }
+        }
+      },
+      "SignalRules": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Порядок и сроки сигналов организации. Меняется целиком",
+        "required": [
+          "emergency",
+          "overdue",
+          "notTaken",
+          "unclassified",
+          "review",
+          "reviewEmergency",
+          "notAccepted",
+          "needsManual",
+          "reportConfirm",
+          "reportReview",
+          "transferRequest",
+          "transferDispute",
+          "outageCheck",
+          "reviewDigestHours",
+          "reviewEmergencyDigestHours",
+          "digestAt",
+          "workHours"
+        ],
+        "properties": {
+          "emergency": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "overdue": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "notTaken": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "unclassified": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "review": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "reviewEmergency": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "notAccepted": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "needsManual": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "reportConfirm": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "reportReview": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "transferRequest": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "transferDispute": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "outageCheck": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "reviewDigestHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720
+          },
+          "reviewEmergencyDigestHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720
+          },
+          "digestAt": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "Когда директору приходит сводка, по часовому поясу workHours"
+          },
+          "workHours": {
+            "$ref": "#/components/schemas/BotHours"
+          }
+        }
+      },
       "OrgSettings": {
         "type": "object",
         "required": [
@@ -15144,6 +16924,9 @@
           },
           "botHours": {
             "$ref": "#/components/schemas/BotHours"
+          },
+          "signalRules": {
+            "$ref": "#/components/schemas/SignalRules"
           }
         }
       },
@@ -15213,6 +16996,9 @@
           },
           "botHours": {
             "$ref": "#/components/schemas/BotHours"
+          },
+          "signalRules": {
+            "$ref": "#/components/schemas/SignalRules"
           }
         }
       },
@@ -15284,6 +17070,17 @@
               "null"
             ]
           },
+          "outageId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Отключение, зарегистрированное по этому черновику; пусто — ещё не разобран"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -15300,6 +17097,771 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/HouseNotice"
+            }
+          }
+        }
+      },
+      "OutageResource": {
+        "type": "string",
+        "enum": [
+          "cold_water",
+          "hot_water",
+          "heating",
+          "electricity",
+          "gas"
+        ]
+      },
+      "OutageKind": {
+        "type": "string",
+        "enum": [
+          "planned",
+          "emergency"
+        ]
+      },
+      "OutageState": {
+        "type": "string",
+        "description": "draft — ждёт подтверждения; confirmed — подтверждено; finished — ресурс восстановлен везде;\ncancelled — отменено. Начало и срок смотрите в датах: прошедший срок состояние не меняет.\n",
+        "enum": [
+          "draft",
+          "confirmed",
+          "finished",
+          "cancelled"
+        ]
+      },
+      "OutageSource": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "dispatcher — диспетчер или сотрудник; accounting — учётная система; resident — жители; supplier — поставщик\nресурса; production — ПТО; metering — приборы учёта. Последние два — место для будущих подключений.\n",
+            "enum": [
+              "dispatcher",
+              "accounting",
+              "resident",
+              "supplier",
+              "production",
+              "metering",
+              "other"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 300,
+            "description": "Кто сообщил, номер телефонограммы"
+          }
+        }
+      },
+      "OutagePlace": {
+        "type": "object",
+        "required": [
+          "id",
+          "houseId",
+          "addressText",
+          "part",
+          "name",
+          "confirmed",
+          "restoredAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "houseId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "addressText": {
+            "type": "string"
+          },
+          "part": {
+            "type": "string",
+            "enum": [
+              "house",
+              "entrance",
+              "riser"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Номер подъезда или название стояка"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "description": "false — добавлено после подтверждения и ждёт своего"
+          },
+          "restoredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда здесь восстановили. Подъезд с восстановлением внутри целиком отключённого дома —\nисключение: там ресурс уже есть, в остальном доме ещё нет\n"
+          }
+        }
+      },
+      "OutagePerson": {
+        "type": "object",
+        "required": [
+          "name",
+          "at"
+        ],
+        "properties": {
+          "personId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Outage": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "resource",
+          "kind",
+          "state",
+          "reason",
+          "source",
+          "serviceId",
+          "serviceName",
+          "plannedStartAt",
+          "actualStartAt",
+          "plannedEndAt",
+          "actualEndAt",
+          "active",
+          "overdue",
+          "places",
+          "reports",
+          "registered",
+          "confirmed",
+          "finished",
+          "noticeId",
+          "can"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "integer",
+            "description": "Передайте в действии как `expectedVersion`; запись уже изменили — 409 `stale_version`"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/OutageResource"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OutageKind"
+          },
+          "state": {
+            "$ref": "#/components/schemas/OutageState"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/OutageSource"
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "serviceName": {
+            "type": "string"
+          },
+          "plannedStartAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "actualStartAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "plannedEndAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Срок восстановления; пусто — неизвестен"
+          },
+          "actualEndAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Подтверждено, началось и ещё не завершено"
+          },
+          "overdue": {
+            "type": "boolean",
+            "description": "Срок восстановления прошёл, а восстановление не отметили — нужно уточнить"
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutagePlace"
+            }
+          },
+          "reports": {
+            "type": "object",
+            "description": "Обращения жителей",
+            "required": [
+              "check",
+              "linked"
+            ],
+            "properties": {
+              "check": {
+                "type": "integer",
+                "description": "Ждут проверки диспетчером"
+              },
+              "linked": {
+                "type": "integer",
+                "description": "Связь подтверждена"
+              }
+            }
+          },
+          "registered": {
+            "$ref": "#/components/schemas/OutagePerson"
+          },
+          "confirmed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutagePerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished": {
+            "description": "Кто отметил последнее восстановление или отменил",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutagePerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "noticeId": {
+            "description": "Черновик из учётной системы, по которому сделана запись (`GET /notices`)",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "can": {
+            "type": "object",
+            "description": "Что вошедший может сделать с этой записью сейчас — по праву, службе и состоянию",
+            "required": [
+              "edit",
+              "supplement",
+              "confirm",
+              "terms",
+              "restore",
+              "cancel"
+            ],
+            "properties": {
+              "edit": {
+                "type": "boolean"
+              },
+              "supplement": {
+                "type": "boolean"
+              },
+              "confirm": {
+                "type": "boolean"
+              },
+              "terms": {
+                "type": "boolean"
+              },
+              "restore": {
+                "type": "boolean"
+              },
+              "cancel": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "OutagePage": {
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor",
+          "counts"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Outage"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counts": {
+            "type": "object",
+            "required": [
+              "active",
+              "pending",
+              "planned",
+              "overdue"
+            ],
+            "properties": {
+              "active": {
+                "type": "integer"
+              },
+              "pending": {
+                "type": "integer"
+              },
+              "planned": {
+                "type": "integer"
+              },
+              "overdue": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "Reason-2": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "Moment": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "date-time"
+      },
+      "OutagePlaceInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "houseId"
+        ],
+        "properties": {
+          "houseId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "entrances": {
+            "type": "array",
+            "maxItems": 30,
+            "description": "Подъезды. Нет ни подъездов, ни стояков — весь дом",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20
+            }
+          },
+          "risers": {
+            "type": "array",
+            "maxItems": 60,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            }
+          }
+        }
+      },
+      "OutagePlaces": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 500,
+        "items": {
+          "$ref": "#/components/schemas/OutagePlaceInput"
+        }
+      },
+      "OutageCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "resource",
+          "kind",
+          "reason",
+          "source",
+          "places"
+        ],
+        "properties": {
+          "resource": {
+            "$ref": "#/components/schemas/OutageResource"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OutageKind"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason-2",
+            "description": "Причину бот сообщает жителям этими же словами — без имён и телефонов"
+          },
+          "source": {
+            "$ref": "#/components/schemas/OutageSource"
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Ответственная служба. Не указана — участок домов, если он один, иначе служба по умолчанию"
+          },
+          "plannedStartAt": {
+            "$ref": "#/components/schemas/Moment",
+            "description": "Обязательно для планового"
+          },
+          "actualStartAt": {
+            "$ref": "#/components/schemas/Moment",
+            "description": "Для аварийного не указано — сейчас"
+          },
+          "plannedEndAt": {
+            "$ref": "#/components/schemas/Moment",
+            "description": "Не указывайте, если срок неизвестен"
+          },
+          "places": {
+            "$ref": "#/components/schemas/OutagePlaces"
+          },
+          "noticeId": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Черновик из учётной системы, по которому делается запись; второй раз — 409 `notice_used`"
+          }
+        }
+      },
+      "OutageConflict": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "existing": {
+            "type": "array",
+            "description": "Для `outage_exists` — действующие записи о том же (не больше 10)",
+            "items": {
+              "$ref": "#/components/schemas/Outage"
+            }
+          }
+        }
+      },
+      "ExpectedVersion-2": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Версия записи, которую видел человек (`Outage.version`). Не совпала — 409 `stale_version`"
+      },
+      "OutageUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "resource": {
+            "$ref": "#/components/schemas/OutageResource"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OutageKind"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason-2"
+          },
+          "source": {
+            "$ref": "#/components/schemas/OutageSource"
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "plannedStartAt": {
+            "$ref": "#/components/schemas/Moment"
+          },
+          "actualStartAt": {
+            "$ref": "#/components/schemas/Moment"
+          },
+          "plannedEndAt": {
+            "$ref": "#/components/schemas/Moment"
+          },
+          "places": {
+            "$ref": "#/components/schemas/OutagePlaces"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion-2"
+          }
+        }
+      },
+      "OutagePlacesAdd": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "places"
+        ],
+        "properties": {
+          "places": {
+            "$ref": "#/components/schemas/OutagePlaces"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion-2"
+          }
+        }
+      },
+      "OutageVersion": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion-2"
+          }
+        }
+      },
+      "OutageTerms": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/Reason-2"
+          },
+          "plannedStartAt": {
+            "$ref": "#/components/schemas/Moment"
+          },
+          "actualStartAt": {
+            "$ref": "#/components/schemas/Moment"
+          },
+          "plannedEndAt": {
+            "$ref": "#/components/schemas/Moment",
+            "description": "Пусто (null) — срок стал неизвестен"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Почему меняется — в историю"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion-2"
+          }
+        }
+      },
+      "OutageRestore": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "places": {
+            "$ref": "#/components/schemas/OutagePlaces"
+          },
+          "restoredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Когда восстановили; не указано — сейчас. Будущее время не принимается"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion-2"
+          }
+        }
+      },
+      "OutageCancel": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/Reason-2"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion-2"
+          }
+        }
+      },
+      "OutageHistory": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "at",
+                "action",
+                "actorName",
+                "changes"
+              ],
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "action": {
+                  "type": "string",
+                  "description": "registered, updated, places_added, confirmed, terms, restored (часть мест), finished, cancelled,\noverdue (срок прошёл, отмечает ядро), tasks_linked\n"
+                },
+                "actorId": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "actorName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Пусто — ядро само"
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "places": {
+                  "type": "array",
+                  "description": "Каких мест касается; пусто — всех",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "changes": {
+                  "type": "array",
+                  "description": "Что изменили — прежнее и новое значение",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "field",
+                      "from",
+                      "to"
+                    ],
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "from": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "to": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "OutageTasksLink": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "taskIds"
+        ],
+        "properties": {
+          "taskIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        }
+      },
+      "OutageTasksResult": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "taskId",
+                "linked"
+              ],
+              "properties": {
+                "taskId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "linked": {
+                  "type": "boolean"
+                },
+                "code": {
+                  "type": "string",
+                  "description": "Почему пропущено"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
             }
           }
         }

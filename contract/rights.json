@@ -1,5 +1,5 @@
 {
-  "contract": "0.36.0",
+  "contract": "0.41.0",
   "permissions": [
     {
       "code": "self.view",
@@ -198,6 +198,46 @@
       "scopes": [
         "org"
       ]
+    },
+    {
+      "code": "outages.view",
+      "title": "Видеть реестр отключений",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "outages.register",
+      "title": "Регистрировать отключения и дополнять их домами",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "outages.confirm",
+      "title": "Подтверждать отключения, менять их причину и сроки",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "outages.close",
+      "title": "Отмечать восстановление ресурса и завершать отключения",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "notices.publish",
+      "title": "Публиковать объявления жителям (публикации пока нет, право заведено отдельно)",
+      "scopes": [
+        "service",
+        "org"
+      ]
     }
   ],
   "roles": [
@@ -266,6 +306,10 @@
         {
           "permission": "accounts.confirm",
           "scope": "org"
+        },
+        {
+          "permission": "outages.view",
+          "scope": "org"
         }
       ]
     },
@@ -303,6 +347,10 @@
         },
         {
           "permission": "duty.manage",
+          "scope": "service"
+        },
+        {
+          "permission": "outages.view",
           "scope": "service"
         }
       ]
@@ -366,6 +414,10 @@
         {
           "permission": "duty.manage",
           "scope": "service"
+        },
+        {
+          "permission": "outages.view",
+          "scope": "service"
         }
       ]
     },
@@ -412,6 +464,10 @@
         },
         {
           "permission": "services.view",
+          "scope": "org"
+        },
+        {
+          "permission": "outages.view",
           "scope": "org"
         }
       ]
@@ -557,7 +613,8 @@
         "tasks.cancel",
         "people.view",
         "services.view",
-        "duty.manage"
+        "duty.manage",
+        "outages.view"
       ]
     },
     {
@@ -570,6 +627,53 @@
       "position": "master",
       "grants": [
         "tasks.confirm"
+      ]
+    },
+    {
+      "code": "outage_register",
+      "title": "Регистрация отключений",
+      "scopes": [
+        "service",
+        "org"
+      ],
+      "grants": [
+        "outages.view",
+        "outages.register"
+      ]
+    },
+    {
+      "code": "outage_confirm",
+      "title": "Подтверждение отключений, их причины и сроков",
+      "scopes": [
+        "service",
+        "org"
+      ],
+      "grants": [
+        "outages.view",
+        "outages.confirm"
+      ]
+    },
+    {
+      "code": "outage_close",
+      "title": "Завершение отключений",
+      "scopes": [
+        "service",
+        "org"
+      ],
+      "grants": [
+        "outages.view",
+        "outages.close"
+      ]
+    },
+    {
+      "code": "notice_publish",
+      "title": "Публикация объявлений жителям",
+      "scopes": [
+        "service",
+        "org"
+      ],
+      "grants": [
+        "notices.publish"
       ]
     }
   ],
@@ -1352,6 +1456,62 @@
       "public": false
     },
     {
+      "operationId": "triageTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/triage",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "releaseTriage",
+      "method": "POST",
+      "path": "/tasks/{taskId}/triage/release",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "listSignals",
+      "method": "GET",
+      "path": "/signals",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "getSignalDigest",
+      "method": "GET",
+      "path": "/signals/digest",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "acceptSignal",
+      "method": "POST",
+      "path": "/signals/{signalId}/accept",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "releaseSignal",
+      "method": "POST",
+      "path": "/signals/{signalId}/release",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "confirmEmergency",
+      "method": "POST",
+      "path": "/signals/{signalId}/confirm",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "dismissEmergency",
+      "method": "POST",
+      "path": "/signals/{signalId}/dismiss",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
       "operationId": "cancelTask",
       "method": "POST",
       "path": "/tasks/{taskId}/cancel",
@@ -1629,6 +1789,90 @@
       "method": "GET",
       "path": "/notices",
       "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "listOutages",
+      "method": "GET",
+      "path": "/outages",
+      "permission": "outages.view",
+      "public": false
+    },
+    {
+      "operationId": "registerOutage",
+      "method": "POST",
+      "path": "/outages",
+      "permission": "outages.register",
+      "public": false
+    },
+    {
+      "operationId": "getOutage",
+      "method": "GET",
+      "path": "/outages/{outageId}",
+      "permission": "outages.view",
+      "public": false
+    },
+    {
+      "operationId": "updateOutage",
+      "method": "PATCH",
+      "path": "/outages/{outageId}",
+      "permission": "outages.register",
+      "public": false
+    },
+    {
+      "operationId": "addOutagePlaces",
+      "method": "POST",
+      "path": "/outages/{outageId}/places",
+      "permission": "outages.register",
+      "public": false
+    },
+    {
+      "operationId": "confirmOutage",
+      "method": "POST",
+      "path": "/outages/{outageId}/confirm",
+      "permission": "outages.confirm",
+      "public": false
+    },
+    {
+      "operationId": "changeOutageTerms",
+      "method": "POST",
+      "path": "/outages/{outageId}/terms",
+      "permission": "outages.confirm",
+      "public": false
+    },
+    {
+      "operationId": "restoreOutage",
+      "method": "POST",
+      "path": "/outages/{outageId}/restore",
+      "permission": "outages.close",
+      "public": false
+    },
+    {
+      "operationId": "cancelOutage",
+      "method": "POST",
+      "path": "/outages/{outageId}/cancel",
+      "permission": "outages.confirm",
+      "public": false
+    },
+    {
+      "operationId": "getOutageHistory",
+      "method": "GET",
+      "path": "/outages/{outageId}/history",
+      "permission": "outages.view",
+      "public": false
+    },
+    {
+      "operationId": "linkOutageTasks",
+      "method": "POST",
+      "path": "/outages/{outageId}/tasks",
+      "permission": "tasks.resolve",
+      "public": false
+    },
+    {
+      "operationId": "sendOutageTaskToRepair",
+      "method": "POST",
+      "path": "/tasks/{taskId}/outage-repair",
+      "permission": "tasks.assign",
       "public": false
     },
     {

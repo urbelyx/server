@@ -1,0 +1,146 @@
+// Причины сигналов — по состоянию задач. Проверка ищет задачи, о которых сигнала ещё нет, и сигналы, причина которых ушла.
+// Поэтому сигнал нельзя потерять: не важно, кто и как изменил задачу, и работал ли сервер в эту минуту.
+import type { Queryable } from '../../../db/pool.ts';
+
+const OPEN = `t.status in ('new', 'assigned', 'in_progress') and not t.quiet`;
+const URGENT = `(t.emergency_group is not null or t.hazard is not null)`;
+/** Запись, пришедшая из внешней системы с опозданием больше суток, аварией «сейчас» не считается. */
+const FRESH = `t.received_at > $1::timestamptz - interval '24 hours'`;
+
+interface Cause {
+  /** Причина держится: пока верно, сигнал живёт. */
+  holds: string;
+  /** Дополнительно к причине — чтобы открыть. $1 — сейчас. */
+  opens: string;
+}
+
+export const CAUSES = {
+  overdue: { holds: `${OPEN} and t.due_at <= $1 and not ${URGENT}`, opens: `t.due_at >= o.signals_since` },
+  not_taken: {
+    holds: `${OPEN} and t.escalation_level = 1 and t.status <> 'in_progress' and t.due_at > $1 and not ${URGENT}
+      and coalesce(t.attention_reason, '') not in ('unknown_topic', 'no_area')`,
+    opens: `t.escalated_at >= o.signals_since`,
+  },
+  unclassified: {
+    holds: `t.status = 'new' and not t.quiet and t.needs_attention and t.attention_reason in ('unknown_topic', 'no_area') and not ${URGENT}`,
+    opens: `t.created_at >= o.signals_since`,
+  },
+  review: { holds: `t.status = 'done' and not t.quiet`, opens: `t.done_at >= o.signals_since` },
+} satisfies Record<string, Cause>;
+
+type TaskKind = keyof typeof CAUSES;
+
+/** Открывают другие части ядра; здесь — только закрытие, когда задача сама вышла из этого состояния. */
+const OUTSIDE = {
+  not_accepted: `t.status = 'new' and t.assignee_id is null`,
+  needs_manual: `t.status = 'new' and t.assignee_id is null`,
+  transfer_request: OPEN,
+  transfer_dispute: OPEN,
+};
+
+async function openTaskSignals(db: Queryable, kind: TaskKind, at: string): Promise<void> {
+  await db.query(
+    `insert into core.signals (org_id, kind, subject_id, task_id, service_id, opened_at, next_at)
+     select t.org_id, $2, t.id, t.id, t.service_id, $1, $1 from core.tasks t join core.organizations o on o.id = t.org_id
+     where ${CAUSES[kind].holds} and ${CAUSES[kind].opens}
+       and not exists (select 1 from core.signals s where s.kind = $2 and s.subject_id = t.id and s.ended_at is null)
+     on conflict do nothing`, [at, kind]);
+}
+
+/** Авария — один сигнал на группу обращений (или на одну задачу с признаком опасности). */
+async function openEmergencies(db: Queryable, at: string): Promise<void> {
+  await db.query(
+    `insert into core.signals (org_id, kind, subject_id, task_id, service_id, reports, opened_at, next_at)
+     select t.org_id, 'emergency', coalesce(t.emergency_group, t.id), (array_agg(t.id order by t.received_at, t.id))[1],
+       (array_agg(t.service_id order by t.received_at, t.id))[1], sum(t.reports), $1, $1
+     from core.tasks t join core.organizations o on o.id = t.org_id
+     where ${OPEN} and ${URGENT} and t.created_at >= o.signals_since and ${FRESH}
+       and not exists (select 1 from core.signals s where s.kind = 'emergency' and s.subject_id = coalesce(t.emergency_group, t.id) and s.ended_at is null)
+     group by t.org_id, coalesce(t.emergency_group, t.id)
+     on conflict do nothing`, [at]);
+}
+
+async function closeGone(db: Queryable, at: string): Promise<void> {
+  const kinds = { ...Object.fromEntries(Object.entries(CAUSES).map(([k, c]) => [k, c.holds])), ...OUTSIDE };
+  for (const [kind, holds] of Object.entries(kinds)) {
+    await db.query(
+      `update core.signals s set ended_at = $1::timestamptz, end_reason = 'cause_gone' from core.tasks t
+       where s.kind = $2 and s.ended_at is null and t.id = s.task_id and not coalesce((${holds}), false)`, [at, kind]);
+  }
+  await db.query(
+    `update core.signals s set ended_at = $1::timestamptz, end_reason = 'cause_gone'
+     where s.kind = 'emergency' and s.ended_at is null and not exists (
+       select 1 from core.tasks t where coalesce(t.emergency_group, t.id) = s.subject_id and ${OPEN} and ${URGENT})`, [at]);
+}
+
+/** Задача перешла в другую службу: прежний ответственный уже ни при чём, порядок начинается заново. */
+async function followService(db: Queryable, at: string): Promise<void> {
+  await db.query(
+    `update core.signals s set service_id = t.service_id, step = -1, next_at = $1::timestamptz, accepted_by = null, accepted_at = null,
+       accepted_on_duty = false from core.tasks t
+     where s.ended_at is null and t.id = s.task_id and s.service_id <> t.service_id
+       and s.kind in ('overdue', 'not_taken', 'review', 'not_accepted', 'needs_manual')`, [at]);
+}
+
+/**
+ * Обращений по аварии прибавилось. Не подтверждена — сообщить ещё раз; подтверждена — только обновить число,
+ * каждое обращение остаётся своей задачей. Заодно сигнал переходит на открытую задачу, если прежнюю закрыли.
+ */
+async function followGroups(db: Queryable): Promise<void> {
+  await db.query(
+    `with g as (
+       select coalesce(t.emergency_group, t.id) as subject, sum(t.reports)::int as reports,
+         (array_agg(t.id order by t.received_at, t.id) filter (where ${OPEN})) as open
+       from core.tasks t where ${URGENT} and not t.quiet and t.status <> 'cancelled'
+         and coalesce(t.emergency_group, t.id) in (select subject_id from core.signals where kind = 'emergency' and ended_at is null)
+       group by 1)
+     update core.signals s set reports = greatest(s.reports, g.reports),
+       bumped = s.bumped or (g.reports > s.reports and s.confirmed_at is null),
+       task_id = case when s.task_id = any(g.open) then s.task_id else g.open[1] end
+     from g where s.kind = 'emergency' and s.ended_at is null and s.subject_id = g.subject and g.open is not null
+       and (g.reports > s.reports or not s.task_id = any(g.open))`);
+}
+
+export async function sweep(db: Queryable, now: Date): Promise<void> {
+  const at = now.toISOString();
+  await closeGone(db, at);
+  await followService(db, at);
+  await followGroups(db);
+  await openEmergencies(db, at);
+  for (const kind of Object.keys(CAUSES) as TaskKind[]) await openTaskSignals(db, kind, at);
+}
+
+/** Действия, по которым видно, что делом занимаются. */
+const PROGRESS = ['tasks.assign', 'tasks.take', 'tasks.start', 'tasks.edit', 'tasks.note', 'tasks.transfer', 'tasks.classify'];
+
+/** Сдвинулось ли дело с прошлой проверки: авария — работы идут или закончены; срок и «не взяли» — человек что-то сделал. */
+export async function isMoving(db: Queryable, s: { kind: string; subjectId: string; taskId: string | null }, since: Date): Promise<boolean> {
+  if (s.kind === 'emergency') {
+    const { rowCount } = await db.query(
+      `select 1 from core.tasks t where coalesce(t.emergency_group, t.id) = $1 and t.status in ('in_progress', 'done') limit 1`, [s.subjectId]);
+    return (rowCount ?? 0) > 0;
+  }
+  if (s.kind !== 'overdue' && s.kind !== 'not_taken') return false;
+  const { rowCount } = await db.query(
+    `select 1 from audit.journal where object_type = 'task' and object_id = $1 and action = any($2::text[])
+       and actor_id is not null and created_at > $3 limit 1`, [s.taskId, PROGRESS, since.toISOString()]);
+  return (rowCount ?? 0) > 0;
+}
+
+/** Службы всех задач аварии: отвечает каждая. */
+export async function servicesOfGroup(db: Queryable, subjectId: string): Promise<string[]> {
+  const { rows } = await db.query<{ id: string }>(
+    `select distinct t.service_id as id from core.tasks t where coalesce(t.emergency_group, t.id) = $1 and ${OPEN}`, [subjectId]);
+  return rows.map((r) => r.id);
+}
+
+export interface TaskFacts {
+  assigneeId: string | null;
+  urgent: boolean;
+}
+
+export async function factsOf(db: Queryable, taskId: string | null): Promise<TaskFacts> {
+  const { rows } = await db.query<TaskFacts>(
+    `select t.assignee_id as "assigneeId", ${URGENT} as urgent from core.tasks t where t.id = $1`, [taskId]);
+  return rows[0] ?? { assigneeId: null, urgent: false };
+}

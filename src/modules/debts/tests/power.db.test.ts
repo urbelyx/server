@@ -88,3 +88,22 @@ describe.skipIf(!url)('задача электромонтёру', () => {
     expect((await call('dir', 'GET', '/power/jobs?state=entered')).body.total).toBe(1);
   });
 });
+
+describe.skipIf(!url)('«возможная авария»', () => {
+  it('работы по электроэнергии в доме не считаются обращениями', async () => {
+    const { rows } = await t.admin.query(`select house_id from core.house_links l join core.services s on s.org_id = l.org_id where s.id = $1`, [ids.zheu]);
+    const houseId = rows[0].house_id;
+    const wt = (await call('admin', 'POST', '/work-types', { code: 'leak', title: 'Течь', dueMinutes: 120, serviceId: ids.zheu })).body.id;
+    const make = async () => (await call('disp', 'POST', '/tasks', { workTypeId: wt, title: 'Течь', address: { text: 'ул. Выдуманная, 1', houseId } })).body.id;
+    const own = await t.admin.query(`select count(*)::int as n from core.task_field_work f join core.tasks x on x.id = f.task_id
+      where x.house_id = $1 and x.status <> 'cancelled'`, [houseId]);
+    expect(own.rows[0].n).toBeGreaterThanOrEqual(1);
+    await make();
+    const second = await make();
+    expect((await call('disp', 'GET', `/tasks/${second}`)).body.emergencyGroup ?? null).toBeNull();
+    const third = await make();
+    expect((await call('disp', 'GET', `/tasks/${third}`)).body.emergencyGroup).toBeTruthy();
+    const marked = await t.admin.query(`select 1 from core.task_field_work f join core.tasks x on x.id = f.task_id where x.emergency_group is not null`);
+    expect(marked.rowCount).toBe(0);
+  });
+});
