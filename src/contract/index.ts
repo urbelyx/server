@@ -20,7 +20,9 @@ export interface Operation {
 export interface RightsCatalog {
   contract: string;
   permissions: { code: string; title: string; scopes: Scope[] }[];
-  roles: { code: string; title: string; grants: Grant[] }[];
+  roles: { code: string; title: string; privileged?: boolean; grants: Grant[] }[];
+  /** Замещения и поручения: права в одной службе на время назначения. */
+  standIns: { code: string; title: string; grants: string[] }[];
   operations: Operation[];
 }
 

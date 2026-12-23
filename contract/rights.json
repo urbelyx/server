@@ -1,5 +1,5 @@
 {
-  "contract": "0.35.0",
+  "contract": "0.36.0",
   "permissions": [
     {
       "code": "self.view",
@@ -90,7 +90,29 @@
     },
     {
       "code": "people.manage",
-      "title": "Управлять сотрудниками и их ролями",
+      "title": "Вести данные и вход сотрудников (телефон, пароль, входы, телефоны)",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "people.appoint",
+      "title": "Оформлять сотрудников, рабочие роли и переводы между службами",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "people.privileged",
+      "title": "Назначать администратора, директора и ответственных за сотрудников, вести их вход",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "standins.manage",
+      "title": "Назначать заместителей. Охват «служба» — только временно и из утверждённого списка своей службы",
       "scopes": [
         "service",
         "org"
@@ -272,10 +294,6 @@
           "scope": "service"
         },
         {
-          "permission": "tasks.confirm",
-          "scope": "service"
-        },
-        {
           "permission": "people.view",
           "scope": "service"
         },
@@ -334,6 +352,10 @@
           "scope": "service"
         },
         {
+          "permission": "standins.manage",
+          "scope": "service"
+        },
+        {
           "permission": "people.view",
           "scope": "service"
         },
@@ -350,6 +372,7 @@
     {
       "code": "director",
       "title": "Директор",
+      "privileged": true,
       "grants": [
         {
           "permission": "self.view",
@@ -384,10 +407,6 @@
           "scope": "org"
         },
         {
-          "permission": "people.manage",
-          "scope": "org"
-        },
-        {
           "permission": "people.view",
           "scope": "org"
         },
@@ -398,8 +417,9 @@
       ]
     },
     {
-      "code": "admin",
-      "title": "Администратор организации",
+      "code": "personnel",
+      "title": "Ответственный за сотрудников",
+      "privileged": true,
       "grants": [
         {
           "permission": "self.view",
@@ -407,6 +427,57 @@
         },
         {
           "permission": "people.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "people.appoint",
+          "scope": "org"
+        },
+        {
+          "permission": "standins.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "people.view",
+          "scope": "org"
+        },
+        {
+          "permission": "services.view",
+          "scope": "org"
+        },
+        {
+          "permission": "duty.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "journal.view",
+          "scope": "org"
+        }
+      ]
+    },
+    {
+      "code": "admin",
+      "title": "Администратор организации",
+      "privileged": true,
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "people.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "people.appoint",
+          "scope": "org"
+        },
+        {
+          "permission": "people.privileged",
+          "scope": "org"
+        },
+        {
+          "permission": "standins.manage",
           "scope": "org"
         },
         {
@@ -434,6 +505,7 @@
     {
       "code": "agent",
       "title": "Агент подключений (не человек)",
+      "privileged": true,
       "grants": [
         {
           "permission": "integration.push",
@@ -444,6 +516,7 @@
     {
       "code": "messenger",
       "title": "Бот мессенджера (не человек)",
+      "privileged": true,
       "grants": [
         {
           "permission": "channel.exchange",
@@ -454,6 +527,7 @@
     {
       "code": "assistant",
       "title": "Помощник подсказок (не человек)",
+      "privileged": true,
       "grants": [
         {
           "permission": "ai.propose",
@@ -463,6 +537,30 @@
           "permission": "ai.understand",
           "scope": "org"
         }
+      ]
+    }
+  ],
+  "standIns": [
+    {
+      "code": "deputy",
+      "title": "Заместитель начальника службы",
+      "grants": [
+        "tasks.view",
+        "tasks.create",
+        "tasks.assign",
+        "tasks.confirm",
+        "tasks.resolve",
+        "tasks.cancel",
+        "people.view",
+        "services.view",
+        "duty.manage"
+      ]
+    },
+    {
+      "code": "acceptance",
+      "title": "Мастер, которому поручена приёмка работ",
+      "grants": [
+        "tasks.confirm"
       ]
     }
   ],
@@ -793,7 +891,7 @@
       "operationId": "createPerson",
       "method": "POST",
       "path": "/people",
-      "permission": "people.manage",
+      "permission": "people.appoint",
       "public": false
     },
     {
@@ -976,6 +1074,48 @@
       "method": "DELETE",
       "path": "/services/{serviceId}/duty/{shiftId}",
       "permission": "duty.manage",
+      "public": false
+    },
+    {
+      "operationId": "listStandIns",
+      "method": "GET",
+      "path": "/services/{serviceId}/stand-ins",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "createStandIn",
+      "method": "POST",
+      "path": "/services/{serviceId}/stand-ins",
+      "permission": "standins.manage",
+      "public": false
+    },
+    {
+      "operationId": "endStandIn",
+      "method": "POST",
+      "path": "/services/{serviceId}/stand-ins/{standInId}/end",
+      "permission": "standins.manage",
+      "public": false
+    },
+    {
+      "operationId": "getDeputyOrder",
+      "method": "GET",
+      "path": "/services/{serviceId}/deputy-order",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "setDeputyOrder",
+      "method": "PUT",
+      "path": "/services/{serviceId}/deputy-order",
+      "permission": "standins.manage",
+      "public": false
+    },
+    {
+      "operationId": "getResponsible",
+      "method": "GET",
+      "path": "/services/{serviceId}/responsible",
+      "permission": "services.view",
       "public": false
     },
     {

@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import type { RecentEntry } from '../../journal/index.ts';
 import { peopleWithRole, staffOfService, type StaffRef } from '../../people/index.ts';
 import { hasPermission } from '../../rights/index.ts';
+import { dutyChain } from '../../services/index.ts';
 import type { PushBrief } from '../../tasks/index.ts';
 import type { PushKind } from './kinds.ts';
 
@@ -23,6 +24,13 @@ const ids = (list: StaffRef[]) => list.map((p) => p.id);
 async function leads(db: PoolClient, serviceId: string, permission: string): Promise<string[]> {
   const staff = await staffOfService(db, serviceId);
   return ids(staff.filter((p) => (p.position === 'master' || p.position === 'chief') && hasPermission(p.roles, permission)));
+}
+
+/** Кто сейчас вправе принять работу: доступные, а если таких нет — все. Исполнителю не шлём: свою работу он не примет. */
+async function acceptors(db: PoolClient, task: PushBrief): Promise<string[]> {
+  const all = (await dutyChain(db, task.serviceId)).acceptors.filter((p) => p.personId !== task.assigneeId);
+  const free = all.filter((p) => p.available);
+  return (free.length ? free : all).map((p) => p.personId);
 }
 
 /** Подъём: 1 — мастерам службы (нет мастера — начальнику), 2 — начальнику службы, 3 — директору. */
@@ -56,7 +64,7 @@ export async function deliveryFor(db: PoolClient, e: RecentEntry, task: PushBrie
     case 'tasks.return':
       return task.assigneeId ? { kind: 'returned', to: [task.assigneeId] } : null;
     case 'tasks.complete':
-      return { kind: 'review', to: await leads(db, task.serviceId, 'tasks.confirm') };
+      return { kind: 'review', to: await acceptors(db, task) };
     case 'tasks.escalated': {
       const level = Number(d.to ?? 0);
       return level > 0 ? { kind: 'escalated', level, to: await escalationTargets(db, task.serviceId, level) } : null;

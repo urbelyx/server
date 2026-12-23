@@ -132,6 +132,7 @@ describe.skipIf(!url)('приёмка: директор только смотр�
     expect((await call('worker-chief', 'GET', `/tasks/${own}`)).body.status).toBe('done');
     expect((await call('chief-z', 'POST', `/tasks/${own}/confirm`)).body.status).toBe('closed');
 
+    expect((await call('admin', 'POST', `/services/${ids.zheu}/stand-ins`, { personId: ids.m, kind: 'acceptance', reason: 'Проверка' })).status).toBe(201);
     const forOther = await make(ids.b!, 'master');
     expect(await call('master', 'POST', `/tasks/${forOther}/confirm`)).toMatchObject({ status: 403, body: { code: 'own_work' } });
     expect((await call('chief-z', 'POST', `/tasks/${forOther}/confirm`)).body.status).toBe('closed');
