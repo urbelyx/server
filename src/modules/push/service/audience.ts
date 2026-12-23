@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import type { RecentEntry } from '../../journal/index.ts';
 import { staffOfService, type StaffRef } from '../../people/index.ts';
 import { hasPermission } from '../../rights/index.ts';
+import { dutyChain } from '../../services/index.ts';
 import type { PushBrief } from '../../tasks/index.ts';
 import type { PushKind } from './kinds.ts';
 
@@ -33,6 +34,7 @@ async function delivered(db: PoolClient, task: PushBrief, d: Record<string, unkn
   if (d.attentionReason === 'unknown_topic' || d.attentionReason === 'no_area') return null; // это работа диспетчера в панели
   if (d.outageLink) return null; // ждёт проверки связи с отключением — тоже диспетчер
   if (task.status !== 'new') return null;
+  if (task.hazard) return null; // об опасности уже зовёт сигнал «авария» (modules/signals)
   return { kind: 'unassigned', to: await leads(db, task.serviceId, 'tasks.assign') };
 }
 

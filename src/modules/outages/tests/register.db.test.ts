@@ -53,6 +53,23 @@ describe.skipIf(!url)('полномочия', () => {
   });
 });
 
+describe.skipIf(!url)('заместитель начальника', () => {
+  it('получает только разрешённое к передаче, его действие отмечено в журнале', async () => {
+    await k.person('chief', ['chief'], k.ids.b);
+    await k.person('deputy', ['master'], k.ids.b, 'master');
+    const reason = 'Распоряжение (проверка)';
+    const own = { personId: k.ids.chief, serviceId: k.ids.b, reason };
+    await k.ok('hr', 'POST', '/delegations', { ...own, kind: 'outage_register', toDeputy: true });
+    await k.ok('hr', 'POST', '/delegations', { ...own, kind: 'outage_confirm' });
+    await k.ok('hr', 'POST', `/services/${k.ids.b}/stand-ins`, { personId: k.ids.deputy, kind: 'deputy', endsAt: at(600), reason });
+    const o = await k.ok('deputy', 'POST', '/outages', k.input([k.place('h4')]));
+    expect((await k.call('deputy', 'POST', `/outages/${o.id}/confirm`, {})).status).toBe(403);
+    const { rows } = await k.sql(`select details from audit.journal where object_id = $1 and action = 'outages.registered'`, [o.id]);
+    expect(rows[0].details.deputyIn).toBeTruthy();
+    await k.ok('chief', 'POST', `/outages/${o.id}/cancel`, { reason });
+  });
+});
+
 describe.skipIf(!url)('повторы', () => {
   it('тот же ресурс, дом и время — 409 с существующей записью; её дополняют', async () => {
     const o = await k.outage('lead', [k.place('h1')]);

@@ -1,7 +1,7 @@
 // Кто что может с отключением. Права поимённые (core.delegations), здесь — только зона ответственности.
 import type { Queryable } from '../../../db/pool.ts';
 import { forbidden } from '../../../http/errors.ts';
-import { serviceFilter, type Principal } from '../../rights/index.ts';
+import { allowsService, serviceFilter, type Principal } from '../../rights/index.ts';
 import { servicesWithHouses } from '../repo/list.ts';
 
 export type Right = 'outages.register' | 'outages.confirm' | 'outages.close';
@@ -31,6 +31,10 @@ export async function rightsOf(db: Queryable, me: Principal): Promise<Allowed> {
 
 export async function ensureRight(db: Queryable, me: Principal, right: Right, o: Zone): Promise<void> {
   if (!(await rightsOf(db, me))(right, o)) throw forbidden();
+  // Проверка по службам нужна журналу: по ней он отмечает действие заместителя (details.deputyIn).
+  const mine = serviceFilter(me, right) ?? [];
+  const concerned = new Set([o.serviceId, ...o.places.map((p) => p.houseServiceId)]);
+  for (const id of mine) if (concerned.has(id)) allowsService(me, right, id);
 }
 
 /** Видно всё (null) или отключения своих служб и домов своих участков. */

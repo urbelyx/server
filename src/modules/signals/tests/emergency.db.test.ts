@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runPush } from '../../push/index.ts';
 import { url } from '../../../testing/db.ts';
 import { Kit } from './kit.ts';
 
@@ -119,6 +120,42 @@ describe.skipIf(!url)('опасность при неизвестной теме
     expect(await k.run()).toEqual(['duty:emergency']);
     await k.call('duty', 'POST', `/signals/${(await k.signal('emergency', id)).id}/dismiss`);
     expect(await k.run()).toEqual(['duty:unclassified']);
+  });
+});
+
+describe.skipIf(!url)('новая опасность не прячется за подтверждённой аварией', () => {
+  it('тот же дом и вид работ: газ сообщается, повтор о газе после подтверждения молчит, запертый человек — нет', async () => {
+    const house = (await k.sql(`insert into core.houses (org_id, address) values ($1, '{"text":"ул. Выдуманная, 3"}') returning id`, [k.orgId])).rows[0].id;
+    const call = (text: string) => k.phoneCall(text, k.ids.wt, house);
+    const emergencies = async () => (await k.run()).filter((x) => x === 'duty:emergency').length;
+    const confirm = async (id: string) => k.call('duty', 'POST', `/signals/${(await k.signal('emergency', id)).id}/confirm`);
+    const first = await call('Прорвало трубу, хлещет кипяток');
+    expect(await emergencies()).toBe(1);
+    expect((await confirm(first)).status).toBe(200);
+    const gas = await call('Пахнет газом');
+    expect(await emergencies()).toBe(1);
+    expect((await confirm(gas)).status).toBe(200);
+    await call('Сильно пахнет газом');
+    expect(await emergencies()).toBe(0);
+    await call('Застряли в лифте, не можем выйти');
+    expect(await emergencies()).toBe(1);
+  });
+});
+
+describe.skipIf(!url)('одно событие — одно уведомление', () => {
+  it('об опасной заявке зовёт только сигнал, «без исполнителя» о ней не приходит', async () => {
+    const types: string[] = [];
+    const push = async () => {
+      types.length = 0;
+      await runPush(k.t.appPool, { send: async (m) => (types.push(m.data.type!), { ok: true }) }, { warn: () => undefined });
+      return types;
+    };
+    await push();
+    await k.phoneCall('Пахнет газом', k.ids.wt);
+    expect(await push()).not.toContain('unassigned');
+    expect(await k.run()).toContain('duty:emergency');
+    await k.phoneCall('Капает кран', k.ids.wt2);
+    expect(await push()).toContain('unassigned');
   });
 });
 
