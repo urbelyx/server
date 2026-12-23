@@ -1,5 +1,6 @@
 import type { Queryable } from '../../../db/pool.ts';
 import type { SignalKind } from '../../settings/index.ts';
+import { DANGER_AT } from './triage.ts';
 
 export interface ListedSignal {
   id: string;
@@ -19,6 +20,7 @@ export interface ListedSignal {
   acceptedAt: Date | null;
   endedAt: Date | null;
   confirmed: boolean;
+  dangerAt: Date | null;
   reports: number;
   noDuty: boolean;
   unreached: boolean;
@@ -36,7 +38,8 @@ const SELECT = `select s.id, s.kind, s.subject_id as "subjectId", s.task_id as "
   t.address->>'text' as "addressText", t.assignee_id as "assigneeId", s.service_id as "serviceId", v.title as "serviceName",
   greatest(s.step, 0)::int as step, s.opened_at as "openedAt", case when s.ended_at is null then s.next_at end as "nextAt",
   case when s.accepted_by is not null then json_build_object('id', s.accepted_by, 'name', (select p.name from core.people p where p.id = s.accepted_by)) end as "acceptedBy",
-  s.accepted_at as "acceptedAt", s.ended_at as "endedAt", s.confirmed_at is not null as confirmed, s.reports, s.no_duty as "noDuty",
+  s.accepted_at as "acceptedAt", s.ended_at as "endedAt", s.confirmed_at is not null as confirmed,
+  case when s.kind = 'emergency' and s.ended_at is null then ${DANGER_AT('s.subject_id')} end as "dangerAt", s.reports, s.no_duty as "noDuty",
   s.unreached, s.handover_from is not null as handover, ${RECIPIENTS}
   from core.signals s join core.services v on v.id = s.service_id left join core.tasks t on t.id = s.task_id`;
 

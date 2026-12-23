@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { seedOrg, setupDb, url, type Reply, type TestDb } from '../../../testing/db.ts';
 import { Kit } from '../../../testing/dispatch-kit.ts';
 import { Scene, usePhotosDir } from '../../../testing/reports.ts';
+import { lockDispatch } from '../repo/dispatch.ts';
 import { runReportSweep } from '../service/report-sweep.ts';
 
 usePhotosDir();
@@ -117,6 +118,27 @@ describe.skipIf(!url)('запрос ждал заявку, а сотрудник
     expect((await s.task(task.id)).status).toBe('in_progress');
   }, 15_000);
 
+  it('отключение началось раньше отчёта, закончилось позже, и человека уже включили — решает ответственный', async () => {
+    const task = await started();
+    const body = s.input(task);
+    const gate = await t.admin.connect();
+    await gate.query('begin');
+    await lockDispatch(gate, (await t.admin.query('select org_id from core.people where id = $1', [s.world.w1])).rows[0].org_id);
+    const off = setActive(false);
+    const queued = async () => (await gate.query(`select 1 from pg_stat_activity where pg_backend_pid() = any(pg_blocking_pids(pid))`)).rowCount;
+    for (let i = 0; i < 200 && !(await queued()); i++) await new Promise((r) => setTimeout(r, 15));
+    expect(await queued()).toBeTruthy();
+    const sent = await whileWaiting(t, task.id, () => s.send('w1', task.id, body), async () => {
+      await gate.query('rollback');
+      gate.release();
+      await off;
+      await setActive(true);
+    });
+    expect(sent.body).toMatchObject({ state: 'awaiting_review', holdReason: 'author_off' });
+  }, 15_000);
+});
+
+describe.skipIf(!url)('кнопка ждала заявку, а сотрудника отключили', () => {
   it('«Начать» не проходит: заявка остаётся назначенной', async () => {
     const task = await s.assigned();
     const answer = await whileWaiting(t, task.id, () => s.call('w1', 'POST', `/tasks/${task.id}/start`), () => setActive(false));

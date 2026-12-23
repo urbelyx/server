@@ -46,6 +46,6 @@ export async function outagesRoutes(app: FastifyInstance, ctx: ModuleContext): P
     change(req, reply, 200, (db, me) => actions.cancel(db, me, req.params.outageId, req.body)));
   app.get<{ Params: Oid }>('/outages/:outageId/history', opts('getOutageHistory'), async (req) =>
     inOrg(ctx, req, (db, me) => read.history(db, me, req.params.outageId)));
-  app.post<{ Params: Oid; Body: { taskIds: string[]; note?: string } }>('/outages/:outageId/tasks', opts('linkOutageTasks'), async (req) =>
-    inOrg(ctx, req, (db, me) => linkTasks(db, me, req.params.outageId, req.body.taskIds, req.body.note)));
+  app.post<{ Params: Oid; Body: { taskIds: string[]; note?: string; expectedVersion?: number } }>('/outages/:outageId/tasks', opts('linkOutageTasks'), async (req) =>
+    inOrg(ctx, req, (db, me) => linkTasks(db, me, req.params.outageId, req.body.taskIds, req.body.note, req.body.expectedVersion)));
 }

@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { conflict, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
-import { getDispatchForUpdate, lockDispatch, setComplexity, type DispatchRow } from '../repo/dispatch.ts';
+import { enterOfferGate, getDispatchForUpdate, lockDispatch, offersOn, setComplexity, type DispatchRow } from '../repo/dispatch.ts';
 import * as repo from '../repo/offers.ts';
 import { getTask, getTaskForUpdate, updateTask, type Task } from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
@@ -13,20 +13,24 @@ import { mine, UnfitError, unfitNow } from './open-tasks.ts';
 import { statusRu } from './rules.ts';
 import { ensureStillWorking } from './still-working.ts';
 
-interface Offered { task: Task; dispatch: DispatchRow; offer: repo.OfferRow }
+interface Offered { task: Task; dispatch: DispatchRow; offer: repo.OfferRow; on: boolean }
 
 /**
  * Заявка под блокировкой и предложение, на которое отвечают. Чужое предложение — «не найдено», как любая чужая заявка.
- * Предложение прежнего подбора находится, но ответить на него нельзя (ensureOpen).
+ * Предложение прежнего подбора находится, но ответить на него нельзя (ensureOpen). Само предложение читается после
+ * входа в раздачу: выключение, начатое раньше, уже отозвало его. alone — ответ изменит подбор, подборщик подождёт;
+ * taking — берёт заявку: отключённый не возьмёт.
  */
-async function lockOffer(db: PoolClient, me: Principal, id: string, offerId: string, taking = false): Promise<Offered> {
+async function lockOffer(db: PoolClient, me: Principal, id: string, offerId: string, how: { alone?: boolean; taking?: boolean }): Promise<Offered> {
   const task = await getTaskForUpdate(db, id);
-  // До чтения предложения: отключение отзывает его в своей транзакции.
-  if (taking) await ensureStillWorking(db, me);
   const dispatch = task ? await getDispatchForUpdate(db, id) : null;
+  if (how.alone) await lockDispatch(db, me.orgId);
+  await enterOfferGate(db, me.orgId);
+  // До чтения предложения: отключение сотрудника отзывает его в своей транзакции.
+  if (how.taking) await ensureStillWorking(db, me);
   const offer = dispatch ? await repo.offerOf(db, { id: offerId, taskId: id, personId: me.userId }) : null;
   if (!task || !dispatch || !offer) throw notFound();
-  return { task, dispatch, offer };
+  return { task, dispatch, offer, on: await offersOn(db, task.serviceId) };
 }
 
 function ensureOpen(o: Offered, me: Principal): void {
@@ -35,7 +39,7 @@ function ensureOpen(o: Offered, me: Principal): void {
   if (o.dispatch.emergency) throw conflict('Заявка стала аварийной — предложение отозвано', 'offer_closed');
   if (o.offer.cycle !== o.dispatch.cycle) throw conflict('Заявку изменили. Посмотрите новую карточку и ответьте ещё раз', 'offer_closed');
   if (o.offer.status === 'declined') throw conflict('Вы уже отказались от этой заявки', 'offer_declined');
-  if (o.offer.status !== 'offered' || o.dispatch.state === 'closed') throw conflict('Предложение отозвано', 'offer_closed');
+  if (!o.on || o.offer.status !== 'offered' || o.dispatch.state === 'closed') throw conflict('Предложение отозвано', 'offer_closed');
 }
 
 /** Отозвать предложения заявки, которые больше не подходят, и сразу предложить следующему. */
@@ -44,12 +48,13 @@ export async function dropMine(db: PoolClient, me: Principal, id: string): Promi
   const dispatch = task?.status === 'new' ? await getDispatchForUpdate(db, id) : null;
   if (!dispatch || dispatch.state === 'closed') return;
   await lockDispatch(db, me.orgId);
+  await enterOfferGate(db, me.orgId);
   await dropUnfit(new Round(db, me.orgId, new Date()), dispatch);
 }
 
 /** Кто первым принял — за тем заявка: второй ждёт блокировку строки и получает «уже взял другой». */
 export async function accept(db: PoolClient, me: Principal, id: string, offerId: string): Promise<Task> {
-  const o = await lockOffer(db, me, id, offerId, true);
+  const o = await lockOffer(db, me, id, offerId, { taking: true });
   // Повтор своего принятия или заявку тем временем назначили мне же.
   if (o.task.assigneeId === me.userId) return o.task;
   ensureOpen(o, me);
@@ -64,10 +69,9 @@ export async function accept(db: PoolClient, me: Principal, id: string, offerId:
 }
 
 export async function decline(db: PoolClient, me: Principal, id: string, a: { offerId: string; reason: repo.DeclineReason; comment?: string }) {
-  const o = await lockOffer(db, me, id, a.offerId);
+  const o = await lockOffer(db, me, id, a.offerId, { alone: true });
   if (o.offer.status !== 'declined') {
     ensureOpen(o, me);
-    await lockDispatch(db, me.orgId);
     await repo.answerOffer(db, { id: a.offerId, status: 'declined', reason: a.reason, comment: a.comment });
     // Пояснение в журнал не пишется: в свободном тексте могут быть личные сведения.
     const details = { personIds: [me.userId], reason: a.reason, cycle: o.dispatch.cycle };

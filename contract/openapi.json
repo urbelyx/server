@@ -6504,7 +6504,7 @@
       "post": {
         "operationId": "confirmTask",
         "summary": "Подтвердить выполнение и закрыть",
-        "description": "Свою работу принять нельзя при любой должности и любых ролях: если вошедший — исполнитель задачи\nили сам отметил её выполненной, ответ 403 `own_work`. Вернуть свою работу на доработку можно.\n",
+        "description": "Свою работу принять нельзя при любой должности и любых ролях: если вошедший — исполнитель задачи\nили сам отметил её выполненной, ответ 403 `own_work`. Вернуть свою работу на доработку можно.\nПо заявке идёт авария — 409 `emergency_active`: сначала человек решает, устранена ли она (`POST /signals/{signalId}/resolve`).\n",
         "tags": [
           "tasks"
         ],
@@ -6970,9 +6970,75 @@
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmergencyEnd"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Пометка снята",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals/{signalId}/resolve": {
+      "post": {
+        "operationId": "resolveEmergency",
+        "summary": "Авария устранена",
+        "description": "Только для вида emergency. Человек решил, что опасности больше нет: сигнал всей группы обращений заканчивается.\nЗаявки остаются, пометка опасности на них — история; ремонт может продолжаться. Новая опасность откроет новый сигнал.\nПока авария не устранена и не снята (`dismiss`), работу по заявке принять нельзя — 409 `emergency_active`.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SignalId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmergencyEnd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Авария закончена",
             "content": {
               "application/json": {
                 "schema": {
@@ -9369,7 +9435,7 @@
       "post": {
         "operationId": "linkOutageTasks",
         "summary": "Подтвердить связь обращений с отключением",
-        "description": "Одно или сразу несколько. Каждое обращение остаётся отдельной записью: закрывается с итогом `outage`,\nкак выполненный ремонт не считается. Неподходящие пропускаются с причиной, остальные проходят.\nДолжны совпасть дом, время, ресурс и зона; опасность, другой ресурс и своя неисправность не связываются никогда.\nНеоднозначное обращение связывают по одному с `note`. Исправили адрес, описание или вид работ — связь проверяется заново.\nПраво проверяется и на каждую задачу. Список — `GET /tasks?outageId=…&outageLink=check`.\n",
+        "description": "Одно или сразу несколько. Каждое обращение остаётся отдельной записью: закрывается с итогом `outage`,\nкак выполненный ремонт не считается. Неподходящие пропускаются с причиной, остальные проходят.\nДолжны совпасть дом, время, ресурс и зона; опасность, другой ресурс и своя неисправность не связываются никогда.\nНеоднозначное обращение связывают по одному с `note`. Исправили адрес, описание или вид работ, житель дописал — связь проверяется заново.\nПраво проверяется и на каждую задачу. Список — `GET /tasks?outageId=…&outageLink=check`.\n",
         "tags": [
           "outages"
         ],
@@ -15851,7 +15917,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\noutage_check (совпало с отключением), outage_off (связь снята: исправили адрес, описание или вид работ),\noutage_link (связь подтверждена), outage_repair (направлена на ремонт),\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\nhandover_request (попросили другую службу), handover_decline (служба отказалась), handover_dispute (нет ответа\nв срок, решает диспетчер), handover_withdraw (просьбу отозвали), handover_keep (диспетчер оставил у прежней службы),\nhandover_close (просьба закрыта вместе с задачей); принятая передача — transfer,\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\nreport_received, report_held, report_confirmed, report_other_work, report_taken, report_opinion, report_accepted,\nreport_rejected, report_recheck (отчёт с телефона, см. `GET /tasks/{taskId}/reports`),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\noutage_check (совпало с отключением), outage_off (связь снята: исправили адрес, описание или вид работ),\noutage_link (связь подтверждена), outage_repair (направлена на ремонт),\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\nhandover_request (попросили другую службу), handover_decline (служба отказалась), handover_dispute (нет ответа\nв срок, решает диспетчер), handover_withdraw (просьбу отозвали), handover_keep (диспетчер оставил у прежней службы),\nhandover_close (просьба закрыта вместе с задачей); принятая передача — transfer,\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\nreport_received, report_held, report_confirmed, report_other_work, report_taken, report_opinion, report_accepted,\nreport_rejected, report_recheck (отчёт с телефона, см. `GET /tasks/{taskId}/reports`),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed (не авария),\nemergency_resolved (авария устранена)\n"
           },
           "actorId": {
             "oneOf": [
@@ -17579,6 +17645,14 @@
             "type": "boolean",
             "description": "Аварию подтвердил человек"
           },
+          "dangerAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда в последний раз назвали новую опасность. Верните в `resolve` и `dismiss`"
+          },
           "reports": {
             "type": "integer",
             "minimum": 1,
@@ -17716,6 +17790,20 @@
             "items": {
               "$ref": "#/components/schemas/DigestItem"
             }
+          }
+        }
+      },
+      "EmergencyEnd": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "dangerAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "`Signal.dangerAt` из карточки, которую видел человек. За это время назвали новую опасность — 409 `new_danger`, ничего не меняется\n"
           }
         }
       },
@@ -21359,6 +21447,11 @@
             "type": "string",
             "maxLength": 400,
             "description": "Почему обращение относится к отключению. Обязательна при коде `reason_needed`, указывается для одного обращения, хранится в истории отключения"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Версия заявки, которую видел сотрудник; только для одного обращения, вместе с `note` обязательна.\nЖитель успел дописать или заявку исправили — код `stale_version`, связь не ставится.\n"
           }
         }
       },
@@ -21385,7 +21478,7 @@
                 },
                 "code": {
                   "type": "string",
-                  "description": "Почему пропущено. `hazard_open` — признаки опасности, сначала разобрать аварию. `other_resource` — другой ресурс.\n`own_fault` — признаки отдельной неисправности. `not_covered` — дом, подъезд, стояк или время вне отключения.\nЭти четыре причиной не снимаются. `reason_needed` — неоднозначно: повторить для одного обращения с `note`.\nДругие коды — обращения нет, нет прав, не то состояние.\n"
+                  "description": "Почему пропущено. `hazard_open` — признаки опасности, сначала разобрать аварию. `other_resource` — другой ресурс.\n`own_fault` — признаки отдельной неисправности. `not_covered` — дом, подъезд, стояк или время вне отключения.\nЭти четыре причиной не снимаются. `reason_needed` — неоднозначно: повторить для одного обращения с `note`.\nДописанное жителем в переписке учитывается так же, как текст заявки; непонятное сообщение или фото — `reason_needed`.\n`stale_version` — заявка изменилась, посмотреть её заново.\nДругие коды — обращения нет, нет прав, не то состояние.\n"
                 },
                 "message": {
                   "type": "string"
