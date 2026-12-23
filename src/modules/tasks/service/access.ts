@@ -1,5 +1,6 @@
 import { forbidden, HttpError } from '../../../http/errors.ts';
 import { allowsService, delegatedIn, hasPermission, roleScopeOf, serviceFilter, servicesWith, type Principal } from '../../rights/index.ts';
+import { isRunning } from './dispatch-rules.ts';
 import type { ListScope } from '../repo/list.ts';
 
 interface TaskRef {
@@ -7,6 +8,7 @@ interface TaskRef {
   assigneeId: string | null;
   status?: string;
   quiet?: boolean;
+  dispatch?: { state: string } | null;
 }
 
 /** Может ли сотрудник действовать с правом над задачей: own — только своя, service — своей службы, org — любая. */
@@ -48,13 +50,14 @@ export function ensureDirect(me: Principal, from: string, to: string): void {
 
 /**
  * Задача в очереди своей службы, которую можно взять себе: новая, без исполнителя, не «тихая».
+ * Пока идёт подбор, заявку берут только по предложению.
  * Нужны право tasks.complete и место в службе задачи — даже если задачи сотрудник видит только свои.
  */
 export function canTake(me: Principal, task: TaskRef): boolean {
   return (
     hasPermission(me.roles, 'tasks.complete') &&
     me.memberships.some((m) => m.serviceId === task.serviceId) &&
-    task.status === 'new' && task.assigneeId === null && !task.quiet
+    task.status === 'new' && task.assigneeId === null && !task.quiet && !isRunning(task.dispatch)
   );
 }
 

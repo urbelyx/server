@@ -2,14 +2,17 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 import { runPush, type Sender } from '../../push/index.ts';
-import { runHandovers } from '../index.ts';
+import { runSignals } from '../../signals/index.ts';
+import { runDispatch, runHandovers } from '../index.ts';
 
 let t: TestDb;
 const ids: Record<string, string> = {};
 const call = (who: string, method: string, path: string, body?: unknown) => t.api.call(who, method, path, body);
 const sent: { token: string; data: Record<string, string> }[] = [];
 const sender: Sender = { send: async (m) => (sent.push(m), { ok: true }) };
-const push = async () => { sent.length = 0; await runPush(t.appPool, sender, { warn: () => undefined }); return sent.map((s) => `${s.token.split('-')[0]}:${s.data.type}`); };
+const quiet = { warn: () => undefined };
+/** Всё, что ушло на телефоны: разовые события и сигналы. */
+const push = async () => { sent.length = 0; await runPush(t.appPool, sender, quiet); await runSignals(t.appPool, sender, quiet); return sent.map((s) => `${s.token.split('-')[0]}:${s.data.type}`); };
 const reason = 'Кабель, это электрики';
 
 async function person(name: string, roles: string[], memberships: object[]) {
@@ -37,6 +40,8 @@ beforeAll(async () => {
   await person('seniorb', ['worker'], [at('b', 'worker')]);
   await person('chiefc', ['chief'], [at('c', 'chief')]);
   await person('chiefab', ['chief'], [at('a', 'chief'), at('b', 'chief')]);
+  const { signalRules } = (await call('admin', 'GET', '/settings')).body;
+  await call('admin', 'PATCH', '/settings', { signalRules: { ...signalRules, workHours: { ...signalRules.workHours, mode: 'always' } } });
   await call('admin', 'PUT', `/people/${ids.chiefab}/availability`, { availability: 'offline' });
 });
 afterAll(async () => t?.close());
@@ -47,6 +52,7 @@ const ask = (who: string, id: string, to = 'b', extra = {}) => call(who, 'POST',
 const answer = (who: string, id: string, step: string, body?: object) => call(who, 'POST', `/handovers/${id}/${step}`, body);
 const task = async (id: string) => (await call('dispatcher', 'GET', `/tasks/${id}`)).body;
 const history = async (id: string) => (await call('dispatcher', 'GET', `/tasks/${id}/history`)).body.items as { action: string; reason: string | null; serviceName: string }[];
+const signals = async (id: string) => (await t.admin.query(`select kind from core.signals where subject_id = $1 and ended_at is null`, [id])).rows.map((r) => r.kind);
 const expire = (id: string) => t.admin.query(`update core.task_handovers set respond_by = now() - interval '1 minute' where id = $1`, [id]);
 
 describe.skipIf(!url)('просьба и согласие', () => {
@@ -58,7 +64,8 @@ describe.skipIf(!url)('просьба и согласие', () => {
     const h = await ask('chiefa', x.id);
     expect(h).toMatchObject({ status: 201, body: { state: 'waiting', cause: null, reason, canAnswer: false, canWithdraw: true, canSettle: false } });
     expect(Date.parse(h.body.respondBy) - Date.parse(h.body.requestedAt)).toBeGreaterThan(29 * 60_000);
-    expect(await push()).toEqual(['chiefb:handover_request']);
+    expect(await push()).toEqual(['chiefb:transfer_request']);
+    expect(await push()).toEqual([]);
     expect(await task(x.id)).toMatchObject({ serviceId: ids.a, assigneeId: ids.workera, status: 'in_progress', dueAt: x.dueAt, handover: { id: h.body.id, state: 'waiting', toServiceName: 'Служба b' } });
     // Принимающая видит адрес и текст без телефона; саму задачу — ещё нет.
     const inbox = (await call('chiefb', 'GET', '/handovers')).body;
@@ -69,6 +76,7 @@ describe.skipIf(!url)('просьба и согласие', () => {
     expect(await answer('chiefb', h.body.id, 'accept')).toMatchObject({ status: 200, body: { state: 'accepted', answeredByName: 'Тест chiefb' } });
     expect(await task(x.id)).toMatchObject({ serviceId: ids.b, assigneeId: null, status: 'new', dueAt: x.dueAt, handover: null });
     expect(await push()).toContain('workera:handover_moved');
+    expect(await signals(h.body.id)).toEqual([]);
     const late = await call('workera', 'POST', `/tasks/${x.id}/notes`, { text: 'Перекрыл стояк до передачи' });
     expect(late).toMatchObject({ status: 201, body: { kind: 'progress' } });
     expect((await call('mastera', 'POST', `/tasks/${x.id}/notes`, { text: 'Я тоже' })).status).toBe(404);
@@ -119,13 +127,15 @@ describe.skipIf(!url)('спор решает диспетчер', () => {
     expect((await answer('chiefb', h.id, 'decline', {})).status).toBe(400);
     await push();
     expect((await answer('chiefb', h.id, 'decline', { reason: 'Это труба' })).body).toMatchObject({ state: 'dispute', cause: 'declined', answerReason: 'Это труба' });
-    expect(await push()).toEqual(['dispatcher:handover_dispute']);
+    expect(await push()).toEqual(['dispatcher:transfer_dispute']);
+    expect(await signals(h.id)).toEqual(['transfer_dispute']);
     expect((await task(x.id)).serviceId).toBe(ids.a);
     expect((await answer('chiefa', h.id, 'withdraw')).body.code).toBe('handover_closed');
     expect((await answer('chiefa', h.id, 'settle', { serviceId: ids.a, reason })).status).toBe(403);
     expect((await call('dispatcher', 'GET', '/handovers')).body.items.find((i: { id: string }) => i.id === h.id)).toMatchObject({ canSettle: true });
     expect((await answer('dispatcher', h.id, 'settle', { serviceId: ids.c, reason: 'Делает служба С' })).body).toMatchObject({ state: 'settled', decidedServiceName: 'Служба c' });
     expect((await task(x.id)).serviceId).toBe(ids.c);
+    expect(await signals(h.id)).toEqual([]);
     expect((await ask('chiefc', x.id, 'a')).body).toMatchObject({ state: 'dispute', cause: 'repeat', respondBy: null });
     expect((await history(x.id)).map((i) => [i.action, i.reason]).slice(1)).toEqual([['handover_request', reason], ['handover_decline', 'Это труба'],
       ['transfer', 'Делает служба С'], ['handover_request', reason]]);
@@ -166,12 +176,18 @@ describe.skipIf(!url)('возможная авария', () => {
     const x = await create();
     await emergency(x.id);
     await push();
+    const alarm = async () => (await t.admin.query(`select id, step, round, service_id from core.signals where kind = 'emergency' and task_id = $1 and ended_at is null`, [x.id])).rows;
+    const before = await alarm();
+    expect(before).toMatchObject([{ step: 0, service_id: ids.a }]);
     const h = (await ask('chiefa', x.id)).body;
     expect(Date.parse(h.respondBy) - Date.parse(h.requestedAt)).toBeLessThan(11 * 60_000);
-    expect((await push()).sort()).toEqual(['chiefb:handover_request', 'dispatcher:emergency', 'seniorb:handover_request']);
+    expect((await push()).sort()).toEqual(['chiefb:transfer_request', 'dispatcher:handover_emergency', 'seniorb:transfer_request']);
     await answer('chiefb', h.id, 'accept');
     expect(await task(x.id)).toMatchObject({ serviceId: ids.b, escalationLevel: 2 });
     expect(new Date((await task(x.id)).escalatedAt).toISOString()).toBe(new Date('2026-01-01').toISOString());
+    // Аварийный сигнал тот же, на той же ступени — только служба новая.
+    await push();
+    expect(await alarm()).toEqual([{ ...before[0], service_id: ids.b }]);
   });
 
   it('стала аварией, пока ждали: диспетчер узнаёт один раз, срок ответа короче', async () => {
@@ -181,10 +197,36 @@ describe.skipIf(!url)('возможная авария', () => {
     await push();
     await runHandovers(t.appPool);
     await runHandovers(t.appPool);
-    expect(await push()).toEqual(['dispatcher:emergency']);
+    expect(await push()).toContain('dispatcher:handover_emergency');
+    expect((await push()).filter((p) => p.endsWith('handover_emergency'))).toEqual([]);
     expect(Date.parse((await task(x.id)).handover.respondBy)).toBeLessThan(Date.parse(h.respondBy) - 15 * 60_000);
   });
 
+});
+
+describe.skipIf(!url)('подбор исполнителя', () => {
+  it('пока не согласились — предложения в прежней службе; согласились — отозваны, подбор начат в новой', async () => {
+    await call('admin', 'PATCH', '/settings', { taskOffers: true });
+    for (const k of ['a', 'b']) await call('admin', 'PATCH', `/services/${ids[k]}`, { deliveryMode: 'on_duty' });
+    await call('admin', 'PATCH', `/work-types/${ids.wt}`, { universal: true });
+    for (const [k, who] of [['a', 'workera'], ['b', 'seniorb']] as const) {
+      await t.admin.query(`insert into core.duty_shifts (org_id, service_id, person_id, starts_at, ends_at)
+        select org_id, id, $2, now() - interval '1 hour', now() + interval '9 hours' from core.services where id = $1`, [ids[k], ids[who]]);
+    }
+    const offers = async (id: string) => (await t.admin.query(`select person_id, status from core.task_offers where task_id = $1 order by offered_at`, [id])).rows;
+    const x = await create();
+    await runDispatch(t.appPool);
+    expect(await offers(x.id)).toEqual([{ person_id: ids.workera, status: 'offered' }]);
+    const h = (await ask('chiefa', x.id)).body;
+    expect(await offers(x.id)).toEqual([{ person_id: ids.workera, status: 'offered' }]);
+    await push();
+    await answer('chiefb', h.id, 'accept');
+    await runDispatch(t.appPool, new Date(Date.now() + 1000));
+    expect((await offers(x.id)).map((o) => [o.person_id, o.status])).toEqual([[ids.workera, 'withdrawn'], [ids.seniorb, 'offered']]);
+    expect(await task(x.id)).toMatchObject({ serviceId: ids.b, status: 'new', dueAt: x.dueAt, dispatch: { state: 'offering' } });
+    expect((await push()).filter((p) => /offer/.test(p)).sort()).toEqual(['seniorb:offer', 'workera:offer_closed']);
+    await call('admin', 'PATCH', '/settings', { taskOffers: false });
+  });
 });
 
 describe.skipIf(!url)('закрытие и одновременность', () => {

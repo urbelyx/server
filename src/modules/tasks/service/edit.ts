@@ -3,7 +3,6 @@ import type { PoolClient } from 'pg';
 import { badRequest, conflict } from '../../../http/errors.ts';
 import { canonicalHouseId, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
-import { onDutyNow } from '../../services/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
@@ -11,7 +10,9 @@ import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
 import { closeOpen } from './handover-note.ts';
 import { resolveService } from './insert.ts';
-import { decideDelivery, statusRu } from './rules.ts';
+import { deliveryOf } from './deliver.ts';
+import { isUrgent, restartDispatch } from './dispatch.ts';
+import { statusRu } from './rules.ts';
 
 export interface EditInput {
   address?: repo.TaskAddress;
@@ -64,7 +65,12 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
   if (serviceId) {
     await closeOpen(db, me, id);
     const service = await resolveService(db, null, serviceId, null);
-    await repo.setService(db, id, serviceId, decideDelivery(service.deliveryMode, await onDutyNow(db, serviceId)));
+    const d = await deliveryOf(db, service);
+    await repo.setService(db, id, serviceId, d);
+    await restartDispatch(db, me.orgId, me.userId, id, d.dispatch && !isUrgent(task));
+  } else if (task.dispatch && (moved || address.text !== task.address.text)) {
+    // Другой дом — другая работа: согласившийся на прежний адрес должен решить заново. Квартира и текст подбор не меняют.
+    await restartDispatch(db, me.orgId, me.userId, id, true);
   }
   const details = { changes, ...(serviceId ? { fromServiceId: task.serviceId, serviceId } : {}) };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });

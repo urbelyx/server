@@ -23,3 +23,9 @@ export async function setResult(db: Queryable, journalId: string, recipients: nu
 export async function forgetOld(db: Queryable): Promise<void> {
   await db.query(`delete from core.push_handled where handled_at < now() - interval '3 days'`);
 }
+
+/** Что уже разобрано с этого времени. Запись разбирается не раньше, чем появилась, поэтому список полный. */
+export async function handledSince(db: Queryable, since: string): Promise<string[]> {
+  const { rows } = await db.query<{ id: string }>(`select journal_id as id from core.push_handled where handled_at >= $1`, [since]);
+  return rows.map((r) => r.id);
+}

@@ -9,7 +9,8 @@ import * as repo from '../repo/handovers.ts';
 import { getTaskForUpdate, type Task } from '../repo/tasks.ts';
 import { canHandOver, settlesHandovers } from './access.ts';
 import { lockVisible } from './actions.ts';
-import { note } from './handover-note.ts';
+import { isUrgent } from './dispatch.ts';
+import { note, signal } from './handover-note.ts';
 import { moveToService } from './move.ts';
 import { statusRu } from './rules.ts';
 
@@ -42,7 +43,7 @@ export async function request(db: PoolClient, me: Principal, taskId: string, inp
   if (service.id === task.serviceId) throw conflict('Задача уже в этой службе', 'same_service');
   if (await repo.lockOpen(db, taskId)) throw conflict('По этой заявке передача уже открыта', 'handover_open');
   const cause = (await repo.answeredBefore(db, taskId)) ? 'repeat' : (await someoneAnswers(db, service.id)) ? null : 'nobody';
-  const emergency = task.emergencyGroup !== null;
+  const emergency = isUrgent(task);
   const s = await getOrgSettings(db);
   const minutes = emergency ? s.handoverEmergencyMinutes : s.handoverMinutes;
   const row = { orgId: me.orgId, taskId, fromServiceId: task.serviceId, toServiceId: service.id, requestedBy: me.userId };
@@ -50,6 +51,7 @@ export async function request(db: PoolClient, me: Principal, taskId: string, inp
     ...row, state: cause ? 'dispute' : 'waiting', cause, reason: input.reason.trim(),
     respondBy: cause ? null : new Date(Date.now() + minutes * MINUTE).toISOString(), emergencyTold: emergency,
   }).catch((e) => Promise.reject(fromDbError(e) ?? e));
+  await signal(db, me.orgId, { id, ...row }, taskId, cause ? 'dispute' : 'waiting');
   await note(db, me, { id, ...row }, taskId, 'requested', { cause });
   if (emergency && !cause) await note(db, me, { id, ...row }, taskId, 'emergency');
   return id;
@@ -80,18 +82,21 @@ export async function accept(db: PoolClient, me: Principal, id: string): Promise
   const { h, task } = await lockAnswer(db, me, id, 'toServiceId');
   ensureMovable(task);
   await repo.setAnswer(db, id, 'accepted', { by: me.userId });
+  await signal(db, me.orgId, h, task.id, 'accepted');
   await moveToService(db, me, task, { service: (await getService(db, h.toServiceId))!, reason: h.reason, handoverId: id });
 }
 
 export async function decline(db: PoolClient, me: Principal, id: string, reason: string): Promise<void> {
   const { h } = await lockAnswer(db, me, id, 'toServiceId');
   await repo.setAnswer(db, id, 'dispute', { by: me.userId, reason: reason.trim(), cause: 'declined' });
+  await signal(db, me.orgId, h, h.taskId, 'dispute');
   await note(db, me, h, h.taskId, 'declined');
 }
 
 export async function withdraw(db: PoolClient, me: Principal, id: string): Promise<void> {
   const { h } = await lockAnswer(db, me, id, 'fromServiceId');
   await repo.setAnswer(db, id, 'withdrawn', { by: me.userId });
+  await signal(db, me.orgId, h, h.taskId, 'withdrawn');
   await note(db, me, h, h.taskId, 'withdrawn');
 }
 
@@ -103,6 +108,7 @@ export async function settle(db: PoolClient, me: Principal, id: string, input: {
   if (!service) throw badRequest('Служба не найдена');
   const reason = input.reason.trim();
   await repo.setDecision(db, id, me.userId, service.id, reason);
+  await signal(db, me.orgId, h, task.id, 'settled');
   if (service.id !== task.serviceId) {
     ensureMovable(task);
     await moveToService(db, me, task, { service, reason, handoverId: id });
@@ -114,6 +120,7 @@ export async function recordDirect(db: PoolClient, me: Principal, task: Task, se
   const open = await repo.lockOpen(db, task.id);
   if (open) {
     await repo.setDecision(db, open.id, me.userId, serviceId, reason);
+    await signal(db, me.orgId, open, task.id, 'settled');
     return open.id;
   }
   return repo.insertHandover(db, {
@@ -131,6 +138,7 @@ export async function checkDue(db: PoolClient, orgId: string, now: Date): Promis
     if (h?.state !== 'waiting') continue;
     if (d.late) {
       await repo.setAnswer(db, h.id, 'dispute', { by: null, cause: 'no_answer' });
+      await signal(db, orgId, h, d.taskId, 'dispute');
       await note(db, who, h, d.taskId, 'dispute', { cause: 'no_answer' });
     } else {
       const { handoverEmergencyMinutes } = await getOrgSettings(db);

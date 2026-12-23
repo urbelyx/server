@@ -1,13 +1,14 @@
 // Задача переходит в другую службу: одно место для передачи диспетчером, принятой просьбы и решения спора.
-// Сюда же подключается подбор исполнителя: прежние предложения снять, в новой службе начать заново.
+// Прежние предложения исполнителям отзываются, в новой службе подбор начинается заново.
 import type { PoolClient } from 'pg';
 import { record } from '../../journal/index.ts';
-import { onDutyNow, type Service } from '../../services/index.ts';
+import type { Service } from '../../services/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import type { WorkType } from '../../worktypes/index.ts';
 import { setFormerAssignee } from '../repo/handovers.ts';
 import * as repo from '../repo/tasks.ts';
-import { decideDelivery } from './rules.ts';
+import { deliveryOf } from './deliver.ts';
+import { isUrgent, restartDispatch } from './dispatch.ts';
 
 export interface Move {
   service: Service;
@@ -19,16 +20,17 @@ export interface Move {
 
 /** Срок исполнения и подъём по аварии или просрочке прежние: передача их не останавливает и не начинает заново. */
 export async function moveToService(db: PoolClient, me: Principal, task: repo.Task, m: Move): Promise<repo.Task> {
-  const d = decideDelivery(m.service.deliveryMode, await onDutyNow(db, m.service.id));
+  const d = await deliveryOf(db, m.service);
   await repo.setTransfer(db, task.id, {
     serviceId: m.service.id, workTypeId: m.workType?.id ?? task.workTypeId, title: m.workType?.title ?? task.title, dueAt: task.dueAt, ...d, reason: m.reason,
   });
   const details = {
     from: task.status, to: d.status, fromServiceId: task.serviceId, serviceId: m.service.id, assigneeId: d.assigneeId,
-    workTypeId: m.workType?.id ?? null, handoverId: m.handoverId,
+    workTypeId: m.workType?.id ?? null, handoverId: m.handoverId, ...(d.dispatch ? { dispatch: true } : {}),
   };
   const entry = { orgId: me.orgId, actorId: me.userId, objectType: 'task', objectId: task.id };
   await record(db, { ...entry, action: 'tasks.transfer', details });
+  await restartDispatch(db, me.orgId, me.userId, task.id, d.dispatch && !isUrgent(task));
   if (m.handoverId) {
     await setFormerAssignee(db, m.handoverId, task.assigneeId);
     if (task.assigneeId && task.assigneeId !== d.assigneeId) {

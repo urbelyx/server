@@ -13,6 +13,8 @@ export const SPECIALTIES: Record<string, string> = {
   emergency: 'Аварийная бригада', cleaner: 'Уборщик / дворник', handyman: 'Разнорабочий', lift: 'Лифтёр',
 };
 
+export const unknownSpecialties = (codes: string[]) => codes.filter((c) => !(c in SPECIALTIES));
+
 export const specialties = () => ({ items: Object.entries(SPECIALTIES).map(([code, title]) => ({ code, title })) });
 
 export async function setAvailability(db: PoolClient, me: Principal, id: string, availability: repo.Person['availability']) {
@@ -24,7 +26,7 @@ export async function setAvailability(db: PoolClient, me: Principal, id: string,
 
 export async function setSpecialties(db: PoolClient, me: Principal, id: string, codes: string[]) {
   await manageable(db, me, id);
-  const unknown = codes.filter((c) => !(c in SPECIALTIES));
+  const unknown = unknownSpecialties(codes);
   if (unknown.length) throw badRequest(`Неизвестные специальности: ${unknown.join(', ')}`);
   await repo.setSpecialties(db, id, codes);
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'people.specialties', objectType: 'person', objectId: id, details: { codes } });

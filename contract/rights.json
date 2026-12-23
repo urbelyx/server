@@ -1,5 +1,5 @@
 {
-  "contract": "0.42.0",
+  "contract": "0.41.0",
   "permissions": [
     {
       "code": "self.view",
@@ -718,6 +718,13 @@
       "public": false
     },
     {
+      "operationId": "listMyOffers",
+      "method": "GET",
+      "path": "/me/offers",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
       "operationId": "registerDevice",
       "method": "PUT",
       "path": "/me/device",
@@ -1355,6 +1362,34 @@
       "public": false
     },
     {
+      "operationId": "listTaskOffers",
+      "method": "GET",
+      "path": "/tasks/{taskId}/offers",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "acceptTaskOffer",
+      "method": "POST",
+      "path": "/tasks/{taskId}/offer/accept",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "declineTaskOffer",
+      "method": "POST",
+      "path": "/tasks/{taskId}/offer/decline",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "setTaskComplexity",
+      "method": "PUT",
+      "path": "/tasks/{taskId}/complexity",
+      "permission": "tasks.resolve",
+      "public": false
+    },
+    {
       "operationId": "listTaskPhotos",
       "method": "GET",
       "path": "/tasks/{taskId}/photos",
@@ -1380,6 +1415,83 @@
       "method": "DELETE",
       "path": "/tasks/{taskId}/photos/{photoId}",
       "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "listTaskReports",
+      "method": "GET",
+      "path": "/tasks/{taskId}/reports",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "createTaskReport",
+      "method": "POST",
+      "path": "/tasks/{taskId}/reports",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "listReports",
+      "method": "GET",
+      "path": "/task-reports",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "getReport",
+      "method": "GET",
+      "path": "/task-reports/{reportId}",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "getReportPhoto",
+      "method": "GET",
+      "path": "/task-reports/{reportId}/photos/{photoId}",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "putReportPhoto",
+      "method": "PUT",
+      "path": "/task-reports/{reportId}/photos/{photoId}",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "confirmReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/confirm",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "takeOverReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/take-over",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "addReportOpinion",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/opinion",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "acceptReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/accept",
+      "permission": "tasks.confirm",
+      "public": false
+    },
+    {
+      "operationId": "rejectReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/reject",
+      "permission": "tasks.confirm",
       "public": false
     },
     {
@@ -1414,6 +1526,62 @@
       "operationId": "classifyTask",
       "method": "POST",
       "path": "/tasks/{taskId}/classify",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "triageTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/triage",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "releaseTriage",
+      "method": "POST",
+      "path": "/tasks/{taskId}/triage/release",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "listSignals",
+      "method": "GET",
+      "path": "/signals",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "getSignalDigest",
+      "method": "GET",
+      "path": "/signals/digest",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "acceptSignal",
+      "method": "POST",
+      "path": "/signals/{signalId}/accept",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "releaseSignal",
+      "method": "POST",
+      "path": "/signals/{signalId}/release",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "confirmEmergency",
+      "method": "POST",
+      "path": "/signals/{signalId}/confirm",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "dismissEmergency",
+      "method": "POST",
+      "path": "/signals/{signalId}/dismiss",
       "permission": "tasks.assign",
       "public": false
     },

@@ -8,6 +8,7 @@ import { lockVisible } from './actions.ts';
 import { ensure, ensureDirect } from './access.ts';
 import { ensureMovable, recordDirect } from './handover.ts';
 import { moveToService } from './move.ts';
+import { checkTriage } from './triage.ts';
 
 export interface TransferInput {
   serviceId: string;
@@ -24,6 +25,7 @@ export async function transfer(db: PoolClient, me: Principal, id: string, input:
   const task = await lockVisible(db, me, id, input.expectedVersion);
   ensure(me, 'tasks.assign', task);
   ensureMovable(task);
+  checkTriage(me, task);
   const service = await getService(db, input.serviceId);
   if (!service) throw badRequest('Служба не найдена');
   ensureDirect(me, task.serviceId, service.id);

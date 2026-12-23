@@ -27,6 +27,8 @@ export interface TaskFilters {
   escalated?: boolean;
   emergency?: boolean;
   residentWaiting?: boolean;
+  /** Идёт ли подбор исполнителя (такие нельзя «взять себе»). */
+  offering?: boolean;
 }
 
 export interface TaskListQuery extends TaskFilters {
@@ -98,6 +100,8 @@ export function filters(w: Where, f: TaskFilters): void {
   w.add((n) => `quiet = ${n(f.quiet ?? false)}`);
   if (f.needsAttention !== undefined) w.add((n) => `needs_attention = ${n(f.needsAttention)}`);
   if (f.residentWaiting !== undefined) w.add((n) => `resident_waiting = ${n(f.residentWaiting)}`);
+  if (f.offering !== undefined) w.add(() => `${f.offering ? '' : 'not '}exists (select 1 from core.task_dispatch d
+    where d.task_id = core.tasks.id and d.state in ('queued', 'waiting_shift', 'offering'))`);
   if (f.overdue !== undefined) w.add(() => `${f.overdue ? '' : 'not '}(${OPEN} and due_at < now())`);
   if (f.escalated !== undefined) w.add(() => `${f.escalated ? '' : 'not '}(escalation_level > 0 and ${OPEN})`);
   if (f.emergency !== undefined) w.add(() => `${f.emergency ? '' : 'not '}(emergency_group is not null and not quiet and ${OPEN})`);

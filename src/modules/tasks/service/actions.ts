@@ -7,6 +7,8 @@ import { acceptedAs } from '../../services/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { canAccept, canTake, canView, ensure } from './access.ts';
 import { closeOpen } from './handover-note.ts';
+import { closeDispatch } from './dispatch.ts';
+import { isRunning } from './dispatch-rules.ts';
 import { notVisible } from './moved.ts';
 import { keepNote } from './notes.ts';
 import { fieldWorkOf, saveResult } from '../repo/field-work.ts';
@@ -49,6 +51,7 @@ async function lockForTake(db: PoolClient, me: Principal, id: string, expected?:
   const task = await repo.getTaskForUpdate(db, id);
   if (!task || !me.memberships.some((m) => m.serviceId === task.serviceId)) throw await notVisible(db, me, task);
   if (task.assigneeId && task.assigneeId !== me.userId) throw conflict('Задачу уже взял или назначили другому', 'already_taken');
+  if (isRunning(task.dispatch)) throw conflict('Заявку сейчас предлагают исполнителям — примите своё предложение', 'offers_active');
   checkVersion(task, expected);
   if (!canTake(me, task) && task.assigneeId !== me.userId) throw forbidden();
   return task;
@@ -80,6 +83,8 @@ async function act(
   const basis = action === 'confirm' || action === 'return' ? { as: await acceptedAs(db, me, task.serviceId) } : {};
   const details = { ...basis, from: task.status, to: status, assigneeId: extra.assigneeId ?? task.assigneeId, resolution: extra.resolution ?? null };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: `tasks.${action}`, objectType: 'task', objectId: id, details });
+  // Назначили вручную, взяли или закрыли — предложения остальных исчезают в той же транзакции.
+  if (task.status === 'new') await closeDispatch(db, me.orgId, me.userId, id, action);
   return (await repo.getTask(db, id))!;
 }
 
