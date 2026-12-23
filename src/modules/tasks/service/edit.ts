@@ -9,7 +9,7 @@ import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
 import { closeOpen } from './handover-note.ts';
-import { resolveService } from './insert.ts';
+import { placeFor, type Place } from './insert.ts';
 import { deliveryOf } from './deliver.ts';
 import { isUrgent, restartDispatch } from './dispatch.ts';
 import { statusRu } from './rules.ts';
@@ -30,16 +30,17 @@ export function addressLine(a: repo.TaskAddress): string {
 }
 
 /**
- * Новая служба после смены дома — только пока задачу никто не трогал: новая, без исполнителя,
+ * Новое место (служба и причина «нужен человек») после смены дома — только пока задачу никто не трогал: новая, без исполнителя,
  * а служба та, что ядро само выбрало для прежнего дома. Иначе служба остаётся (её выбрал человек).
  */
-async function serviceAfterMove(db: PoolClient, task: repo.Task, houseId: string | null): Promise<string | null> {
+async function serviceAfterMove(db: PoolClient, task: repo.Task, houseId: string | null): Promise<Place | null> {
   if (task.status !== 'new' || task.assigneeId || task.quiet) return null;
   const wt = task.workTypeId ? await getWorkType(db, task.workTypeId) : null;
-  const before = await resolveService(db, wt, null, task.address.houseId ?? null);
-  if (before.id !== task.serviceId) return null;
-  const after = await resolveService(db, wt, null, houseId);
-  return after.id === task.serviceId ? null : after.id;
+  const before = await placeFor(db, wt, null, task.address.houseId ?? null);
+  if (before.service.id !== task.serviceId) return null;
+  const after = await placeFor(db, wt, null, houseId);
+  if (after.service.id === before.service.id && after.attention === before.attention) return null;
+  return { service: after.service, attention: after.attention ?? (wt ? undefined : 'unknown_topic') };
 }
 
 export async function edit(db: PoolClient, me: Principal, id: string, input: EditInput): Promise<repo.Task> {
@@ -61,21 +62,20 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
   if (description !== task.description) changes.push({ field: 'description', from: null, to: null });
   if (!changes.length) return task;
   const moved = (address.houseId ?? null) !== (task.address.houseId ?? null);
-  const serviceId = moved ? await serviceAfterMove(db, task, address.houseId ?? null) : null;
+  const place = moved ? await serviceAfterMove(db, task, address.houseId ?? null) : null;
   await repo.setTextFields(db, id, address, description);
   let assigneeId: string | null = null;
-  if (serviceId) {
-    await closeOpen(db, me, id);
-    const service = await resolveService(db, null, serviceId, null);
-    const d = await deliveryOf(db, service);
-    await repo.setService(db, id, serviceId, d);
+  if (place) {
+    if (place.service.id !== task.serviceId) await closeOpen(db, me, id);
+    const d = await deliveryOf(db, place.service, place.attention);
+    await repo.setService(db, id, place.service.id, d);
     assigneeId = d.assigneeId;
     await restartDispatch(db, me.orgId, me.userId, id, d.dispatch && !isUrgent(task));
   } else if (task.dispatch && (moved || address.text !== task.address.text)) {
     // Другой дом — другая работа: согласившийся на прежний адрес должен решить заново. Квартира и текст подбор не меняют.
     await restartDispatch(db, me.orgId, me.userId, id, true);
   }
-  const details = { changes, ...(serviceId ? { fromServiceId: task.serviceId, serviceId, assigneeId } : {}) };
+  const details = { changes, ...(place && place.service.id !== task.serviceId ? { fromServiceId: task.serviceId, serviceId: place.service.id, assigneeId } : {}) };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });
   return (await repo.getTask(db, id))!;
 }

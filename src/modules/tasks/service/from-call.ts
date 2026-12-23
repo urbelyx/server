@@ -15,6 +15,8 @@ export interface CallTaskInput {
   workTypeId: string | null;
   /** Служба из словаря служб внешней системы, если код известен. */
   serviceId: string | null;
+  /** Дом другой организации или неясно чей (foreign_house, house_unclear) либо наш без участка (no_area) — задача у диспетчера. */
+  houseAttention?: string;
   topicLabel: string;
   /** Уточнение по ручной теме оператора («Течь трубы отопления») — к заголовку; текст оператора не меняется. */
   hint?: string | null;
@@ -38,6 +40,13 @@ async function closesAtOnce(db: PoolClient, state: CallState): Promise<boolean> 
   return state === 'dispatcher_closed' && (await getOrgSettings(db)).honorDispatcherClosed;
 }
 
+/** Чужой или спорный дом важнее всего; затем неизвестная тема (участок решится вместе с ней), затем дом без участка. */
+function attentionFor(c: CallTaskInput, wt: WorkType | null, toDefault: boolean): string | undefined {
+  if (c.houseAttention && c.houseAttention !== 'no_area') return c.houseAttention;
+  if (!wt) return 'unknown_topic';
+  return c.houseAttention ?? (!c.serviceId && toDefault ? 'no_area' : undefined);
+}
+
 /** Новая задача из обращения: вид работ по словарю тем, срок по нашему виду работ от времени звонка. */
 async function createFromCall(
   db: PoolClient,
@@ -47,14 +56,14 @@ async function createFromCall(
   wt: WorkType | null,
   closed: boolean,
 ): Promise<string> {
-  const service = await resolveService(db, wt, c.serviceId);
+  const service = await resolveService(db, c.serviceId ?? wt?.serviceId);
   const received = new Date(c.receivedAt);
   return insertPlanned(db, orgId, actorId, {
     workTypeId: wt?.id ?? null, service, title: titleWithHint(wt?.title ?? c.topicLabel, c.hint), description: c.text, address: c.address,
     applicantPhone: c.applicantPhone, source: { kind: 'call', externalId: c.sourceId },
     dueAt: wt ? dueAt(received, wt.dueMinutes) : (c.externalDueAt ?? dueAt(received, DAY_MIN)), receivedAt: c.receivedAt,
     externalDueAt: c.externalDueAt, externalState: c.state, originalTopic: c.topicLabel, finalStatus: closed ? 'closed' : undefined,
-    attention: !wt ? 'unknown_topic' : !c.serviceId && service.isDefault ? 'no_area' : undefined,
+    attention: attentionFor(c, wt, service.isDefault),
   });
 }
 

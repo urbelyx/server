@@ -23,6 +23,7 @@ import { pushRoutes } from './modules/push/index.ts';
 import { authorize, rightsRoutes, runAs, type Principal } from './modules/rights/index.ts';
 import { getOrgSettings, settingsRoutes } from './modules/settings/index.ts';
 import { housesRoutes } from './modules/houses/index.ts';
+import { partnersRoutes } from './modules/partners/index.ts';
 import { referenceRoutes } from './modules/reference/index.ts';
 import { noticesRoutes } from './modules/notices/index.ts';
 import { servicesRoutes } from './modules/services/index.ts';
@@ -131,6 +132,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(settingsRoutes, ctx);
   app.register(noticesRoutes, ctx);
   app.register(housesRoutes, ctx);
+  app.register(partnersRoutes, ctx);
   app.register(channelRoutes, ctx);
   app.register(referenceRoutes, ctx);
   app.register(accountsRoutes, ctx);

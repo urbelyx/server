@@ -29,11 +29,14 @@ async function leads(db: PoolClient, serviceId: string, permission: string): Pro
   return [...new Set([...own, ...deputies])];
 }
 
+/** Разбирает диспетчер в панели: тема, участок или хозяин дома не определены. */
+const DISPATCHER_ONLY = new Set(['unknown_topic', 'no_area', 'foreign_house', 'house_unclear']);
+
 /** Новая задача или новая служба: есть исполнитель — ему; нет — тем, кто назначает в службе. */
 async function delivered(db: PoolClient, task: PushBrief, d: Record<string, unknown>): Promise<Delivery | null> {
   const assignee = typeof d.assigneeId === 'string' ? d.assigneeId : null;
   if (assignee) return { kind: 'assigned', to: [assignee] };
-  if (d.attentionReason === 'unknown_topic' || d.attentionReason === 'no_area') return null; // это работа диспетчера в панели
+  if (DISPATCHER_ONLY.has(String(d.attentionReason))) return null;
   if (task.status !== 'new') return null;
   if (d.dispatch === true) return null; // раздаёт подбор: людей позовёт его сигнал, если никто не примет
   if (task.hazard) return null; // об опасности уже зовёт сигнал «авария» (modules/signals)

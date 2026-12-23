@@ -5,8 +5,9 @@ import * as repo from '../repo/tasks.ts';
 import { isUrgent, restartDispatch } from './dispatch.ts';
 import { decideDelivery, type Delivery } from './rules.ts';
 
-/** Доставка по настройке службы и организации: кто дежурит, включено ли предложение исполнителям. */
-export async function deliveryOf(db: PoolClient, service: Service): Promise<Delivery> {
+/** Доставка по настройке службы и организации: кто дежурит, включено ли предложение исполнителям. С причиной «нужен человек» — в очередь, без исполнителя. */
+export async function deliveryOf(db: PoolClient, service: Service, attention?: string): Promise<Delivery> {
+  if (attention) return { status: 'new', assigneeId: null, needsAttention: true, attentionReason: attention, dispatch: false };
   if (service.deliveryMode === 'on_duty' && (await getOrgSettings(db)).taskOffers) return decideDelivery('on_duty', [], true);
   return decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
 }

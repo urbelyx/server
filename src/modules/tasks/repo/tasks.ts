@@ -1,5 +1,6 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { FIELD_WORK_JSON } from './field-work.ts';
+import { EXTERNAL_ROUTE, REFERRAL_JSON } from './referrals.ts';
 import type { HazardKind } from '../../hazard/index.ts';
 import type { DispatchReason, DispatchState } from '../service/dispatch-rules.ts';
 import type { TaskStatus } from '../service/rules.ts';
@@ -12,7 +13,7 @@ export interface TaskAddress {
   entrance?: string | null;
 }
 
-export type ResolutionKind = 'consultation' | 'solved_by_phone';
+export type ResolutionKind = 'consultation' | 'solved_by_phone' | 'contacts_given' | 'passed_to_partner';
 
 export interface Task {
   id: string;
@@ -60,6 +61,9 @@ export interface Task {
   fieldWork: unknown;
   /** Открытая передача в другую службу. */
   handover: { id: string; state: string; toServiceId: string; toServiceName: string; respondBy: string | null } | null;
+  referral: unknown;
+  /** Кому звонок передала внешняя система: факт, а не признак аварии. */
+  externalRoute: string | null;
   /** Подбор исполнителя, пока он идёт или ждёт человека. */
   dispatch: { state: DispatchState; waitingUntil: string | null; reason: DispatchReason | null; pending: number } | null;
   complexity: number;
@@ -95,6 +99,7 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   (select json_build_object('id', h.id, 'state', h.state, 'toServiceId', h.to_service_id, 'respondBy', h.respond_by,
      'toServiceName', (select s.title from core.services s where s.id = h.to_service_id))
    from core.task_handovers h where h.task_id = core.tasks.id and h.state in ('waiting', 'dispute')) as handover,
+  ${REFERRAL_JSON} as referral, ${EXTERNAL_ROUTE} as "externalRoute",
   coalesce(complexity, (select w.complexity from core.work_types w where w.id = core.tasks.work_type_id), 2)::int as complexity,
   complexity is not null as "complexityManual",
   (select json_build_object('state', d.state, 'waitingUntil', d.waiting_until, 'reason', d.reason, 'pending',
@@ -106,7 +111,7 @@ export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
   | 'emergencyGroup' | 'quiet' | 'residentWaiting' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'cancelReason'
-  | 'returnReason' | 'transferReason' | 'fieldWork' | 'handover' | 'dispatch' | 'complexity' | 'complexityManual' | 'hazard' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
+  | 'returnReason' | 'transferReason' | 'fieldWork' | 'handover' | 'referral' | 'externalRoute' | 'dispatch' | 'complexity' | 'complexityManual' | 'hazard' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
 > & {
   createdAt: string;
   aiCreated?: boolean;

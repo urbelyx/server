@@ -150,6 +150,13 @@
       ]
     },
     {
+      "code": "partners.manage",
+      "title": "Вести справочник организаций и договорённости с ними",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
       "code": "integration.push",
       "title": "Передавать данные из внешних систем (только учётка агента подключений)",
       "scopes": [
@@ -498,6 +505,10 @@
         },
         {
           "permission": "settings.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "partners.manage",
           "scope": "org"
         },
         {
@@ -1292,6 +1303,13 @@
       "public": false
     },
     {
+      "operationId": "referTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/referral",
+      "permission": "tasks.resolve",
+      "public": false
+    },
+    {
       "operationId": "requestHandover",
       "method": "POST",
       "path": "/tasks/{taskId}/handovers",
@@ -1884,6 +1902,62 @@
       "method": "PUT",
       "path": "/houses/services",
       "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "getHouseStanding",
+      "method": "GET",
+      "path": "/houses/{houseId}/standing",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "setHouseOwner",
+      "method": "POST",
+      "path": "/houses/{houseId}/owner",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "listPartners",
+      "method": "GET",
+      "path": "/partners",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "createPartner",
+      "method": "POST",
+      "path": "/partners",
+      "permission": "partners.manage",
+      "public": false
+    },
+    {
+      "operationId": "updatePartner",
+      "method": "PATCH",
+      "path": "/partners/{partnerId}",
+      "permission": "partners.manage",
+      "public": false
+    },
+    {
+      "operationId": "listAgreements",
+      "method": "GET",
+      "path": "/agreements",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "createAgreement",
+      "method": "POST",
+      "path": "/agreements",
+      "permission": "partners.manage",
+      "public": false
+    },
+    {
+      "operationId": "endAgreement",
+      "method": "POST",
+      "path": "/agreements/{agreementId}/end",
+      "permission": "partners.manage",
       "public": false
     },
     {

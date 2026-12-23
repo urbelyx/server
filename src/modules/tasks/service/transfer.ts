@@ -7,6 +7,7 @@ import type { Task } from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure, ensureDirect } from './access.ts';
 import { ensureMovable, recordDirect } from './handover.ts';
+import { refuseArea } from './insert.ts';
 import { moveToService } from './move.ts';
 import { checkTriage } from './triage.ts';
 
@@ -33,6 +34,7 @@ export async function transfer(db: PoolClient, me: Principal, id: string, input:
   if (input.workTypeId && !wt) throw badRequest('Вид работ не найден');
   const same = service.id === task.serviceId;
   if (same && !wt) throw conflict('Задача уже в этой службе', 'same_service');
+  await refuseArea(db, service, task.address.houseId, wt?.id ?? task.workTypeId);
   const handoverId = same ? null : await recordDirect(db, me, task, service.id, input.reason);
   return moveToService(db, me, task, { service, workType: wt, reason: input.reason, handoverId });
 }

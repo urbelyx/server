@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import type { HazardKind } from '../../hazard/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
-import { insertPlanned, resolveService } from './insert.ts';
+import { insertPlanned, placeFor } from './insert.ts';
 import { dueAt, type TaskStatus } from './rules.ts';
 
 const DAY_MIN = 24 * 60;
@@ -30,13 +30,13 @@ export interface MessengerTaskInput {
 export async function taskFromMessenger(db: PoolClient, orgId: string, actorId: string | null, m: MessengerTaskInput): Promise<string> {
   const wt = m.workTypeId ? await getWorkType(db, m.workTypeId) : null;
   // Тема не распознана — к диспетчеру (служба по умолчанию); распознана — участок дома, как у звонков.
-  const service = await resolveService(db, wt, null, wt ? m.address.houseId : null);
+  const { service, attention } = await placeFor(db, wt, null, wt ? m.address.houseId : null);
   const received = new Date(m.receivedAt);
   return insertPlanned(db, orgId, actorId, {
     workTypeId: wt?.id ?? null, service, title: wt?.title ?? m.fallbackTitle, description: m.text, address: m.address,
     applicantPhone: m.applicantPhone, source: { kind: 'messenger', externalId: m.sourceId },
     dueAt: dueAt(received, wt?.dueMinutes ?? DAY_MIN), receivedAt: m.receivedAt, externalDueAt: null,
-    aiCreated: m.aiCreated, reports: m.reports, originalText: m.originalText, hazard: m.hazard, attention: wt ? undefined : 'unknown_topic',
+    aiCreated: m.aiCreated, reports: m.reports, originalText: m.originalText, hazard: m.hazard, attention: wt ? attention : 'unknown_topic',
   });
 }
 
@@ -48,13 +48,17 @@ export interface TaskBrief {
   /** Закрыта без выезда: консультация или решено по телефону. */
   resolution: repo.ResolutionKind | null;
   addressText: string;
+  /** Чьи контакты дали или кому передали. */
+  partnerTitle: string | null;
 }
 
 /** Короткие сведения о задачах — для сообщений жителю о ходе работ. Без исполнителя и без отчёта. */
 export async function taskBriefs(db: PoolClient, ids: string[]): Promise<TaskBrief[]> {
   if (ids.length === 0) return [];
   const { rows } = await db.query<TaskBrief>(
-    `select id, number::int as number, title, status, resolution_kind as resolution, address->>'text' as "addressText" from core.tasks where id = any($1::uuid[])`,
+    `select id, number::int as number, title, status, resolution_kind as resolution, address->>'text' as "addressText",
+       (select p.title from core.partner_referrals h join core.partner_orgs p on p.id = h.partner_id where h.task_id = core.tasks.id) as "partnerTitle"
+     from core.tasks where id = any($1::uuid[])`,
     [ids],
   );
   return rows;

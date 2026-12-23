@@ -45,7 +45,11 @@ beforeAll(async () => {
   await call('admin', 'PATCH', '/settings', { signalRules: { ...signalRules, workHours: { ...signalRules.workHours, mode: 'always' } } });
   await call('admin', 'PUT', `/people/${ids.chiefab}/availability`, { availability: 'offline' });
 });
-afterAll(async () => t?.close());
+afterAll(async () => {
+  // Соседние проверки в той же базе видят рассылку всех организаций: наших телефонов после себя не оставляем.
+  await t?.admin.query(`delete from core.push_devices where token like 'ho.%'`);
+  await t?.close();
+});
 
 const create = async (text = 'ул. Выдуманная, 1') =>
   (await call('dispatcher', 'POST', '/tasks', { workTypeId: ids.wt, title: 'Течь', address: { text }, description: 'Звонить +7 (000) 123-45-67, кв. 12', applicantPhone: '+70000001234' })).body;

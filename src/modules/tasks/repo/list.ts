@@ -1,7 +1,7 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { badRequest } from '../../../http/errors.ts';
 import type { TaskStatus } from '../service/rules.ts';
-import { SELECT, type Task } from './tasks.ts';
+import { SELECT, type ResolutionKind, type Task } from './tasks.ts';
 
 /** Охват по правам: службы (null — все) и/или «только назначенные мне»; очередь своих служб для «взять себе». */
 export interface ListScope {
@@ -27,6 +27,8 @@ export interface TaskFilters {
   escalated?: boolean;
   emergency?: boolean;
   residentWaiting?: boolean;
+  /** Как закрыта без выезда; repair — закрыта обычным порядком, то есть работа выполнена. */
+  resolution?: ResolutionKind | 'repair';
   /** Идёт ли подбор исполнителя (такие нельзя «взять себе»). */
   offering?: boolean;
 }
@@ -100,6 +102,8 @@ export function filters(w: Where, f: TaskFilters): void {
   w.add((n) => `quiet = ${n(f.quiet ?? false)}`);
   if (f.needsAttention !== undefined) w.add((n) => `needs_attention = ${n(f.needsAttention)}`);
   if (f.residentWaiting !== undefined) w.add((n) => `resident_waiting = ${n(f.residentWaiting)}`);
+  if (f.resolution === 'repair') w.add(() => `status = 'closed' and resolution_kind is null`);
+  else if (f.resolution) w.add((n) => `resolution_kind = ${n(f.resolution)}`);
   if (f.offering !== undefined) w.add(() => `${f.offering ? '' : 'not '}exists (select 1 from core.task_dispatch d
     where d.task_id = core.tasks.id and d.state in ('queued', 'waiting_shift', 'offering'))`);
   if (f.overdue !== undefined) w.add(() => `${f.overdue ? '' : 'not '}(${OPEN} and due_at < now())`);

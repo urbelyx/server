@@ -11,6 +11,7 @@ import { canHandOver, settlesHandovers } from './access.ts';
 import { lockVisible } from './actions.ts';
 import { isUrgent } from './dispatch.ts';
 import { note, signal } from './handover-note.ts';
+import { refuseArea } from './insert.ts';
 import { moveToService } from './move.ts';
 import { statusRu } from './rules.ts';
 
@@ -41,6 +42,7 @@ export async function request(db: PoolClient, me: Principal, taskId: string, inp
   const service = await getService(db, input.serviceId);
   if (!service) throw badRequest('Служба не найдена');
   if (service.id === task.serviceId) throw conflict('Задача уже в этой службе', 'same_service');
+  await refuseArea(db, service, task.address.houseId, task.workTypeId);
   if (await repo.lockOpen(db, taskId)) throw conflict('По этой заявке передача уже открыта', 'handover_open');
   const cause = (await repo.answeredBefore(db, taskId)) ? 'repeat' : (await someoneAnswers(db, service.id)) ? null : 'nobody';
   const emergency = isUrgent(task);
@@ -81,9 +83,12 @@ async function lockAnswer(db: PoolClient, me: Principal, id: string, side: 'from
 export async function accept(db: PoolClient, me: Principal, id: string): Promise<void> {
   const { h, task } = await lockAnswer(db, me, id, 'toServiceId');
   ensureMovable(task);
+  const service = (await getService(db, h.toServiceId))!;
+  // За время ожидания дом могли признать чужим: тогда решает диспетчер.
+  await refuseArea(db, service, task.address.houseId, task.workTypeId);
   await repo.setAnswer(db, id, 'accepted', { by: me.userId });
   await signal(db, me.orgId, h, task.id, 'accepted');
-  await moveToService(db, me, task, { service: (await getService(db, h.toServiceId))!, reason: h.reason, handoverId: id });
+  await moveToService(db, me, task, { service, reason: h.reason, handoverId: id });
 }
 
 export async function decline(db: PoolClient, me: Principal, id: string, reason: string): Promise<void> {
@@ -106,6 +111,7 @@ export async function settle(db: PoolClient, me: Principal, id: string, input: {
   const { h, task } = await lock(db, id);
   const service = await getService(db, input.serviceId);
   if (!service) throw badRequest('Служба не найдена');
+  if (service.id !== task.serviceId) await refuseArea(db, service, task.address.houseId, task.workTypeId);
   const reason = input.reason.trim();
   await repo.setDecision(db, id, me.userId, service.id, reason);
   await signal(db, me.orgId, h, task.id, 'settled');
