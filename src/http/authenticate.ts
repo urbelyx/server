@@ -4,6 +4,7 @@ import { withOrg } from '../db/pool.ts';
 import { bearerToken, sessionGate, touchSession, type IdentityProvider } from '../modules/auth/index.ts';
 import { findPrincipal } from '../modules/people/index.ts';
 import type { Principal } from '../modules/rights/index.ts';
+import { standInsOf } from '../modules/services/index.ts';
 
 /** Роли программ-подключений. У людей они не действуют. */
 const CONNECTOR_ROLES = new Set(['agent', 'messenger', 'assistant']);
@@ -27,7 +28,7 @@ export function createAuthenticator(pool: pg.Pool | null, provider: IdentityProv
       if (!found) return null;
       if (identity.sessionId) await touchSession(db, identity.sessionId, request.ip ?? null);
       const roles = found.roles.filter((r) => !CONNECTOR_ROLES.has(r));
-      return { ...found, roles, ...(await sessionGate(db, identity.sessionId, roles)) };
+      return { ...found, roles, standIns: await standInsOf(db, found.userId), ...(await sessionGate(db, identity.sessionId, roles)) };
     });
     return person ? { ...person, sessionId: identity.sessionId, mustChangePassword: identity.mustChangePassword } : null;
   };

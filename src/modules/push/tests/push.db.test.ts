@@ -24,6 +24,8 @@ beforeAll(async () => {
   ids.svc = (await call('admin', 'POST', '/services', { title: 'ЖЭУ push', deliveryMode: 'manual' })).body.id;
   ids.w = await person('nw', ['worker'], [{ serviceId: ids.svc, position: 'worker' }]);
   ids.m = await person('nm', ['master'], [{ serviceId: ids.svc, position: 'master' }]);
+  const given = await call('admin', 'POST', `/services/${ids.svc}/stand-ins`, { personId: ids.m, kind: 'acceptance', reason: 'Проверка' });
+  expect(given.status).toBe(201);
   await person('nd', ['dispatcher'], []);
   ids.wt = (await call('admin', 'POST', '/work-types', { code: 'push', title: 'Течь крана', dueMinutes: 120, serviceId: ids.svc })).body.id;
   await run(); // старое не шлётся повторно
