@@ -79,7 +79,8 @@ describe.skipIf(!url)('запись по ходу работы доходит д
     await pushed('task_note');
     expect((await note('pwork', x.id)).status).toBe(201);
     expect(await pushed('task_note')).toEqual(['pchief', 'pmaster']);
-    expect(JSON.stringify(sent)).not.toMatch(/77|доступа|Тайная/);
+    // Без taskId и sentAt: в них случайно встречается «77», и тест падал через раз.
+    expect(JSON.stringify(sent.map((m) => ({ ...m.data, taskId: '', sentAt: '' })))).not.toMatch(/77|доступа|Тайная/);
     expect(await pushed('task_note')).toEqual([]);
     expect((await note('pchief', x.id)).status).toBe(201);
     expect(await pushed('task_note')).toEqual(['pwork']);
