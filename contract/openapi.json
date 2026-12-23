@@ -40,6 +40,10 @@
       "description": "Единая задача"
     },
     {
+      "name": "signals",
+      "description": "Сигналы сотрудникам: кому, когда, кто принял. Открывает и закрывает их ядро; порядок и сроки — настройка `signalRules`\n"
+    },
+    {
       "name": "settings",
       "description": "Настройки организации"
     },
@@ -1958,10 +1962,11 @@
       "post": {
         "operationId": "createPerson",
         "summary": "Добавить сотрудника",
+        "description": "Роли с пометкой `privileged` (администратор, директор, ответственный за сотрудников, подключения)\nдаёт только тот, у кого есть `people.privileged`, иначе 403 `privileged_role`.\n",
         "tags": [
           "people"
         ],
-        "x-permission": "people.manage",
+        "x-permission": "people.appoint",
         "requestBody": {
           "required": true,
           "content": {
@@ -2070,6 +2075,7 @@
       "patch": {
         "operationId": "updatePerson",
         "summary": "Изменить сотрудника: роли, службы, активность",
+        "description": "Имя и телефон — `people.manage`. Менять роли, службы и активность может только `people.appoint`\nи обязательно с основанием (`reason`), иначе 400 `reason_required`. Себе их не меняет никто: 403 `own_rights`.\nРоли с пометкой `privileged` и сотрудников с ними ведёт только `people.privileged`:\n403 `privileged_role` и `privileged_person`. В журнал пишутся значения до и после.\n",
         "tags": [
           "people"
         ],
@@ -3074,6 +3080,298 @@
         "responses": {
           "204": {
             "description": "Смена убрана"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/services/{serviceId}/stand-ins": {
+      "get": {
+        "operationId": "listStandIns",
+        "summary": "Замещения и поручения службы",
+        "description": "Вместе с законченными: это история назначений. Новые первыми, не больше 200.\n",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "services.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServiceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Назначения",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandInList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createStandIn",
+        "summary": "Назначить заместителя или поручить приёмку мастеру",
+        "description": "Охват org — любой сотрудник службы, на срок или бессрочно.\nОхват service (начальник) — только временно, только заместителя и только из утверждённого списка\nсвоей службы (`deputy-order`), иначе 403 `not_in_order` или 400 `end_required`.\nСебя назначить нельзя: 403 `own_rights`. Приёмку поручают только мастеру этой службы: 409 `not_master`.\nПрава на время назначения — в справочнике прав, `standIns`. По окончании срока снимаются сами.\n",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "standins.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServiceId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StandInCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Назначено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandIn"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/services/{serviceId}/stand-ins/{standInId}/end": {
+      "post": {
+        "operationId": "endStandIn",
+        "summary": "Прекратить замещение досрочно",
+        "description": "Права снимаются сразу. Начальник прекращает только временное замещение в своей службе. Уже законченное — 409 `already_ended`.\n",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "standins.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServiceId"
+          },
+          {
+            "name": "standInId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StandInEnd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Прекращено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandIn"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/services/{serviceId}/deputy-order": {
+      "get": {
+        "operationId": "getDeputyOrder",
+        "summary": "Утверждённый порядок замещения",
+        "description": "Кто и в каком порядке замещает начальника при внезапном отсутствии.\n",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "services.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServiceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Список по порядку",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeputyOrder"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setDeputyOrder",
+        "summary": "Утвердить порядок замещения",
+        "description": "Только с охватом org. Список заменяется целиком. В списке только сотрудники этой службы, кроме начальника.\nВключить в список себя нельзя: 403 `own_rights`.\n",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "standins.manage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServiceId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeputyOrderUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Список утверждён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeputyOrder"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/services/{serviceId}/responsible": {
+      "get": {
+        "operationId": "getResponsible",
+        "summary": "Кто сейчас отвечает за службу",
+        "description": "Начальник, заместители и кто вправе принять работу — с учётом отпуска, больничного и «не на связи».\nСвободная смена в графике недоступностью не считается.\n",
+        "tags": [
+          "services"
+        ],
+        "x-permission": "services.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServiceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ответственные на сейчас",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Responsible"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -4861,6 +5159,7 @@
       "post": {
         "operationId": "confirmTask",
         "summary": "Подтвердить выполнение и закрыть",
+        "description": "Свою работу принять нельзя при любой должности и любых ролях: если вошедший — исполнитель задачи\nили сам отметил её выполненной, ответ 403 `own_work`. Вернуть свою работу на доработку можно.\n",
         "tags": [
           "tasks"
         ],
@@ -4952,6 +5251,390 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/triage": {
+      "post": {
+        "operationId": "triageTask",
+        "summary": "Взять на разбор",
+        "description": "Для задачи в очереди. Пока она у одного диспетчера, другой не укажет вид работ и не передаст её: 409 `triage_taken`.\n`takeOver` — забрать у другого осознанно (видно в истории).\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriageTake"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Задача на разборе",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/triage/release": {
+      "post": {
+        "operationId": "releaseTriage",
+        "summary": "Вернуть с разбора",
+        "description": "Задача снова свободна для разбора, сигнал о ней открывается заново.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Задача свободна для разбора",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals": {
+      "get": {
+        "operationId": "listSignals",
+        "summary": "Сигналы",
+        "description": "Открытые сигналы (или недавно закончившиеся — `state=ended`, не больше 100, новые сверху).\n`mine` (по умолчанию) — где сотрудник получатель или уже принял; `all` — все по его праву на просмотр задач (нет права — пусто).\nСигнал не расширяет права: адрес есть только у задачи, которую сотрудник и так видит.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "self.view",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mine",
+                "all"
+              ],
+              "default": "mine"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "ended"
+              ],
+              "default": "open"
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "query",
+            "description": "Только по этой задаче",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ответ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals/digest": {
+      "get": {
+        "operationId": "getSignalDigest",
+        "summary": "Сводка для директора",
+        "description": "То же, что приходит директору раз в сутки, но на текущий момент: просроченные задачи, работы, которые ждут приёмки\nдольше срока, и сигналы, которые никто не принял. Нужен просмотр задач по всей организации, иначе 403.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "tasks.view",
+        "responses": {
+          "200": {
+            "description": "Ответ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalDigest"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals/{signalId}/accept": {
+      "post": {
+        "operationId": "acceptSignal",
+        "summary": "Принять сигнал",
+        "description": "«Вижу и занимаюсь». Повторы остальным прекращаются. Принять может получатель сигнала или тот, кто вправе назначать\nв службе задачи. Если за время контроля ничего не сдвинулось, сигнал снова открывается и идёт выше. У сигнала о\nнеизвестной теме это же означает «взять на разбор». Уже принят другим — 409 `already_accepted`, закончился — 409 `signal_ended`.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "self.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SignalId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Сигнал принят",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals/{signalId}/release": {
+      "post": {
+        "operationId": "releaseSignal",
+        "summary": "Передать дальше",
+        "description": "Отказаться от принятого сигнала (конец смены, не могу заняться). Сигнал открывается заново и идёт нынешним\nдежурным и ответственным. Может принявший или тот, кто вправе назначать в службе задачи.\nКогда смена принявшего кончилась или его отметили отсутствующим, ядро делает это само.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "self.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SignalId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Сигнал снова открыт",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals/{signalId}/confirm": {
+      "post": {
+        "operationId": "confirmEmergency",
+        "summary": "Подтвердить аварию",
+        "description": "Только для вида emergency. После подтверждения новые обращения с тем же видом работ по этому дому присоединяются без\nновых уведомлений; каждое остаётся своей задачей. Тот, кто подтвердил, считается принявшим, если сигнал ещё никто не принял.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SignalId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Авария подтверждена",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals/{signalId}/dismiss": {
+      "post": {
+        "operationId": "dismissEmergency",
+        "summary": "Это не авария",
+        "description": "Только для вида emergency. Снимает с задач пометку аварии, сигнал заканчивается. Задачи остаются и идут обычным порядком.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SignalId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Пометка снята",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signal"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -7930,6 +8613,14 @@
           "$ref": "#/components/schemas/Id"
         }
       },
+      "SignalId": {
+        "name": "signalId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
       "LoginRequestId": {
         "name": "requestId",
         "in": "path",
@@ -10101,6 +10792,12 @@
             "items": {
               "$ref": "#/components/schemas/Membership"
             }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Основание (приказ, распоряжение) без личных подробностей. Попадает в журнал"
           }
         }
       },
@@ -10163,6 +10860,12 @@
           },
           "active": {
             "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Основание (приказ, распоряжение) без личных подробностей. Попадает в журнал"
           }
         }
       },
@@ -10634,6 +11337,270 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DutyShift"
+            }
+          }
+        }
+      },
+      "StandInKind": {
+        "type": "string",
+        "description": "deputy — заместитель начальника, acceptance — мастер, которому поручена приёмка",
+        "enum": [
+          "deputy",
+          "acceptance"
+        ]
+      },
+      "Reason": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "Основание (приказ, распоряжение) без личных подробностей"
+      },
+      "StandIn": {
+        "type": "object",
+        "required": [
+          "id",
+          "serviceId",
+          "personId",
+          "personName",
+          "kind",
+          "state",
+          "startsAt",
+          "endsAt",
+          "reason",
+          "createdAt",
+          "endedAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StandInKind"
+          },
+          "state": {
+            "type": "string",
+            "description": "planned — ещё не началось, active — действует, ended — закончилось или прекращено",
+            "enum": [
+              "planned",
+              "active",
+              "ended"
+            ]
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда прекратили досрочно"
+          },
+          "endedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "endReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "StandInList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StandIn"
+            }
+          }
+        }
+      },
+      "StandInCreate": {
+        "type": "object",
+        "required": [
+          "personId",
+          "kind",
+          "reason"
+        ],
+        "properties": {
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StandInKind"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "По умолчанию сейчас. Задним числом нельзя"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Нет — бессрочно (только при охвате org)"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        }
+      },
+      "StandInEnd": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        }
+      },
+      "DeputyOrder": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "personId",
+                "personName"
+              ],
+              "properties": {
+                "personId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "personName": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "DeputyOrderUpdate": {
+        "type": "object",
+        "required": [
+          "personIds",
+          "reason"
+        ],
+        "properties": {
+          "personIds": {
+            "type": "array",
+            "maxItems": 20,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "По порядку; первый доступный замещает при внезапном отсутствии начальника"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        }
+      },
+      "ResponsiblePerson": {
+        "type": "object",
+        "required": [
+          "personId",
+          "personName",
+          "available",
+          "reason"
+        ],
+        "properties": {
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Почему недоступен — вид отсутствия или offline («не на связи»)"
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "Замещает по утверждённому порядку, потому что начальник недоступен"
+          }
+        }
+      },
+      "Responsible": {
+        "type": "object",
+        "required": [
+          "chiefs",
+          "deputies",
+          "acceptors"
+        ],
+        "properties": {
+          "chiefs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResponsiblePerson"
+            }
+          },
+          "deputies": {
+            "type": "array",
+            "description": "Назначенные заместители, затем замещающий по порядку",
+            "items": {
+              "$ref": "#/components/schemas/ResponsiblePerson"
+            }
+          },
+          "acceptors": {
+            "type": "array",
+            "description": "Кто сейчас вправе принять работу (свою — никто)",
+            "items": {
+              "$ref": "#/components/schemas/ResponsiblePerson"
             }
           }
         }
@@ -11310,6 +12277,78 @@
           "solved_by_phone"
         ]
       },
+      "HazardKind": {
+        "type": "string",
+        "description": "gas — газ, carbon_monoxide — угарный газ, trapped — человек не может выйти, medical — человеку плохо, fire — огонь или дым,\nelectric_water — вода у электричества, burst — прорыв горячей воды, explosion — взрыв, lift_trapped — застряли в лифте,\nreported — житель сам ответил, что есть опасность\n",
+        "enum": [
+          "gas",
+          "carbon_monoxide",
+          "trapped",
+          "medical",
+          "fire",
+          "electric_water",
+          "burst",
+          "explosion",
+          "lift_trapped",
+          "reported"
+        ]
+      },
+      "PersonRef": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Triage": {
+        "type": "object",
+        "required": [
+          "by",
+          "at"
+        ],
+        "properties": {
+          "by": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ReviewState": {
+        "type": "object",
+        "required": [
+          "level",
+          "responsible"
+        ],
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "reminded",
+              "digest"
+            ],
+            "description": "waiting — ждёт; reminded — напомнили ответственному и начальнику; digest — попала в сводку директору"
+          },
+          "responsible": {
+            "type": "array",
+            "description": "Кому ушёл сигнал о приёмке",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            }
+          }
+        }
+      },
       "Task": {
         "type": "object",
         "required": [
@@ -11578,6 +12617,65 @@
             ],
             "description": "Почему последний раз передали в другую службу"
           },
+          "hazard": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HazardKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Признак опасности в тексте обращения. По нему идёт аварийный сигнал, даже если тема не распознана"
+          },
+          "emergencyConfirmed": {
+            "type": "boolean",
+            "description": "Аварию подтвердил человек (`POST /signals/{id}/confirm`)"
+          },
+          "originalText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Текст обращения, каким он пришёл; правка описания его не меняет. У задач до версии 0.37.0 пусто"
+          },
+          "originalTopic": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Тема, какой она пришла (до указания вида работ)"
+          },
+          "triage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Triage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Кто сейчас разбирает задачу с нераспознанной темой"
+          },
+          "doneAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда ядро приняло отметку «выполнено»; от этого времени считается ожидание приёмки. Возврат на доработку очищает"
+          },
+          "review": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReviewState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ожидание приёмки; есть только у выполненной задачи"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -11813,7 +12911,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность)\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed\n"
           },
           "actorId": {
             "oneOf": [
@@ -12367,6 +13465,355 @@
           },
           "expectedVersion": {
             "$ref": "#/components/schemas/ExpectedVersion"
+          }
+        }
+      },
+      "TriageTake": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "takeOver": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "SignalKind": {
+        "type": "string",
+        "description": "emergency — авария или признак опасности; overdue — срок прошёл; not_taken — не взяли в работу вовремя;\nunclassified — тема или участок не распознаны; review — ждёт приёмки; not_accepted — никто из предложенных\nне принял; needs_manual — распределить можно только вручную; report_confirm — работнику нужно подтвердить отчёт;\nreport_review — отчёт ждёт решения ответственного; transfer_request — другая служба просит принять заявку;\ntransfer_dispute — служба не приняла передачу, решает диспетчер; outage_check — срок отключения прошёл или не указан, уточнить\n",
+        "enum": [
+          "emergency",
+          "overdue",
+          "not_taken",
+          "unclassified",
+          "review",
+          "not_accepted",
+          "needs_manual",
+          "report_confirm",
+          "report_review",
+          "transfer_request",
+          "transfer_dispute",
+          "outage_check"
+        ]
+      },
+      "SignalTarget": {
+        "type": "string",
+        "description": "duty_dispatcher — дежурный диспетчер (никто не дежурит — все доступные диспетчеры); all_dispatchers — все доступные диспетчеры;\nservice_lead — начальник службы, а если его нет на месте — заместитель; chief — начальник; deputy — заместитель;\nmaster — мастера службы (нет мастеров — начальник); acceptor — кто вправе принять работу; dispatch_lead — начальник\nдиспетчерской службы или заместитель; director — директор; person — названный сотрудник (работник — по его отчёту, тот, кто вправе завершить, — по отключению); reserve — все ответственные,\nкогда по порядку не нашлось никого (в настройке не указывается)\n",
+        "enum": [
+          "duty_dispatcher",
+          "all_dispatchers",
+          "service_lead",
+          "chief",
+          "deputy",
+          "master",
+          "acceptor",
+          "dispatch_lead",
+          "director",
+          "person",
+          "reserve"
+        ]
+      },
+      "SignalRecipient": {
+        "type": "object",
+        "required": [
+          "personId",
+          "name",
+          "reason",
+          "step",
+          "notifiedAt",
+          "sentAt"
+        ],
+        "properties": {
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/SignalTarget"
+          },
+          "step": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "notifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Когда сигнал появился у человека в панели и приложении (последний раз)"
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда ушло уведомление на телефон; пусто — телефона нет или ещё не отправлено. Это не принятие"
+          }
+        }
+      },
+      "Signal": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "subjectId",
+          "taskId",
+          "taskNumber",
+          "title",
+          "serviceId",
+          "serviceName",
+          "state",
+          "step",
+          "openedAt",
+          "nextAt",
+          "acceptedBy",
+          "acceptedAt",
+          "endedAt",
+          "confirmed",
+          "reports",
+          "noDuty",
+          "unreached",
+          "handover",
+          "mine",
+          "canAccept",
+          "canRelease",
+          "canConfirm",
+          "recipients"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SignalKind"
+          },
+          "subjectId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "taskId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Пусто, если сигнал не о задаче (например, об отключении — его номер в subjectId)"
+          },
+          "taskNumber": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "addressText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Пусто, если задачу сотрудник не видит"
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "serviceName": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted",
+              "ended"
+            ]
+          },
+          "step": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "На какой ступени порядка сигнал сейчас, с нуля"
+          },
+          "openedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nextAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Открытый — когда пойдёт повтор или следующая ступень; принятый — когда ядро проверит, сдвинулось ли дело"
+          },
+          "acceptedBy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "acceptedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "description": "Аварию подтвердил человек"
+          },
+          "reports": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Сколько обращений стоит за сигналом"
+          },
+          "noDuty": {
+            "type": "boolean",
+            "description": "На момент сигнала дежурного диспетчера не было"
+          },
+          "unreached": {
+            "type": "boolean",
+            "description": "Никто из предусмотренных людей не доступен — сигнал ушёл всем ответственным независимо от графика и повторяется"
+          },
+          "handover": {
+            "type": "boolean",
+            "description": "Передан от прежнего принявшего и ждёт нового"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "canAccept": {
+            "type": "boolean"
+          },
+          "canRelease": {
+            "type": "boolean"
+          },
+          "canConfirm": {
+            "type": "boolean",
+            "description": "Можно подтвердить аварию или снять пометку"
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignalRecipient"
+            }
+          }
+        }
+      },
+      "SignalList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Signal"
+            }
+          }
+        }
+      },
+      "DigestItem": {
+        "type": "object",
+        "required": [
+          "taskId",
+          "number",
+          "title",
+          "serviceName",
+          "since",
+          "waitingMinutes",
+          "responsible"
+        ],
+        "properties": {
+          "taskId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "serviceName": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Срок (просрочка), отметка «выполнено» (приёмка) или время сигнала"
+          },
+          "waitingMinutes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "responsible": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            }
+          }
+        }
+      },
+      "SignalDigest": {
+        "type": "object",
+        "required": [
+          "at",
+          "overdue",
+          "reviews",
+          "unanswered",
+          "overdueTotal",
+          "reviewsTotal",
+          "unansweredTotal"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "overdueTotal": {
+            "type": "integer"
+          },
+          "reviewsTotal": {
+            "type": "integer"
+          },
+          "unansweredTotal": {
+            "type": "integer"
+          },
+          "overdue": {
+            "type": "array",
+            "description": "Самые давние, не больше 100; полное число — overdueTotal",
+            "items": {
+              "$ref": "#/components/schemas/DigestItem"
+            }
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DigestItem"
+            }
+          },
+          "unanswered": {
+            "type": "array",
+            "description": "Аварийные и другие сигналы, которые никто не принял",
+            "items": {
+              "$ref": "#/components/schemas/DigestItem"
+            }
           }
         }
       },
@@ -14796,6 +16243,162 @@
           }
         }
       },
+      "SignalStep": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "afterMinutes",
+          "to",
+          "anyTime"
+        ],
+        "properties": {
+          "afterMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10080,
+            "description": "Через сколько минут после прошлой ступени, если сигнал никто не принял"
+          },
+          "to": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "duty_dispatcher",
+                "all_dispatchers",
+                "service_lead",
+                "chief",
+                "deputy",
+                "master",
+                "acceptor",
+                "dispatch_lead",
+                "director",
+                "person"
+              ]
+            }
+          },
+          "anyTime": {
+            "type": "boolean",
+            "description": "Присылать и в нерабочее время. Без этого вне рабочих часов сигнал получают только те, кто на смене, а остальные — с началом рабочего дня"
+          }
+        }
+      },
+      "SignalRule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "steps",
+          "repeatMinutes",
+          "controlMinutes"
+        ],
+        "properties": {
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "items": {
+              "$ref": "#/components/schemas/SignalStep"
+            }
+          },
+          "repeatMinutes": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 10080,
+            "description": "После последней ступени сигнал повторяется всем получателям с этим промежутком, пока его не примут"
+          },
+          "controlMinutes": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 10080,
+            "description": "Через сколько минут после принятия проверить, сдвинулось ли дело"
+          }
+        }
+      },
+      "SignalRules": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Порядок и сроки сигналов организации. Меняется целиком",
+        "required": [
+          "emergency",
+          "overdue",
+          "notTaken",
+          "unclassified",
+          "review",
+          "reviewEmergency",
+          "notAccepted",
+          "needsManual",
+          "reportConfirm",
+          "reportReview",
+          "transferRequest",
+          "transferDispute",
+          "outageCheck",
+          "reviewDigestHours",
+          "reviewEmergencyDigestHours",
+          "digestAt",
+          "workHours"
+        ],
+        "properties": {
+          "emergency": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "overdue": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "notTaken": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "unclassified": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "review": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "reviewEmergency": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "notAccepted": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "needsManual": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "reportConfirm": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "reportReview": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "transferRequest": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "transferDispute": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "outageCheck": {
+            "$ref": "#/components/schemas/SignalRule"
+          },
+          "reviewDigestHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720
+          },
+          "reviewEmergencyDigestHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720
+          },
+          "digestAt": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "Когда директору приходит сводка, по часовому поясу workHours"
+          },
+          "workHours": {
+            "$ref": "#/components/schemas/BotHours"
+          }
+        }
+      },
       "OrgSettings": {
         "type": "object",
         "required": [
@@ -14914,6 +16517,9 @@
           },
           "botHours": {
             "$ref": "#/components/schemas/BotHours"
+          },
+          "signalRules": {
+            "$ref": "#/components/schemas/SignalRules"
           }
         }
       },
@@ -14986,6 +16592,9 @@
           },
           "botHours": {
             "$ref": "#/components/schemas/BotHours"
+          },
+          "signalRules": {
+            "$ref": "#/components/schemas/SignalRules"
           }
         }
       },

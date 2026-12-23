@@ -26,7 +26,7 @@ export interface DispatchRow {
 const COLS = `d.task_id as "taskId", d.cycle, d.state, d.first_offer_at as "firstOfferAt", d.widened_at as "widenedAt",
   d.waiting_until as "waitingUntil", d.counting_from as "countingFrom", d.alerts, d.started_at as "startedAt",
   t.service_id as "serviceId", t.work_type_id as "workTypeId", t.due_at as "dueAt", t.status as "taskStatus",
-  t.emergency_group is not null as emergency, s.delivery_mode = 'on_duty' as "onDuty", t.complexity`;
+  (t.emergency_group is not null or t.hazard is not null) as emergency, s.delivery_mode = 'on_duty' as "onDuty", t.complexity`;
 const FROM = `from core.task_dispatch d join core.tasks t on t.id = d.task_id join core.services s on s.id = t.service_id`;
 
 /**

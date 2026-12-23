@@ -1,4 +1,4 @@
-// Уведомления о предложенной заявке: исполнителям, отзыв, один сигнал людям без повторов.
+// Уведомления о предложенной заявке: исполнителям, отзыв, без повторов. Сигналы людям — modules/signals/tests/dispatch.db.test.ts.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { Kit } from '../../../testing/dispatch-kit.ts';
@@ -53,27 +53,6 @@ describe.skipIf(!url)('уведомления подбора', () => {
     const [a, b] = await k.pending(x.id);
     await k.accept(a!, x.id);
     expect(await push()).toEqual([`${b}:offer_closed`]);
-  });
-
-  it('никто не принял — один сигнал начальнику и диспетчерам, мастеру нет', async () => {
-    const x = await k.task();
-    await k.run(6);
-    await k.run(11);
-    await k.run(12);
-    await push();
-    const alerts = sent.filter((s) => s.type === 'escalated');
-    expect(alerts.map((s) => s.who).sort()).toEqual(['chief', 'disp', 'disp2']);
-    expect(alerts[0]!.title).toBe(`Никто не принял заявку №${x.number}`);
-    expect(sent.some((s) => s.type === 'unassigned')).toBe(false);
-  });
-
-  it('дежурный диспетчер есть — только ему; начальник в отпуске — мастеру', async () => {
-    await k.t.admin.query(`insert into core.service_members (org_id, person_id, service_id, position) values ($1, $2, $3, 'worker')`, [k.orgId, k.ids.disp2, k.ids.svc]);
-    await k.shift('disp2', -1, 9);
-    await k.call('admin', 'POST', '/absences', { personId: k.ids.chief, kind: 'vacation',
-      startsAt: new Date(Date.now() - 3_600_000).toISOString(), endsAt: new Date(Date.now() + 86_400_000).toISOString() });
-    await k.task({ workTypeId: await k.work({ code: 'nospec' }) });
-    expect(await push()).toEqual(['disp2:escalated', 'master:escalated']);
   });
 
   it('заявку отменили — предложение с телефонов убирается', async () => {

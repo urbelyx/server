@@ -88,13 +88,15 @@ export interface EscalationSettings {
 
 const MINUTE = 60_000;
 
+interface Waiting { status: TaskStatus; waitingSince: string | Date; dueAt: string }
+
 /**
  * Уровень подъёма открытой задачи: 0 — нет, 1 — мастер (не взяли в работу вовремя),
  * 2 — начальник службы (срок прошёл), 3 — директор (просрочка больше настройки службы).
- * «Возможная авария» — не ниже 2.
+ * «Возможная авария» — не ниже 2. waitingSince — с какого времени задача ждёт нынешних людей.
  */
 export function escalationLevel(
-  t: { status: TaskStatus; createdAt: string; dueAt: string; emergency?: boolean },
+  t: Waiting & { emergency?: boolean },
   cfg: EscalationSettings,
   now: Date,
 ): number {
@@ -103,12 +105,12 @@ export function escalationLevel(
 }
 
 /** Уровень только по времени: не взяли вовремя, срок прошёл, просрочка большая. */
-function byTime(t: { status: TaskStatus; createdAt: string; dueAt: string }, cfg: EscalationSettings, now: Date): number {
-  const overdueMs = now.getTime() - Date.parse(t.dueAt);
+function byTime(t: Waiting, cfg: EscalationSettings, now: Date): number {
+  const overdueMs = now.getTime() - new Date(t.dueAt).getTime();
   if (overdueMs > 0) {
     return cfg.directorAfterMinutes !== null && overdueMs > cfg.directorAfterMinutes * MINUTE ? 3 : 2;
   }
-  const waitingMs = now.getTime() - Date.parse(t.createdAt);
+  const waitingMs = now.getTime() - new Date(t.waitingSince).getTime();
   const notTaken = t.status !== 'in_progress' && cfg.notTakenMinutes !== null;
   return notTaken && waitingMs > cfg.notTakenMinutes! * MINUTE ? 1 : 0;
 }

@@ -3,6 +3,7 @@
 import type { PoolClient } from 'pg';
 import { record } from '../../journal/index.ts';
 import { getService, type OfferRules } from '../../services/index.ts';
+import { closeSignals, openSignal } from '../../signals/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import { workersOf } from '../repo/candidates.ts';
 import * as rows from '../repo/dispatch.ts';
@@ -77,13 +78,33 @@ async function offerTo(r: Round, d: rows.DispatchRow, people: Worker[], wave: 'f
   await offers.insertOffers(r.db, r.orgId, {
     taskId: d.taskId, cycle: d.cycle, personIds, offeredAt: r.now, expiresAt: plus(r.now, rules.alertMinutes * MINUTE) });
   await rows.clearAlert(r.db, d.taskId);
+  await endSignals(r.db, d.taskId, 'offered');
   await journal(r, d.taskId, 'offered', { personIds, cycle: d.cycle, wave });
   r.offered(personIds, await r.weight(d));
+}
+
+/** Кого звать: ответственного службы и дежурного диспетчера либо только диспетчера. Порядок и повторы — у сигналов. */
+const SIGNAL: Record<DispatchReason, 'not_accepted' | 'needs_manual'> = {
+  not_accepted: 'not_accepted', all_declined: 'not_accepted', no_candidates: 'not_accepted',
+  no_schedule: 'needs_manual', no_specialty: 'needs_manual', due_before_shift: 'needs_manual', switched_off: 'needs_manual',
+};
+
+/** Одна заявка — один открытый сигнал подбора: более широкий заменяет узкий, узкий поверх широкого не нужен. */
+async function signal(r: Round, d: rows.DispatchRow, reason: DispatchReason): Promise<void> {
+  const kind = SIGNAL[reason];
+  if (kind === 'needs_manual' && d.alerts.some((x) => SIGNAL[x] === 'not_accepted')) return;
+  if (kind === 'not_accepted') await closeSignals(r.db, { kind: 'needs_manual', subjectId: d.taskId, reason: 'replaced' });
+  await openSignal(r.db, { orgId: r.orgId, kind, taskId: d.taskId, subjectId: d.taskId, serviceId: d.serviceId });
+}
+
+async function endSignals(db: PoolClient, taskId: string, reason: string): Promise<void> {
+  for (const kind of ['not_accepted', 'needs_manual'] as const) await closeSignals(db, { kind, subjectId: taskId, reason });
 }
 
 /** Позвать людей: о каждой причине — один раз за подбор. */
 async function alert(r: Round, d: rows.DispatchRow, reason: DispatchReason): Promise<void> {
   if (d.alerts.includes(reason)) return;
+  await signal(r, d, reason);
   d.alerts.push(reason);
   await rows.saveAlert(r.db, d.taskId, reason);
   await journal(r, d.taskId, 'dispatch_alerted', { reason, serviceId: d.serviceId });
@@ -181,10 +202,15 @@ async function withdraw(r: Round, taskId: string, reason: string, actorId: strin
   if (personIds.length) await journal(r, taskId, 'offers_closed', { personIds, reason }, actorId);
 }
 
+/** Авария или опасность: свой порядок, без подбора. */
+export const isUrgent = (t: { emergencyGroup: string | null; hazard: string | null }) => t.emergencyGroup !== null || t.hazard !== null;
+
 /** Подбор окончен: заявку приняли, назначили, отменили, она стала аварийной. Остальные предложения исчезают. */
 export async function closeDispatch(db: PoolClient, orgId: string, actorId: string | null, taskId: string, reason: string): Promise<void> {
   const now = new Date();
-  if (await rows.closeRow(db, taskId, now)) await withdraw(new Round(db, orgId, now), taskId, reason, actorId);
+  if (!(await rows.closeRow(db, taskId, now))) return;
+  await withdraw(new Round(db, orgId, now), taskId, reason, actorId);
+  await endSignals(db, taskId, reason);
 }
 
 /**
@@ -196,5 +222,6 @@ export async function restartDispatch(db: PoolClient, orgId: string, actorId: st
   if (!wanted) return closeDispatch(db, orgId, actorId, taskId, 'changed');
   const now = new Date();
   await withdraw(new Round(db, orgId, now), taskId, 'changed', actorId);
+  await endSignals(db, taskId, 'changed');
   await rows.startCycle(db, orgId, taskId, now, plus(now, MARGIN));
 }

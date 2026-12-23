@@ -52,3 +52,53 @@ describe.skipIf(!url)('подъём задачи на настоящей баз�
     expect(after).toEqual([]);
   });
 });
+
+describe.skipIf(!url)('подъём: порции и время новых людей', () => {
+  const make = async () => (await call('dispatcher', 'POST', '/tasks', { workTypeId: ids.wt, title: 'Тест', address: { text: 'Выдуманная, 2' } })).body.id as string;
+  const levelOf = async (id: string) => (await call('director', 'GET', `/tasks/${id}`)).body.escalationLevel;
+  /** Задача заведена раньше, чем сейчас: передвигаем её время, журнал не трогаем. */
+  const age = (id: string, minutes: number) =>
+    t.admin.query(`update core.tasks set created_at = now() - make_interval(mins => $2), due_at = now() + interval '5 hours' where id = $1`, [id, minutes]);
+
+  it('проверяются все открытые задачи, а не только первая порция', async () => {
+    const list = [];
+    for (let i = 0; i < 5; i++) list.push(await make());
+    expect(await runEscalation(t.appPool, later(31), 2)).toBeGreaterThanOrEqual(5);
+    expect(await Promise.all(list.map(levelOf))).toEqual([1, 1, 1, 1, 1]);
+    expect(await runEscalation(t.appPool, later(31), 2)).toBe(0);
+  });
+
+  it('после передачи «не взяли вовремя» считается заново, а общий срок — нет', async () => {
+    const other = (await call('admin', 'POST', '/services', {
+      title: 'Вторая служба', deliveryMode: 'manual', escalation: { notTakenMinutes: 30, directorAfterMinutes: 60 },
+    })).body.id;
+    const id = await make();
+    await age(id, 45);
+    await runEscalation(t.appPool);
+    expect(await levelOf(id)).toBe(1);
+    expect((await call('dispatcher', 'POST', `/tasks/${id}/transfer`, { serviceId: other, reason: 'Тест' })).status).toBe(200);
+    await runEscalation(t.appPool, later(10));
+    expect(await levelOf(id)).toBe(0);
+    await runEscalation(t.appPool, later(31));
+    expect(await levelOf(id)).toBe(1);
+    await runEscalation(t.appPool, later(301));
+    expect(await levelOf(id)).toBe(2);
+  });
+
+  it('после возврата на доработку сразу не поднимается', async () => {
+    const roles = ['worker', 'master'];
+    const w = (await call('admin', 'POST', '/people', { name: 'Тест Работник', roles, memberships: [{ serviceId: ids.s, position: 'worker' }] })).body.id;
+    await t.api.enroll('admin', w, 'worker');
+    const c = (await call('admin', 'POST', '/people', { name: 'Тест Начальник', roles: ['chief'], memberships: [{ serviceId: ids.s, position: 'chief' }] })).body.id;
+    await t.api.enroll('admin', c, 'chief');
+    const id = await make();
+    await call('dispatcher', 'POST', `/tasks/${id}/assign`, { assigneeId: w });
+    await call('worker', 'POST', `/tasks/${id}/complete`, {});
+    await age(id, 45);
+    expect((await call('chief', 'POST', `/tasks/${id}/return`, { reason: 'Тест' })).status).toBe(200);
+    await runEscalation(t.appPool, later(10));
+    expect(await levelOf(id)).toBe(0);
+    await runEscalation(t.appPool, later(31));
+    expect(await levelOf(id)).toBe(1);
+  });
+});

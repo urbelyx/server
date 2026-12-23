@@ -53,7 +53,7 @@ async function createFromCall(
     workTypeId: wt?.id ?? null, service, title: titleWithHint(wt?.title ?? c.topicLabel, c.hint), description: c.text, address: c.address,
     applicantPhone: c.applicantPhone, source: { kind: 'call', externalId: c.sourceId },
     dueAt: wt ? dueAt(received, wt.dueMinutes) : (c.externalDueAt ?? dueAt(received, DAY_MIN)), receivedAt: c.receivedAt,
-    externalDueAt: c.externalDueAt, externalState: c.state, finalStatus: closed ? 'closed' : undefined,
+    externalDueAt: c.externalDueAt, externalState: c.state, originalTopic: c.topicLabel, finalStatus: closed ? 'closed' : undefined,
     attention: !wt ? 'unknown_topic' : !c.serviceId && service.isDefault ? 'no_area' : undefined,
   });
 }

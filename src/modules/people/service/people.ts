@@ -1,6 +1,5 @@
 import type { PoolClient } from 'pg';
-import { loadContract } from '../../../contract/index.ts';
-import { badRequest, conflict, forbidden, fromDbError, notFound } from '../../../http/errors.ts';
+import { conflict, forbidden, fromDbError, notFound } from '../../../http/errors.ts';
 import {
   endAllSessions, endSession, issueLoginCode, loginStates, loginsOf, resetSecondFactor, revokeAllFor, sessionsOf, setCredentials,
   unlockLogin,
@@ -8,16 +7,12 @@ import {
 import { record } from '../../journal/index.ts';
 import { allowsService, serviceFilter, type Principal } from '../../rights/index.ts';
 import * as repo from '../repo/people.ts';
+import { changesOf, checkAppointment, checkKnownRoles, ensureMayAppoint, ensureMayManage } from './appoint.ts';
 
 export interface PersonInput extends repo.PersonFields {
   memberships?: repo.Membership[];
-}
-
-function checkRoles(roles: string[] | undefined): void {
-  if (!roles) return;
-  const known = new Set(loadContract().roles.map((r) => r.code));
-  const unknown = roles.filter((r) => !known.has(r));
-  if (unknown.length > 0) throw badRequest(`Неизвестные роли: ${unknown.join(', ')}`);
+  /** Основание назначения или перевода. */
+  reason?: string;
 }
 
 /** С охватом «служба» можно видеть и менять только людей своих служб и ставить их только в свои службы. */
@@ -55,8 +50,12 @@ export async function get(db: PoolClient, me: Principal, id: string): Promise<Pe
   return load(db, id);
 }
 
-/** Сотрудник, которым можно управлять: виден и все его службы в охвате people.manage. */
-export const manageable = (db: PoolClient, me: Principal, id: string) => controllable(db, me, id, 'people.manage');
+/** Сотрудник, которым можно управлять: виден, все его службы в охвате people.manage и права не шире допустимых. */
+export async function manageable(db: PoolClient, me: Principal, id: string): Promise<repo.Person> {
+  const p = await controllable(db, me, id, 'people.manage');
+  ensureMayManage(me, p);
+  return p;
+}
 
 /** То же для любого права с охватом службы (например, duty.manage). */
 export async function controllable(db: PoolClient, me: Principal, id: string, permission: string): Promise<repo.Person> {
@@ -133,27 +132,29 @@ async function saveMemberships(db: PoolClient, me: Principal, personId: string, 
 }
 
 export async function create(db: PoolClient, me: Principal, input: PersonInput): Promise<Person> {
-  checkRoles(input.roles);
+  const roles = input.roles ?? [];
+  checkKnownRoles(roles);
+  ensureMayAppoint(me, [], roles);
   const memberships = input.memberships ?? [];
-  checkServices(me, 'people.manage', memberships.map((m) => m.serviceId));
-  if (memberships.length === 0 && serviceFilter(me, 'people.manage') !== null) throw forbidden();
   const id = await repo.insertPerson(db, me.orgId, input).catch((e) => Promise.reject(fromDbError(e) ?? e));
   await saveMemberships(db, me, id, memberships);
-  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'people.created', objectType: 'person', objectId: id, details: {} });
+  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'people.created', objectType: 'person', objectId: id, details: { roles, memberships, reason: input.reason ?? null } });
   return load(db, id);
 }
 
+/** Имя и телефон — people.manage; роли, службы, активность — people.appoint с основанием и не себе. */
 export async function update(db: PoolClient, me: Principal, id: string, input: PersonInput): Promise<Person> {
-  await manageable(db, me, id);
-  checkRoles(input.roles);
-  const { memberships, ...fields } = input;
-  await repo.updatePerson(db, id, fields).catch((e) => Promise.reject(fromDbError(e) ?? e));
-  if (memberships) {
-    checkServices(me, 'people.manage', memberships.map((m) => m.serviceId));
-    await saveMemberships(db, me, id, memberships);
-  }
-  if (input.active === false) await revokeAllFor(db, id);
-  const changed = Object.keys(input);
-  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'people.updated', objectType: 'person', objectId: id, details: { changed } });
+  const { memberships, roles, active, reason, ...fields } = input;
+  checkKnownRoles(roles ?? []);
+  await repo.lockPerson(db, id);
+  const p = await manageable(db, me, id);
+  const change = changesOf(p, { roles, memberships, active });
+  if (change) checkAppointment(me, p, change, reason);
+  await repo.updatePerson(db, id, { ...fields, roles: change?.roles, active: change?.active }).catch((e) => Promise.reject(fromDbError(e) ?? e));
+  if (change?.memberships) await saveMemberships(db, me, id, change.memberships);
+  if (change?.active === false) await revokeAllFor(db, id);
+  const before = change && { roles: p.roles, memberships: p.memberships, active: p.active };
+  const details = { changed: [...Object.keys(fields), ...Object.keys(change ?? {})], ...(change ? { before, after: { ...before, ...change }, reason } : {}) };
+  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'people.updated', objectType: 'person', objectId: id, details });
   return load(db, id);
 }
