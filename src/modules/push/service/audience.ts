@@ -30,6 +30,7 @@ async function delivered(db: PoolClient, task: PushBrief, d: Record<string, unkn
   if (assignee) return { kind: 'assigned', to: [assignee] };
   if (d.attentionReason === 'unknown_topic' || d.attentionReason === 'no_area') return null; // это работа диспетчера в панели
   if (task.status !== 'new') return null;
+  if (task.hazard) return null; // об опасности уже зовёт сигнал «авария» (modules/signals)
   return { kind: 'unassigned', to: await leads(db, task.serviceId, 'tasks.assign') };
 }
 

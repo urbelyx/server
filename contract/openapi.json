@@ -3064,6 +3064,169 @@
         }
       }
     },
+    "/delegations": {
+      "get": {
+        "operationId": "listDelegations",
+        "summary": "Именные полномочия и их история",
+        "description": "Все виды, вместе с замещениями и законченными. Новые первыми, не больше 500.\nТолько с охватом org; начальник видит замещения своей службы в `/services/{serviceId}/stand-ins`.\n",
+        "tags": [
+          "people"
+        ],
+        "x-permission": "standins.manage",
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "serviceId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Полномочия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createDelegation",
+        "summary": "Дать именное полномочие",
+        "description": "Только с охватом org. Себе — нельзя: 403 `own_rights`. Состоять в службе не нужно, если вид этого не требует.\nНеизвестный вид — 400 `unknown_kind`; недопустимый охват — 400 `bad_scope`.\nЗаместителя и приёмку назначают через `/services/{serviceId}/stand-ins`: здесь 400 `use_stand_ins`.\n",
+        "tags": [
+          "people"
+        ],
+        "x-permission": "standins.manage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelegationCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Полномочие дано",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delegation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delegations/{delegationId}/end": {
+      "post": {
+        "operationId": "endDelegation",
+        "summary": "Прекратить полномочие досрочно",
+        "description": "Только с охватом org. Права снимаются сразу. Уже законченное — 409 `already_ended`.",
+        "tags": [
+          "people"
+        ],
+        "x-permission": "standins.manage",
+        "parameters": [
+          {
+            "name": "delegationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StandInEnd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Прекращено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delegation"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/services/{serviceId}/stand-ins": {
       "get": {
         "operationId": "listStandIns",
@@ -11583,6 +11746,167 @@
           }
         }
       },
+      "Reason": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "Основание (приказ, распоряжение) без личных подробностей"
+      },
+      "Delegation": {
+        "type": "object",
+        "required": [
+          "id",
+          "serviceId",
+          "personId",
+          "personName",
+          "kind",
+          "state",
+          "startsAt",
+          "endsAt",
+          "reason",
+          "createdAt",
+          "endedAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "serviceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "active",
+              "ended"
+            ]
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "endedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "endReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "DelegationList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Delegation"
+            }
+          }
+        }
+      },
+      "DelegationCreate": {
+        "type": "object",
+        "required": [
+          "personId",
+          "kind",
+          "serviceId",
+          "reason"
+        ],
+        "properties": {
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Код вида из справочника прав"
+          },
+          "serviceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Служба, где действует полномочие; null — вся организация (если вид это допускает)"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "По умолчанию сейчас. Задним числом нельзя"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Нет — бессрочно"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        }
+      },
+      "StandInEnd": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        }
+      },
       "StandInKind": {
         "type": "string",
         "description": "deputy — заместитель начальника, acceptance — мастер, которому поручена приёмка",
@@ -11590,12 +11914,6 @@
           "deputy",
           "acceptance"
         ]
-      },
-      "Reason": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 200,
-        "description": "Основание (приказ, распоряжение) без личных подробностей"
       },
       "StandIn": {
         "type": "object",
@@ -11723,17 +12041,6 @@
             "format": "date-time",
             "description": "Нет — бессрочно (только при охвате org)"
           },
-          "reason": {
-            "$ref": "#/components/schemas/Reason"
-          }
-        }
-      },
-      "StandInEnd": {
-        "type": "object",
-        "required": [
-          "reason"
-        ],
-        "properties": {
           "reason": {
             "$ref": "#/components/schemas/Reason"
           }

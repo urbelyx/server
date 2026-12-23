@@ -47,6 +47,14 @@ export async function lockHouse(db: Queryable, houseId: string): Promise<void> {
 }
 
 /**
+ * Новая опасность не прячется за уже идущей аварией: «пахнет газом» при подтверждённой аварии отопления — своя авария.
+ * Молча присоединяется только обращение без признака опасности или с тем же, что уже есть в группе. О людях
+ * (заперт, плохо, застрял в лифте) и «есть опасность» без уточнения сообщаем всегда: это может быть другой человек.
+ */
+const SAME_DANGER = `(n.hazard is null or (n.hazard not in ('trapped', 'medical', 'lift_trapped', 'reported') and exists (
+  select 1 from core.tasks y where coalesce(y.emergency_group, y.id) = coalesce(x.emergency_group, x.id) and y.id <> n.id and y.hazard = n.hazard)))`;
+
+/**
  * Присоединить задачу к подтверждённой аварии этого дома с тем же видом работ. Работа по ней уже идёт, поэтому
  * новое обращение никого не будит. Сколько прошло времени, не важно: авария идёт, пока открыта хоть одна её задача.
  */
@@ -54,7 +62,7 @@ export async function joinConfirmed(db: Queryable, taskId: string, houseId: stri
   const { rows } = await db.query<{ group: string }>(
     `with a as (
        select coalesce(x.emergency_group, x.id) as id from core.tasks x join core.tasks n on n.id = $1
-       where x.house_id = $2 and x.id <> $1 and x.work_type_id = n.work_type_id and ${CONFIRMED('x')} order by x.received_at limit 1),
+       where x.house_id = $2 and x.id <> $1 and x.work_type_id = n.work_type_id and ${SAME_DANGER} and ${CONFIRMED('x')} order by x.received_at limit 1),
      first as (update core.tasks set emergency_group = a.id from a where core.tasks.id = a.id and emergency_group is null)
      update core.tasks t set emergency_group = a.id, updated_at = now() from a
      where t.id = $1 and t.emergency_group is null and not t.quiet returning a.id as "group"`, [taskId, houseId]);

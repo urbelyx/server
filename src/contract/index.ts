@@ -21,9 +21,20 @@ export interface RightsCatalog {
   contract: string;
   permissions: { code: string; title: string; scopes: Scope[] }[];
   roles: { code: string; title: string; privileged?: boolean; grants: Grant[] }[];
-  /** Замещения и поручения: права в одной службе на время назначения. */
-  standIns: { code: string; title: string; grants: string[] }[];
+  /** Виды именных полномочий: замещение, поручения и права, которые модули дают человеку сверх роли. */
+  standIns: StandInSpec[];
   operations: Operation[];
+}
+
+export interface StandInSpec {
+  code: string;
+  title: string;
+  /** Где можно назначить: в службе или на всю организацию. */
+  scopes: ('service' | 'org')[];
+  /** Человек обязан состоять в службе, position — и занимать эту должность. */
+  inService?: boolean;
+  position?: string;
+  grants: string[];
 }
 
 let cached: RightsCatalog | null = null;
