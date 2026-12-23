@@ -544,6 +544,10 @@
     {
       "code": "deputy",
       "title": "Заместитель начальника службы",
+      "scopes": [
+        "service"
+      ],
+      "inService": true,
       "grants": [
         "tasks.view",
         "tasks.create",
@@ -559,6 +563,11 @@
     {
       "code": "acceptance",
       "title": "Мастер, которому поручена приёмка работ",
+      "scopes": [
+        "service"
+      ],
+      "inService": true,
+      "position": "master",
       "grants": [
         "tasks.confirm"
       ]
@@ -1074,6 +1083,27 @@
       "method": "DELETE",
       "path": "/services/{serviceId}/duty/{shiftId}",
       "permission": "duty.manage",
+      "public": false
+    },
+    {
+      "operationId": "listDelegations",
+      "method": "GET",
+      "path": "/delegations",
+      "permission": "standins.manage",
+      "public": false
+    },
+    {
+      "operationId": "createDelegation",
+      "method": "POST",
+      "path": "/delegations",
+      "permission": "standins.manage",
+      "public": false
+    },
+    {
+      "operationId": "endDelegation",
+      "method": "POST",
+      "path": "/delegations/{delegationId}/end",
+      "permission": "standins.manage",
       "public": false
     },
     {
