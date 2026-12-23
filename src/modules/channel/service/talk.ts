@@ -1,6 +1,7 @@
 // Разговор вокруг поданной заявки (без базы): дополнить, ответить на вопрос сотрудника, приложить фото,
 // попросить связаться, оценить, узнать своё ЖЭУ. Черновик новой заявки при этом не теряется.
 import { parse } from './absorb.ts';
+import { faultBeside } from './fault-beside.ts';
 import { advance } from './flow.ts';
 import { intentOf, type Intent } from './intent.ts';
 import { looksLikeProblem } from './problem.ts';
@@ -103,8 +104,8 @@ const MY_SERVICE = /(?:^|\s)(?:жэу|жеу|участ(?:ок|ка|ке))(?=\s|
 const MY_SERVICE_ASK = /(?:^|\s)(?:мое|моего|наше|нашего|какое|какой|телефон\p{L}*|номер\p{L}*|контакт\p{L}*|где|адрес|позвонить)(?=\s|$)|^(?:жэу|жеу)$/u;
 const WHO_SERVES = /кто\s+(?:\p{L}+\s+){0,3}обслуживает|обслуживающ\p{L}+\s+организац/u;
 
-function asksService(n: string): boolean {
-  if (WHO_SERVES.test(n)) return true;
+function asksService(raw: string, n: string): boolean {
+  if (WHO_SERVES.test(n)) return !faultBeside(raw, 'jeu_contacts');
   return n.split(' ').length <= 9 && MY_SERVICE.test(n) && MY_SERVICE_ASK.test(n) && !looksLikeProblem(n);
 }
 
@@ -164,7 +165,7 @@ export async function talkText(ports: Ports, state: DialogState, resident: Resid
   if (state.step.startsWith('acc_')) return state;
   const n = normalize(raw);
   const s = leaveTalk(state);
-  if (asksService(n)) return myService(ports, s, resident, (await parse(ports, raw)).houses);
+  if (asksService(raw, n)) return myService(ports, s, resident, (await parse(ports, raw)).houses);
   const added = await asksToAdd(ports, s, raw, n, photos);
   if (added) return added;
   const answer = await answersStaff(ports, s, raw, n, photos);

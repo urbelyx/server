@@ -71,6 +71,25 @@ describe.skipIf(!url)('канал жителей', () => {
 
 });
 
+describe.skipIf(!url)('канал жителей: вопрос вместе с неисправностью', () => {
+  it('«батареи холодные, сделайте перерасчёт» — ответ справки, и заявка доходит до диспетчера', async () => {
+    const topic = { title: 'Перерасчёт', answer: 'Тест: перерасчёт делает абонентский отдел', buttons: ['main_menu'], status: 'agreed' };
+    expect((await admin('PUT', '/reference/topics/recalculation', topic)).status).toBe(200);
+    const other = { chat: { id: 'chat-2', kind: 'dialog' }, sender: { id: 'u-2', name: 'Тест Житель 2' } };
+    await send({ ...other, text: 'Выдуманная 15 кв 8, батареи холодные, сделайте перерасчёт' });
+    const first = await replies();
+    expect(first.map((m) => m.text)).toEqual([topic.answer, expect.stringContaining('А о неисправности оформлю отдельную заявку')]);
+    await send({ ...other, contact: { phone: '+79000000002', verified: true } });
+    expect((await replies()).at(-1)!.text).toContain('Проверьте заявку');
+    await send({ ...other, kind: 'button', button: 'send' });
+    expect((await replies())[0]!.text).toContain('принята');
+    const { rows } = await t.admin.query(`select description, address from core.tasks where org_id = $1 and applicant_phone = '+79000000002'`, [orgId]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toContain('батареи холодные, сделайте перерасчёт');
+    expect(rows[0].address).toMatchObject({ premise: '8' });
+  });
+});
+
 describe.skipIf(!url)('канал жителей: очередь', () => {
   it('повтор события не обрабатывается', async () => {
     const e = ev({ kind: 'button', button: 'menu' });
