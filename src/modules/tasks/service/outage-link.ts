@@ -2,8 +2,9 @@
 import type { PoolClient } from 'pg';
 import { conflict } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
+import type { Claim } from '../../outages/index.ts';
 import type { Principal } from '../../rights/index.ts';
-import { isAreaService, placeOfHouse } from '../../houses/index.ts';
+import { canonicalHouseId, isAreaService, placeOfHouse } from '../../houses/index.ts';
 import { getService, type Service } from '../../services/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import { setLinked, setRepair } from '../repo/outage-link.ts';
@@ -19,36 +20,46 @@ import { dueAt, statusRu } from './rules.ts';
 
 const DAY_MIN = 24 * 60;
 
+/** Обращение глазами отключения. Слова — нынешние: описание и вид работ мог исправить человек. */
+export async function claimOf(db: PoolClient, t: repo.Task): Promise<Claim> {
+  const houseId = t.address.houseId ? await canonicalHouseId(db, t.address.houseId) : null;
+  return {
+    houseId, entrance: t.address.entrance?.trim() || null, at: new Date(t.receivedAt).toISOString(),
+    hazard: t.hazard !== null, topics: [t.title, t.originalTopic], text: t.description,
+  };
+}
+
 /**
- * Подтвердить связь. covers — относится ли обращение к этому отключению; у отмеченных при приёме уже проверено.
- * Повтор для уже связанного с ним же — не ошибка.
+ * Подтвердить связь: обращение закрывается без ремонта. verified сверяет обращение с отключением под блокировкой задачи — и у тех,
+ * что отмечены при приёме: адрес и текст могли исправить; возвращает true, если решил человек с причиной.
+ * Повтор для уже связанного с ним же — не ошибка (false).
  */
 export async function linkToOutage(
-  db: PoolClient, me: Principal, id: string, outageId: string, covers: (houseId: string | null, receivedAt: string) => boolean,
-): Promise<void> {
+  db: PoolClient, me: Principal, id: string, outageId: string, verified: (task: repo.Task) => Promise<boolean>,
+): Promise<boolean> {
   const task = await lockVisible(db, me, id);
   ensure(me, 'tasks.resolve', task);
-  if (task.outage?.link === 'linked' && task.outage.id === outageId) return;
+  if (task.outage?.link === 'linked' && task.outage.id === outageId) return false;
   if (task.quiet) throw conflict('Задача из прошлого — только учёт', 'quiet_task');
   if (task.status !== 'new' && task.status !== 'assigned') throw conflict(`Задача ${statusRu(task.status)} — связать нельзя`, 'bad_status');
-  if (task.outage?.id !== outageId && !covers(task.address.houseId ?? null, task.receivedAt)) {
-    throw conflict('Обращение не относится к этому отключению: другой дом или другое время', 'not_covered');
-  }
+  const byHand = await verified(task);
   await setLinked(db, id, outageId);
   await closeDispatch(db, me.orgId, me.userId, id, 'outage');
   await closeOpen(db, me, id);
   if (task.emergencyGroup) await recheckEmergencyGroups(db, [task.emergencyGroup]);
-  const details = { from: task.status, to: 'closed', outageId, resolution: 'outage' };
+  const details = { from: task.status, to: 'closed', outageId, resolution: 'outage', ...(byHand ? { byHand } : {}) };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.outage_link', objectType: 'task', objectId: id, details });
+  return true;
 }
 
-/** Что решить до ремонта: тема не распознана либо дом не наш, спорный или без участка — заявка остаётся у диспетчера. */
-async function openQuestion(db: PoolClient, task: repo.Task, service: Service, wt: WorkType | null): Promise<string | undefined> {
-  if (!wt) return 'unknown_topic';
+/** Что решить до ремонта: дом не наш или спорный, тема не распознана либо дом без участка — заявка остаётся у диспетчера. */
+export async function openQuestion(db: PoolClient, task: repo.Task, service: Service, wt: WorkType | null): Promise<string | undefined> {
+  const topic = wt ? undefined : 'unknown_topic';
   const houseId = task.address.houseId;
-  if (!houseId || !(service.isDefault || (await isAreaService(db, service.id)))) return undefined;
-  const { attention } = await placeOfHouse(db, houseId, wt.id);
-  return service.isDefault || notOurs(attention) ? attention : undefined;
+  if (!houseId || !(service.isDefault || (await isAreaService(db, service.id)))) return topic;
+  const { attention } = await placeOfHouse(db, houseId, wt?.id ?? null);
+  if (notOurs(attention)) return attention;
+  return topic ?? (service.isDefault ? attention : undefined);
 }
 
 /** Направить на ремонт: и ждущее проверки, и уже подтверждённое (ошиблись или воды всё равно нет). */

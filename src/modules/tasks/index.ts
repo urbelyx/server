@@ -1,6 +1,6 @@
 export { tasksRoutes } from './routes/tasks.ts';
 export type { TaskOutage } from './repo/tasks.ts';
-export { linkToOutage } from './service/outage-link.ts';
+export { claimOf, linkToOutage } from './service/outage-link.ts';
 export { outageTaskCounts } from './repo/outage-link.ts';
 export { runEscalation } from './service/escalation.ts';
 export { runHandovers } from './service/handover-view.ts';

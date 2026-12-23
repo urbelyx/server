@@ -21,20 +21,43 @@ const WHOLE = /(?:во|по) вс[её]му? дом|весь дом|всего �
 export const ownFault = (text: string | null | undefined): boolean => OWN_FAULT.test(plain(text)) || ONLY_HERE.test(plain(text));
 export const saysWholeHouse = (text: string | null | undefined): boolean => WHOLE.test(plain(text));
 
-/**
- * Жалоба «нет ресурса» в звонке внешней системы: какие ресурсы названы. null — это не жалоба на отсутствие
- * или есть признаки самостоятельной неисправности. Ресурс берётся из текста; не назван — из темы.
- */
-export function callComplaint(c: { topic: string; hint?: string | null; text: string | null }): Resource[] | null {
-  const said = plain([c.hint, c.text].filter(Boolean).join(' '));
-  const topic = plain(c.topic);
-  if (ownFault(`${topic} ${said}`) || !(LACK.test(said) || (!said.trim() && LACK.test(topic)))) return null;
-  const named = (s: string) => NAMED.filter(([, re]) => re.test(s)).map(([r]) => r);
-  const inText = named(said);
-  if (inText.length) return inText;
-  const inTopic = named(topic);
-  if (inTopic.length) return inTopic.length === 1 ? inTopic : null;
-  return / вод[аыу] /u.test(said + topic) ? ['cold_water'] : null;
+/** Что сказано о ресурсе: без догадок о том, действует ли отключение. */
+export interface Complaint {
+  /** Поломка или «только у нас». */
+  own: boolean;
+  /** Ресурса нет совсем, а не «слабый напор». */
+  lack: boolean;
+  /** Названные ресурсы; пусто — из слов не понять. */
+  resources: Resource[];
+  /** Просто «нет воды»: считаем холодной, но речь может быть и о горячей. */
+  anyWater: boolean;
+}
+
+const named = (s: string) => NAMED.filter(([, re]) => re.test(s)).map(([r]) => r);
+
+/** Ресурс берётся из текста; не назван — из темы (первой, где он есть), если она называет один. */
+export function complaintOf(c: { topics: (string | null | undefined)[]; text: string | null | undefined }): Complaint {
+  const said = plain(c.text);
+  const topics = c.topics.map(plain);
+  const all = topics.join('') + said;
+  const own = OWN_FAULT.test(all) || ONLY_HERE.test(all);
+  const lack = LACK.test(said) || (!said.trim() && topics.some((t) => LACK.test(t)));
+  let resources = named(said);
+  const water = / вод[аыу] /u;
+  const plainWater = (s: string, list: Resource[]) => water.test(s) && !list.includes('cold_water') && !list.includes('hot_water');
+  let anyWater = plainWater(said, resources);
+  if (!resources.length && !anyWater) {
+    const inTopic = topics.map(named).find((l) => l.length) ?? [];
+    resources = inTopic.length === 1 ? inTopic : [];
+    anyWater = !inTopic.length && topics.some((t) => water.test(t));
+  }
+  return { own, lack, resources: anyWater ? [...resources, 'cold_water'] : resources, anyWater };
+}
+
+/** Жалоба «нет ресурса» в звонке внешней системы: какие ресурсы названы. null — не жалоба на отсутствие, своя неисправность или ресурс неясен. */
+export function callComplaint(c: { topic: string; workType?: string | null; hint?: string | null; text: string | null }): Resource[] | null {
+  const r = complaintOf({ topics: [c.workType, c.topic], text: [c.hint, c.text].filter(Boolean).join(' ') });
+  return r.own || !r.lack || !r.resources.length ? null : r.resources;
 }
 
 const PLANNED = /планов\p{L}* (?:\p{L}+ ){0,3}(?:отключ|работ|ремонт|останов|прекращ|обслуж)|(?:отключ|прекращ|останов)\p{L}* (?:\p{L}+ ){0,6}(?:планов|(?:в связи|из за) (?:с )?(?:\p{L}+ )?(?:работ|ремонт|замен))| ппр /u;

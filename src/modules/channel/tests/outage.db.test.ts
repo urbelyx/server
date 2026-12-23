@@ -94,6 +94,17 @@ describe.skipIf(!url)('житель и отключение', () => {
   });
 });
 
+describe.skipIf(!url)('вместе с ответом об отключении житель назвал опасность или поломку', () => {
+  it.each([['во всём доме, и пахнет газом', 'gas'], ['у соседей тоже нет, и кран течёт', null]])('%s — заявка не закрыта', async (answer, hazard) => {
+    const p = new Resident();
+    expect(await p.text('Выдуманная 15 кв 5, нет воды')).toContain('во всём доме или только у вас');
+    expect(await p.text(answer)).not.toContain('связал с этим отключением');
+    await p.finish();
+    const [task] = await p.tasks();
+    expect(task).toMatchObject({ status: 'new', outage: null, hazard });
+  });
+});
+
 describe.skipIf(!url)('отключение меняется по ходу разговора', () => {
   it('срок прошёл — задача ждёт решения диспетчера', async () => {
     await k.sql(`update core.outages set planned_end_at = now() - interval '5 minutes' where id = $1`, [water.id]);

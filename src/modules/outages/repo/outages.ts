@@ -81,8 +81,9 @@ export async function withPlaces(db: Queryable, rows: OutageRow[]): Promise<Outa
   return [...by.values()];
 }
 
+/** lock — запись меняется одним человеком. Ссылку на неё из задачи (внешний ключ) такая блокировка не держит: иначе правка адреса ждала бы подтверждения, а оно — её. */
 export async function getOutage(db: Queryable, id: string, lock = false): Promise<OutageFull | null> {
-  const { rows } = await db.query<OutageRow>(`${SELECT} where o.id = $1 ${lock ? 'for update of o' : ''}`, [id]);
+  const { rows } = await db.query<OutageRow>(`${SELECT} where o.id = $1 ${lock ? 'for no key update of o' : ''}`, [id]);
   return (await withPlaces(db, rows))[0] ?? null;
 }
 
@@ -100,15 +101,16 @@ export async function openAt(db: Queryable, resource: Resource, houseIds: string
 
 /**
  * Подтверждённые отключения дома, начавшиеся к моменту at, — под разделяемой блокировкой: отметить восстановление
- * одновременно с сохранением обращения нельзя, одно дождётся другого.
+ * одновременно с сохранением обращения нельзя, одно дождётся другого. lock = false — когда задача уже заблокирована:
+ * подтверждение связи берёт сначала отключение, потом задачу, и дом перед закрытием сверяет ещё раз.
  */
-export async function lockConfirmed(db: Queryable, resource: Resource, houseId: string, at: string): Promise<OutageFull[]> {
+export async function lockConfirmed(db: Queryable, resource: Resource, houseId: string, at: string, lock = true): Promise<OutageFull[]> {
   const { rows } = await db.query<OutageRow>(
     `${SELECT} where o.resource = $1 and o.state in ('confirmed', 'finished')
        and coalesce(o.actual_start_at, o.planned_start_at) <= $3 and (o.actual_end_at is null or o.actual_end_at > $3)
        and exists (select 1 from core.outage_places p join core.houses h on h.id = p.house_id
          where p.outage_id = o.id and coalesce(h.merged_into, h.id) = $2)
-     order by o.registered_at for share of o`,
+     order by o.registered_at ${lock ? 'for share of o' : ''}`,
     [resource, houseId, at],
   );
   return withPlaces(db, rows);

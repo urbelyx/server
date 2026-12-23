@@ -54,10 +54,10 @@ async function toNotice(db: PoolClient, w: Who, c: Call, title: string, houseId:
  * Звонок о ресурсе, который в это время был отключён по адресу. Опасность, своя поломка и ресурс, который не отключали, —
  * обычный порядок. Названо несколько ресурсов — отключены должны быть все.
  */
-async function outageFor(db: PoolClient, w: Who, c: Call, houseId: string | null) {
+async function outageFor(db: PoolClient, w: Who, c: Call, wt: WorkType | null, houseId: string | null) {
   const topic = c.topicText ?? c.topicCode;
   if (!houseId || detectHazard(normalize(c.text)) || detectHazard(normalize(topic))) return null;
-  const resources = callComplaint({ topic, hint: w.hints.get(c), text: c.text ?? null });
+  const resources = callComplaint({ topic, workType: wt?.title, hint: w.hints.get(c), text: c.text ?? null });
   if (!resources) return null;
   let first: { id: string; overdue: boolean } | null = null;
   for (const resource of resources) {
@@ -71,7 +71,7 @@ async function outageFor(db: PoolClient, w: Who, c: Call, houseId: string | null
 async function toTask(db: PoolClient, w: Who, c: Call, wt: WorkType | null, houseId: string | null, taskId: string | null): Promise<Target> {
   // Дом нужен до выбора службы: участок дома — одно из правил распределения.
   const house = houseId ?? (taskId ? null : await resolveHouse(db, c.address.text));
-  const outage = taskId ? null : await outageFor(db, w, c, house);
+  const outage = taskId ? null : await outageFor(db, w, c, wt, house);
   const route = taskId ? null : await serviceFor(db, w.connector, c.routedTo, house, wt);
   const t = await taskFromCall(db, w.orgId, w.actorId, {
     sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, workTypeId: wt?.id ?? null,

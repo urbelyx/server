@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { callComplaint, isPlannedNotice, ownFault, saysWholeHouse } from '../service/words.ts';
+import { callComplaint, complaintOf, isPlannedNotice, ownFault, saysWholeHouse } from '../service/words.ts';
 
 const call = (text: string, topic = 'Прочее') => callComplaint({ topic, text });
 
@@ -36,4 +36,19 @@ describe('масштаб', () => {
     expect(ownFault('нет воды только у меня')).toBe(true);
     expect(ownFault('нет воды')).toBe(false);
   });
+});
+
+describe('что сказано о ресурсе', () => {
+  const of = (text: string | null, ...topics: string[]) => complaintOf({ topics, text });
+  it('«нет воды» — холодная, но может быть и горячая; названная вода догадку снимает', () => {
+    expect(of('нет воды')).toMatchObject({ resources: ['cold_water'], anyWater: true, lack: true, own: false });
+    expect(of('нет горячей воды')).toMatchObject({ resources: ['hot_water'], anyWater: false });
+    expect(of('нет воды и света').resources).toEqual(['electricity', 'cold_water']);
+  });
+  it('тема помогает, только если текст ресурса не назвал и тема называет один', () => {
+    expect(of('нет с утра', 'Отопление', 'Прочее').resources).toEqual(['heating']);
+    expect(of('нет с утра', 'Отопление, горячая вода').resources).toEqual([]);
+    expect(of('нет отопления', 'Нет воды').resources).toEqual(['heating']);
+  });
+  it('слабый напор — не отсутствие', () => expect(of('слабый напор холодной воды')).toMatchObject({ resources: ['cold_water'], lack: false, own: false }));
 });

@@ -20,6 +20,15 @@ export async function setRepair(db: Queryable, id: string, d: Delivery, dueAt: s
      where id = $1`, [id, d.status, d.assigneeId, d.needsAttention, d.attentionReason, dueAt]);
 }
 
+/** Адрес исправили: связь с другим отключением или без связи. Доставка и подъём заново, срок прежний. */
+export async function setMoved(db: Queryable, id: string, serviceId: string, outageId: string | null, d: Delivery): Promise<void> {
+  await db.query(
+    `update core.tasks set service_id = $2, outage_id = $3, outage_link = case when $3::uuid is null then null else 'check' end,
+       status = $4, assignee_id = $5, needs_attention = $6, attention_reason = $7,
+       escalation_level = 0, escalated_at = null, updated_at = now()
+     where id = $1`, [id, serviceId, outageId, d.status, d.assigneeId, d.needsAttention, d.attentionReason]);
+}
+
 /** Сколько обращений у отключений: ждут проверки и подтверждены. */
 export async function outageTaskCounts(db: Queryable, outageIds: string[]): Promise<Map<string, { check: number; linked: number }>> {
   const { rows } = await db.query<{ id: string; check: number; linked: number }>(

@@ -5,13 +5,14 @@ import { workTypeForTopic } from '../../integration/index.ts';
 import { getOrgSettings, intakeAt } from '../../settings/index.ts';
 import { residentMeters, submitReading } from '../../readings/index.ts';
 import { agreedTopic, matchTopic, menuTopics } from '../../reference/index.ts';
-import { matchOutage, ownFault, type Resource } from '../../outages/index.ts';
+import { matchOutage, verify, type OutageMatch, type Resource } from '../../outages/index.ts';
 import { giveContacts, taskBriefs, taskFromMessenger, type TaskOutage } from '../../tasks/index.ts';
 import { addLink, markNotified, residentLinks } from '../repo/links.ts';
 import { verifiedPhone } from '../repo/residents.ts';
 import { dbAccountPorts } from './account-check.ts';
 import { dbTalkPorts, photosWithRequest } from './requests.ts';
 import { isCalm } from './hours.ts';
+import { plainFault } from './outage-talk.ts';
 import { kindTitle, type ProblemKind } from './problem.ts';
 import { clip } from './text.ts';
 import { messengerTopic } from './topic-code.ts';
@@ -68,15 +69,21 @@ async function outageInfo(db: PoolClient, kind: ProblemKind, houseId: string): P
   return { id: o.id, resource: o.resource, planned: o.kind === 'planned', reason: o.reason, until: o.plannedEndAt, overdue: m.overdue, part: m.fit === 'part' };
 }
 
+/** Слова жителя против отключения — тем же правилом, что у диспетчера. */
+const refusalOf = (db: PoolClient, d: Draft, m: OutageMatch) => verify(db, m.outage, {
+  houseId: d.house!.houseId, at: new Date().toISOString(), hazard: plainFault(d), topics: [kindTitle(d.kind)], text: d.problem });
+
 /**
  * Как заявка соотносится с отключением. Проверяется заново в той же транзакции, что и сохранение: отключение могли завершить,
  * а могли и подтвердить, пока житель отвечал, — тогда решает диспетчер.
  */
 async function linkFor(db: PoolClient, d: Draft): Promise<{ outage: TaskOutage; attention: string } | null> {
   const answer = d.outage?.answer;
-  if (answer === 'own' || answer === 'part' || d.hazard === 'yes' || d.aiHazard || ownFault(d.problem)) return null;
+  if (answer === 'own' || answer === 'part' || plainFault(d)) return null;
   const m = await activeOutage(db, d.kind, d.house!.houseId);
-  return m ? { outage: { id: m.outage.id, link: 'check' }, attention: m.overdue ? 'outage_overdue' : 'outage_check' } : null;
+  if (!m) return null;
+  const refusal = await refusalOf(db, d, m);
+  return !refusal || refusal.code === 'reason_needed' ? { outage: { id: m.outage.id, link: 'check' }, attention: m.overdue ? 'outage_overdue' : 'outage_check' } : null;
 }
 
 type Link = { outage: TaskOutage; attention?: string } | null;
@@ -101,9 +108,10 @@ async function save(db: PoolClient, ref: DialogRef, d: Draft, seq: number, link:
 
 const submit = async (db: PoolClient, ref: DialogRef, d: Draft, seq: number) => save(db, ref, d, seq, await linkFor(db, d));
 
+/** Сразу связать и закрыть — только если совпало всё; иначе обычная заявка, и решит диспетчер. */
 async function report(db: PoolClient, ref: DialogRef, d: Draft, seq: number) {
   const m = await activeOutage(db, d.kind, d.house!.houseId);
-  if (!m || m.overdue || m.fit === 'part') return null;
+  if (!m || m.overdue || m.fit === 'part' || (await refusalOf(db, d, m))) return null;
   return save(db, ref, d, seq, { outage: { id: m.outage.id, link: 'linked' } });
 }
 

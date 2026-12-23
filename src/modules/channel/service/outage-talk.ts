@@ -33,7 +33,7 @@ const OVERDUE = (o: OutageInfo): Reply => reply(
   `По вашему адресу было отключение ${WHAT[o.resource]}, срок восстановления уже прошёл. Передам обращение диспетчеру, чтобы он проверил.`);
 
 /** Опасность и своя поломка — обычный порядок, даже если ресурс в доме отключён. */
-function plainFault(d: Draft): boolean {
+export function plainFault(d: Draft): boolean {
   return d.hazard === 'yes' || Boolean(d.aiHazard) || ownFault(d.problem) || detectHazard(normalize(d.problem)) !== null;
 }
 
@@ -45,6 +45,8 @@ export function scaleAnswer(state: DialogState, input: Input): OutageAnswer | nu
   if (input.kind === 'button') return BUTTON[input.action] ?? null;
   if (input.kind !== 'text' || input.photos?.length) return null;
   const n = normalize(input.text);
+  // Вместе с ответом назвал опасность или свою поломку: это обычная заявка, а не обращение об отключении.
+  if (detectHazard(n) !== null || (saysWholeHouse(input.text) && ownFault(input.text))) return null;
   if (/^(?:да )?(?:не знаю|незнаю|хз)$/u.test(n) || /^(?:во )?вс(?:ем|его) дом\p{L}*$/u.test(n) || saysWholeHouse(input.text)) return 'house';
   if (/^(?:только )?(?:у меня|у нас|в квартире)$/u.test(n)) return 'own';
   if (/^(?:только )?(?:в (?:нашем )?подъезде|по стояку|стояк|подъезд)$/u.test(n)) return 'part';
