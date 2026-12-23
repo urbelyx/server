@@ -32,16 +32,21 @@ async function held() {
   return { task, id: body.id };
 }
 
+const end = async (task: Task, how: 'resolve' | 'dismiss' = 'resolve') =>
+  expect((await s.call('chief', 'POST', `/signals/${(await alarm(task)).id}/${how}`)).status).toBe(200);
+const accepted = async (id: string) =>
+  expect(await s.act('chief', id, 'accept', {})).toMatchObject({ status: 200, body: { state: 'accepted' } });
+
 async function refused(task: Task, id: string, body: object = {}) {
   const r = await s.act('chief', id, 'accept', body);
-  expect(r).toMatchObject({ status: 409, body: { code: 'danger_not_taken' } });
-  expect(r.body.message).toContain('примите сигнал');
+  expect(r).toMatchObject({ status: 409, body: { code: 'emergency_active' } });
+  expect(r.body.message).toContain('Авария устранена');
   expect((await s.task(task.id)).status).not.toBe('closed');
   expect((await s.call('chief', 'GET', `/task-reports/${id}`)).body).toMatchObject({ state: 'awaiting_review', text: 'Заменил кран' });
 }
 
 describe.skipIf(!url)('отчёт принимают после сообщения об опасности', () => {
-  it('сигнал никто не принял — отказ, сигнал звучит; приняли сигнал — отчёт принимается', async () => {
+  it('авария идёт — отказ, даже если сигнал приняли; отметили «Авария устранена» — отчёт принимается', async () => {
     const { task, id } = await held();
     await gas(task);
     await k.run();
@@ -50,7 +55,9 @@ describe.skipIf(!url)('отчёт принимают после сообщени
     const signal = await alarm(task);
     expect(signal).toMatchObject({ ended: null, taken: null });
     expect((await s.call('chief', 'POST', `/signals/${signal.id}/accept`)).status).toBe(200);
-    expect(await s.act('chief', id, 'accept', {})).toMatchObject({ status: 200, body: { state: 'accepted' } });
+    await refused(task, id);
+    await end(task);
+    await accepted(id);
     expect((await s.task(task.id)).status).toBe('closed');
   });
 
@@ -85,11 +92,11 @@ describe.skipIf(!url)('отчёт принимают после сообщени
 });
 
 describe.skipIf(!url)('решение человека по опасности и отчёт', () => {
-  it('новая опасность после принятого сигнала снова требует внимания', async () => {
+  it('аварию устранили, но назвали новую опасность — снова отказ', async () => {
     const { task, id } = await held();
     await gas(task);
     await k.run();
-    await s.call('chief', 'POST', `/signals/${(await alarm(task)).id}/accept`);
+    await end(task);
     await s.call('disp', 'PATCH', `/tasks/${task.id}`, { description: 'Сильно пахнет газом. Начался пожар' });
     await refused(task, id);
     await k.run();
@@ -111,10 +118,8 @@ describe.skipIf(!url)('решение человека по опасности �
     const { task, id } = await held();
     await gas(task);
     await k.run();
-    const { id: signal } = await alarm(task);
-    const off = await s.call('disp', 'POST', `/signals/${signal}/dismiss`);
-    expect(off.status).toBe(200);
-    expect(await s.act('chief', id, 'accept', {})).toMatchObject({ status: 200, body: { state: 'accepted' } });
+    await end(task, 'dismiss');
+    await accepted(id);
     expect((await s.task(task.id)).status).toBe('closed');
   });
 });

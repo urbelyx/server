@@ -1485,6 +1485,13 @@
       "public": false
     },
     {
+      "operationId": "resolveEmergency",
+      "method": "POST",
+      "path": "/signals/{signalId}/resolve",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
       "operationId": "cancelTask",
       "method": "POST",
       "path": "/tasks/{taskId}/cancel",

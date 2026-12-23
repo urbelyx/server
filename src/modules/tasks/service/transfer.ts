@@ -37,7 +37,7 @@ export async function transfer(db: PoolClient, me: Principal, id: string, input:
   if (input.workTypeId && !wt) throw badRequest('Вид работ не найден');
   if (service.id === task.serviceId && !wt) throw conflict('Задача уже в этой службе', 'same_service');
   const d = decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
-  const danger = wt ? newDanger(task, { title: wt.title }) : null;
+  const danger = wt ? await newDanger(db, task, { title: wt.title }) : null;
   await repo.setTransfer(db, id, {
     serviceId: service.id, workTypeId: wt?.id ?? task.workTypeId, title: wt ? wt.title : task.title,
     dueAt: wt ? dueAt(new Date(task.receivedAt), wt.dueMinutes) : task.dueAt, ...d, reason: input.reason,

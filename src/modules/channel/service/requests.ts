@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { getService } from '../../services/index.ts';
 import { serviceOfHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
-import { dangerFromResident, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
+import { dangerFromResident, lockStatus, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
 import * as repo from '../repo/messages.ts';
 import { attachPhotos } from '../repo/photos.ts';
 import type { AddResult, RateResult, RequestAddition, TalkPorts } from './types.ts';
@@ -23,7 +23,8 @@ const journal = (db: PoolClient, ref: DialogRef, taskId: string, action: string,
 async function add(db: PoolClient, ref: DialogRef, number: number, a: RequestAddition): Promise<AddResult> {
   const task = await own(db, ref, number);
   if (!task) return 'none';
-  if (task.status === 'closed' || task.status === 'cancelled') return 'closed';
+  const status = await lockStatus(db, task.id);
+  if (status === 'closed' || status === 'cancelled') return 'closed';
   if (a.kind === 'call_request' && (await repo.callPending(db, task.id))) return 'already';
   const messageId = await repo.insertMessage(db, { orgId: ref.orgId, taskId: task.id, side: 'resident', kind: a.kind, text: cut(a.text) || null });
   const photos = await attachPhotos(db, messageId, a.photos);
@@ -61,6 +62,10 @@ export function dbTalkPorts(db: PoolClient, ref: DialogRef): TalkPorts {
     addToRequest: (number, a) => add(db, ref, number, a),
     rate: (number, score) => rate(db, ref, number, score),
     rateComment: (number, text) => rateComment(db, ref, number, text),
+    requestPlace: async (number) => {
+      const t = await own(db, ref, number);
+      return t?.houseId ? { house: { houseId: t.houseId, text: t.addressText }, flat: t.premise, phone: t.phone } : null;
+    },
     houseService: async (houseId) => {
       const id = await serviceOfHouse(db, houseId);
       const s = id ? await getService(db, id) : null;

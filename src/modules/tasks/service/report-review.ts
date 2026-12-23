@@ -7,8 +7,8 @@ import { saveResult } from '../repo/field-work.ts';
 import { updateReport, WAITING, type ReportRow } from '../repo/reports.ts';
 import { updateTask, type Task } from '../repo/tasks.ts';
 import { canView } from './access.ts';
+import { ensureNoEmergency } from './actions.ts';
 import { acceptedAs } from '../../services/index.ts';
-import { ensureDangerTaken } from './danger.ts';
 import { ensureMayAccept, isInterested, mayReview } from './acceptors.ts';
 import { keepReportNote } from './notes.ts';
 import { log, noteOf, photosComplete } from './report-flow.ts';
@@ -82,7 +82,7 @@ export async function accept(db: PoolClient, me: Principal, id: string, choice?:
   if (report.state !== 'awaiting_review') throw conflict('Отчёт ждёт подтверждения работника. Сначала заберите его на разбор', 'bad_state');
   const started = currentWorkStarted(task, report.authorId, await entriesFor(db, 'task', task.id));
   const closes = closesTask(task, !!report.otherWork, started, choice);
-  if (closes) await ensureDangerTaken(db, task.id);
+  if (closes) await ensureNoEmergency(db, task.id);
   if (closes) await closeBy(db, task, report);
   await updateReport(db, id, { state: 'accepted', decidedBy: me.userId, decidedAt: new Date().toISOString(), ...(choice ? { currentWork: choice } : {}) });
   const details = { as: await acceptedAs(db, me, task.serviceId), closes, currentWork: choice ?? null, currentWorkStarted: started, ...(closes ? { from: task.status, to: 'closed' } : {}) };

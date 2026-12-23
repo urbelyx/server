@@ -48,13 +48,17 @@ export interface TaskBrief {
   /** Закрыта без выезда: консультация или решено по телефону. */
   resolution: repo.ResolutionKind | null;
   addressText: string;
+  houseId: string | null;
+  premise: string | null;
+  phone: string | null;
 }
 
 /** Короткие сведения о задачах — для сообщений жителю о ходе работ. Без исполнителя и без отчёта. */
 export async function taskBriefs(db: PoolClient, ids: string[]): Promise<TaskBrief[]> {
   if (ids.length === 0) return [];
   const { rows } = await db.query<TaskBrief>(
-    `select id, number::int as number, title, status, resolution_kind as resolution, address->>'text' as "addressText" from core.tasks where id = any($1::uuid[])`,
+    `select id, number::int as number, title, status, resolution_kind as resolution, address->>'text' as "addressText",
+       address->>'houseId' as "houseId", address->>'premise' as premise, applicant_phone as phone from core.tasks where id = any($1::uuid[])`,
     [ids],
   );
   return rows;
