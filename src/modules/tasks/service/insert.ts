@@ -3,11 +3,13 @@ import type { PoolClient } from 'pg';
 import { badRequest, fromDbError } from '../../../http/errors.ts';
 import { canonicalHouseId, resolveHouse, serviceOfHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
-import { getDefaultService, getService, onDutyNow, type Service } from '../../services/index.ts';
+import { getDefaultService, getService, type Service } from '../../services/index.ts';
 import type { WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { checkEmergency } from './emergency.ts';
-import { decideDelivery, type Delivery } from './rules.ts';
+import { deliveryOf } from './deliver.ts';
+import { restartDispatch } from './dispatch.ts';
+import type { Delivery } from './rules.ts';
 
 /**
  * Служба задачи: указанная → служба вида работ с галочкой «важнее участка» → участок дома (как у звонков)
@@ -45,10 +47,10 @@ export interface Planned {
 }
 
 async function delivery(db: PoolClient, p: Planned): Promise<Delivery> {
-  const none = { assigneeId: null, needsAttention: false, attentionReason: null };
+  const none = { assigneeId: null, needsAttention: false, attentionReason: null, dispatch: false };
   if (p.finalStatus) return { status: p.finalStatus, ...none };
   if (p.attention) return { status: 'new', ...none, needsAttention: true, attentionReason: p.attention };
-  return decideDelivery(p.service.deliveryMode, await onDutyNow(db, p.service.id));
+  return deliveryOf(db, p.service);
 }
 
 export async function insertPlanned(db: PoolClient, orgId: string, actorId: string | null, planned: Planned): Promise<string> {
@@ -68,9 +70,10 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
     .catch((e) => Promise.reject(fromDbError(e) ?? e));
   const details = {
     serviceId: p.service.id, delivery: p.service.deliveryMode, assigneeId: d.assigneeId, source: p.source.kind,
-    status: d.status, attentionReason: d.attentionReason, ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
+    status: d.status, attentionReason: d.attentionReason, ...(d.dispatch ? { dispatch: true } : {}), ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
+  if (d.dispatch) await restartDispatch(db, orgId, actorId, id, true);
   if (houseId) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
   return id;
 }

@@ -3,20 +3,25 @@ import type { PoolClient } from 'pg';
 import type { RecentEntry } from '../../journal/index.ts';
 import { peopleWithRole, staffOfService, type StaffRef } from '../../people/index.ts';
 import { hasPermission } from '../../rights/index.ts';
-import type { PushBrief } from '../../tasks/index.ts';
+import { stillOffered, type PushBrief } from '../../tasks/index.ts';
+import { alertDelivery } from './dispatch-alert.ts';
 import type { PushKind } from './kinds.ts';
 
 export interface Delivery {
   kind: PushKind;
   to: string[];
   level?: number;
+  /** Заголовок вместо обычного для этого вида. */
+  title?: string;
 }
 
 export const ACTIONS = [
   'tasks.created', 'tasks.assign', 'tasks.classify', 'tasks.transfer', 'tasks.return', 'tasks.complete',
   'tasks.escalated', 'tasks.possible_emergency', 'tasks.resident_message',
+  'tasks.offered', 'tasks.offers_closed', 'tasks.dispatch_alerted',
 ];
 
+const idsIn = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const ids = (list: StaffRef[]) => list.map((p) => p.id);
 
 /** Мастера и начальники службы с правом (назначать, принимать работу). */
@@ -41,6 +46,7 @@ async function delivered(db: PoolClient, task: PushBrief, d: Record<string, unkn
   if (assignee) return { kind: 'assigned', to: [assignee] };
   if (d.attentionReason === 'unknown_topic' || d.attentionReason === 'no_area') return null; // это работа диспетчера в панели
   if (task.status !== 'new') return null;
+  if (d.dispatch === true) return null; // раздаёт подбор: людей позовёт он сам, если никто не примет
   return { kind: 'unassigned', to: await leads(db, task.serviceId, 'tasks.assign') };
 }
 
@@ -65,6 +71,12 @@ export async function deliveryFor(db: PoolClient, e: RecentEntry, task: PushBrie
       return { kind: 'emergency', to: await escalationTargets(db, task.serviceId, 2) };
     case 'tasks.resident_message':
       return { kind: 'resident_reply', to: task.assigneeId ? [task.assigneeId] : await leads(db, task.serviceId, 'tasks.assign') };
+    case 'tasks.offered':
+      return task.status === 'new' ? { kind: 'offer', to: await stillOffered(db, task.id, idsIn(d.personIds)) } : null;
+    case 'tasks.offers_closed':
+      return { kind: 'offer_closed', to: idsIn(d.personIds) };
+    case 'tasks.dispatch_alerted':
+      return task.status === 'new' ? alertDelivery(db, task.serviceId, String(d.reason)) : null;
     default:
       return null;
   }

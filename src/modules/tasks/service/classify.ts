@@ -1,14 +1,16 @@
 import type { PoolClient } from 'pg';
 import { badRequest, conflict } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
-import { onDutyNow, type Service } from '../../services/index.ts';
+import type { Service } from '../../services/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, ensure } from './access.ts';
 import { notVisible } from './moved.ts';
+import { deliveryOf } from './deliver.ts';
+import { restartDispatch } from './dispatch.ts';
 import { resolveService } from './insert.ts';
-import { decideDelivery, dueAt, titleWithHint, type Delivery } from './rules.ts';
+import { dueAt, titleWithHint, type Delivery } from './rules.ts';
 
 export interface DictionaryExtra {
   /** Уточнение темы оператора — заголовок станет «вид работ: уточнение». */
@@ -17,21 +19,22 @@ export interface DictionaryExtra {
   quiet?: boolean;
 }
 
-const QUIET: Delivery = { status: 'new', assigneeId: null, needsAttention: false, attentionReason: null };
+const QUIET: Delivery = { status: 'new', assigneeId: null, needsAttention: false, attentionReason: null, dispatch: false };
 
 /** Вид работ, служба, срок от времени обращения и доставка по настройке службы (у «тихой» — без доставки). */
 async function apply(
   db: PoolClient, orgId: string, actorId: string | null, task: repo.Task, wt: WorkType, service: Service, extra?: DictionaryExtra,
 ) {
-  const d = extra?.quiet ? QUIET : decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
+  const d = extra?.quiet ? QUIET : await deliveryOf(db, service);
   // Заголовок — по новому виду работ (уточнение от прежнего вида работ к новому не относится).
   const title = titleWithHint(wt.title, extra?.hint);
   await repo.setClassification(db, task.id, {
     workTypeId: wt.id, serviceId: service.id, dueAt: dueAt(new Date(task.receivedAt), wt.dueMinutes), ...d,
     title, quiet: extra?.quiet ?? false,
   });
-  const details = { from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId, quiet: extra?.quiet ?? false };
+  const details = { from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId, quiet: extra?.quiet ?? false, ...(d.dispatch ? { dispatch: true } : {}) };
   await record(db, { orgId, actorId, action: 'tasks.classify', objectType: 'task', objectId: task.id, details });
+  await restartDispatch(db, orgId, actorId, task.id, d.dispatch && !task.emergencyGroup);
 }
 
 /**

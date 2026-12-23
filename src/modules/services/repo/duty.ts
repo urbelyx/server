@@ -32,6 +32,17 @@ export async function onDutyAt(db: Queryable, serviceId: string, at: string): Pr
   return rows;
 }
 
+/** Кто из этих людей сейчас на смене в любой службе (например, дежурный диспетчер). */
+export async function onShiftOf(db: Queryable, personIds: string[], at: string): Promise<string[]> {
+  if (personIds.length === 0) return [];
+  const { rows } = await db.query<{ personId: string }>(
+    `select distinct person_id as "personId" from core.duty_shifts
+     where person_id = any($1::uuid[]) and starts_at <= $2 and ends_at > $2`,
+    [personIds, at],
+  );
+  return rows.map((r) => r.personId);
+}
+
 export async function insertShift(
   db: Queryable,
   orgId: string,

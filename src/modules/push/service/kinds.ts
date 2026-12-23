@@ -2,7 +2,7 @@
 // заблокированном экране). В уведомлении нет адреса, телефона, имени и текста жителя — только номер и вид работ.
 import type { PushBrief } from '../../tasks/index.ts';
 
-export type PushKind = 'assigned' | 'unassigned' | 'returned' | 'review' | 'escalated' | 'emergency' | 'login_request' | 'device_pending' | 'resident_reply';
+export type PushKind = 'assigned' | 'unassigned' | 'returned' | 'review' | 'escalated' | 'emergency' | 'login_request' | 'device_pending' | 'resident_reply' | 'offer' | 'offer_closed';
 
 interface Spec {
   title: string;
@@ -21,6 +21,9 @@ export const KINDS: Record<PushKind, Spec> = {
   emergency: { title: 'Похоже на аварию', lockText: 'Возможная авария', highPriority: true, ttlSeconds: 2 * HOUR },
   // Вид и канал «Ответы жителей» в приложении уже есть.
   resident_reply: { title: 'Житель написал по заявке', lockText: 'Сообщение жителя', highPriority: true, ttlSeconds: 24 * HOUR },
+  // Предложение исполнителю: первым принял — твоя. Кто не успел, у того уведомление убирает offer_closed (без показа).
+  offer: { title: 'Вам предложена заявка', lockText: 'Предложена заявка', highPriority: true, ttlSeconds: HOUR },
+  offer_closed: { title: 'Заявку взял другой', lockText: '', highPriority: false, ttlSeconds: HOUR },
   login_request: { title: 'Вход в панель', lockText: 'Вход в панель', highPriority: true, ttlSeconds: 120 },
   device_pending: { title: 'Новый телефон ждёт подтверждения', lockText: 'Подтвердите телефон', highPriority: false, ttlSeconds: 24 * HOUR },
 };
@@ -30,13 +33,13 @@ function escalatedTitle(level: number): string {
   return level >= 2 ? 'Заявка просрочена' : KINDS.escalated.title;
 }
 
-export function pushData(kind: PushKind, task: PushBrief, level = 0, sentAt = new Date()): Record<string, string> {
+export function pushData(kind: PushKind, task: PushBrief, level = 0, sentAt = new Date(), title?: string): Record<string, string> {
   const spec = KINDS[kind];
-  const head = kind === 'escalated' ? escalatedTitle(level) : spec.title;
+  const head = title ?? (kind === 'escalated' ? escalatedTitle(level) : spec.title);
   return {
     type: kind,
     channel: kind,
-    screen: 'task',
+    screen: kind === 'offer' || kind === 'offer_closed' ? 'offers' : 'task',
     title: `${head} №${task.number}`,
     body: (task.workTypeTitle ?? 'Заявка').slice(0, 120),
     lockText: spec.lockText,

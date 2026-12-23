@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.34.0",
+    "version": "0.39.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -723,6 +723,38 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/me/offers": {
+      "get": {
+        "operationId": "listMyOffers",
+        "summary": "Предложенные мне заявки",
+        "description": "Предложения, на которые я ещё не ответил, по заявкам, которые никто не взял. Без квартиры, телефона и текста жителя.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.complete",
+        "responses": {
+          "200": {
+            "description": "Предложения",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOfferList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -4187,7 +4219,7 @@
       "post": {
         "operationId": "takeTask",
         "summary": "Взять задачу себе",
-        "description": "Новая задача без исполнителя из очереди службы, в которой состоит сотрудник. Становится назначенной ему.\nЕсли её уже взял или назначили другому — 409.\n",
+        "description": "Новая задача без исполнителя из очереди службы, в которой состоит сотрудник. Становится назначенной ему.\nЕсли её уже взял или назначили другому — 409. Пока идёт подбор исполнителя, свободно взять нельзя\n(409 `offers_active`): заявку принимают по предложению (`POST /tasks/{taskId}/offer/accept`).\n",
         "tags": [
           "tasks"
         ],
@@ -4213,6 +4245,210 @@
         "responses": {
           "200": {
             "description": "Задача назначена мне",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/offers": {
+      "get": {
+        "operationId": "listTaskOffers",
+        "summary": "Кому предложена заявка",
+        "description": "Предложения текущего подбора и ответы: для диспетчера, мастера и начальника службы.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Предложения",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOfferList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/offer/accept": {
+      "post": {
+        "operationId": "acceptTaskOffer",
+        "summary": "Принять предложенную заявку",
+        "description": "Кто первым принял — тому и назначена, остальные предложения отзываются. Второму — 409 `already_taken`.\nПодбор начат заново или предложение отозвано — 409 `offer_closed`. Повтор своего принятия возвращает задачу.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.complete",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Задача назначена мне",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/offer/decline": {
+      "post": {
+        "operationId": "declineTaskOffer",
+        "summary": "Отказаться от предложенной заявки",
+        "description": "Заявка сразу предлагается следующему подходящему. Отказавшемуся в этом подборе она больше не предлагается.\nОтвет — мои оставшиеся предложения.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.complete",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferDecline"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Отказ принят",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOfferList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/complexity": {
+      "put": {
+        "operationId": "setTaskComplexity",
+        "summary": "Поправить сложность заявки",
+        "description": "Диспетчер или начальник службы — для открытой заявки. null — вернуть сложность по виду работ.\nНа идущий подбор не влияет, меняет загрузку исполнителя.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.resolve",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskComplexity"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Сложность изменена",
             "content": {
               "application/json": {
                 "schema": {
@@ -8542,6 +8778,85 @@
           }
         }
       },
+      "Complexity": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3,
+        "description": "Сложность работы — 1 простая, 2 обычная, 3 сложная. Столько же весит заявка в загрузке исполнителя"
+      },
+      "MyOffer": {
+        "type": "object",
+        "description": "Предложение исполнителю до принятия: что за работа, срок, улица и дом. Квартиры, телефона и текста жителя\nздесь нет — они открываются после принятия\n",
+        "required": [
+          "taskId",
+          "number",
+          "title",
+          "serviceName",
+          "address",
+          "dueAt",
+          "complexity",
+          "offeredAt",
+          "expiresAt",
+          "expired"
+        ],
+        "properties": {
+          "taskId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string",
+            "description": "Вид работ"
+          },
+          "serviceName": {
+            "type": "string"
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Улица и дом; пусто, если дом не определён"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "complexity": {
+            "$ref": "#/components/schemas/Complexity"
+          },
+          "offeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "До этого времени предложение считается в загрузке"
+          },
+          "expired": {
+            "type": "boolean",
+            "description": "Время ответа вышло; принять ещё можно, пока заявку не взял другой"
+          }
+        }
+      },
+      "MyOfferList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Срочные сверху",
+            "items": {
+              "$ref": "#/components/schemas/MyOffer"
+            }
+          }
+        }
+      },
       "DeviceRegistration": {
         "type": "object",
         "required": [
@@ -10080,9 +10395,58 @@
           }
         }
       },
+      "OfferRules": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Правила предложения заявок в службе с доставкой on_duty (работают при `OrgSettings.taskOffers`).\nМинуты считаются от первого предложения заявки.\n",
+        "required": [
+          "count",
+          "widenMinutes",
+          "alertMinutes",
+          "minShiftMinutes",
+          "maxPending"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "default": 2,
+            "description": "Скольким исполнителям предлагать сразу"
+          },
+          "widenMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 240,
+            "default": 5,
+            "description": "Никто не принял — через столько минут предложить всем остальным подходящим на смене"
+          },
+          "alertMinutes": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 480,
+            "default": 10,
+            "description": "Никто не принял — через столько минут уведомить руководителя и диспетчера. Больше widenMinutes"
+          },
+          "minShiftMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 720,
+            "default": 60,
+            "description": "Не предлагать тому, у кого до конца смены (или начала отсутствия) осталось меньше"
+          },
+          "maxPending": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 3,
+            "description": "Не больше стольких неотвеченных предложений одному исполнителю за раз; остальные заявки ждут очереди"
+          }
+        }
+      },
       "DeliveryMode": {
         "type": "string",
-        "description": "Как новая задача доходит до исполнителя (решается настройкой каждой службы):\non_duty — сразу дежурному по графику; via_master — в очередь службы, исполнителя назначает мастер;\nmanual — в очередь службы, назначает любой с правом назначения.\nЕсли дежурного нет, задача остаётся в очереди службы с пометкой «нужен человек».\n",
+        "description": "Как новая задача доходит до исполнителя (решается настройкой каждой службы):\non_duty — сразу дежурному по графику (с настройкой `taskOffers` — предложение дежурным, `GET /me/offers`); via_master — в очередь службы, исполнителя назначает мастер;\nmanual — в очередь службы, назначает любой с правом назначения.\nЕсли дежурного нет, задача остаётся в очереди службы с пометкой «нужен человек».\n",
         "enum": [
           "on_duty",
           "via_master",
@@ -10103,6 +10467,9 @@
         "properties": {
           "escalation": {
             "$ref": "#/components/schemas/Escalation"
+          },
+          "offers": {
+            "$ref": "#/components/schemas/OfferRules"
           },
           "id": {
             "$ref": "#/components/schemas/Id"
@@ -10169,6 +10536,9 @@
           "escalation": {
             "$ref": "#/components/schemas/Escalation"
           },
+          "offers": {
+            "$ref": "#/components/schemas/OfferRules"
+          },
           "phone": {
             "type": [
               "string",
@@ -10196,6 +10566,9 @@
           },
           "escalation": {
             "$ref": "#/components/schemas/Escalation"
+          },
+          "offers": {
+            "$ref": "#/components/schemas/OfferRules"
           },
           "phone": {
             "type": [
@@ -10438,6 +10811,16 @@
           }
         }
       },
+      "WorkSpecialties": {
+        "type": "array",
+        "uniqueItems": true,
+        "maxItems": 9,
+        "description": "Кому подходит работа: достаточно одной из специальностей (`GET /people/specialties`). Пусто и работа не\nуниверсальная — подбор не идёт, заявка у человека на ручном распределении\n",
+        "items": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
       "WorkType": {
         "type": "object",
         "required": [
@@ -10447,7 +10830,10 @@
           "title",
           "dueMinutes",
           "notification",
-          "overHouse"
+          "overHouse",
+          "specialties",
+          "universal",
+          "complexity"
         ],
         "properties": {
           "id": {
@@ -10482,6 +10868,16 @@
           "overHouse": {
             "type": "boolean",
             "description": "Служба вида работ важнее участка дома"
+          },
+          "specialties": {
+            "$ref": "#/components/schemas/WorkSpecialties"
+          },
+          "universal": {
+            "type": "boolean",
+            "description": "Универсальная работа — может сделать любой исполнитель службы, специальность не нужна"
+          },
+          "complexity": {
+            "$ref": "#/components/schemas/Complexity"
           }
         }
       },
@@ -10536,6 +10932,17 @@
             "type": "boolean",
             "default": false,
             "description": "Служба вида работ важнее участка дома (например, «Запах газа» → Аварийная, даже если дом за ЖЭУ).\nБез галочки дом с участком уходит в свой участок. Явная служба запроса и приоритетная передача\nвнешней системы всё равно важнее.\n"
+          },
+          "specialties": {
+            "$ref": "#/components/schemas/WorkSpecialties"
+          },
+          "universal": {
+            "type": "boolean",
+            "default": false,
+            "description": "Универсальная работа — может сделать любой исполнитель службы, специальность не нужна"
+          },
+          "complexity": {
+            "$ref": "#/components/schemas/Complexity"
           }
         }
       },
@@ -10568,6 +10975,16 @@
           },
           "overHouse": {
             "type": "boolean"
+          },
+          "specialties": {
+            "$ref": "#/components/schemas/WorkSpecialties"
+          },
+          "universal": {
+            "type": "boolean",
+            "description": "Универсальная работа — может сделать любой исполнитель службы, специальность не нужна"
+          },
+          "complexity": {
+            "$ref": "#/components/schemas/Complexity"
           }
         }
       },
@@ -10644,6 +11061,68 @@
               "null"
             ],
             "description": "Номер исходной записи во внешней системе"
+          }
+        }
+      },
+      "DispatchState": {
+        "type": "string",
+        "description": "queued — ставится в подбор или ждёт, пока исполнители ответят на прежние предложения;\nwaiting_shift — «Ожидает начала смены»; offering — предложена исполнителям;\nalerted — никто не принял или все отказались, руководитель и диспетчер уведомлены;\nmanual — подобрать нельзя, исполнителя назначает человек\n",
+        "enum": [
+          "queued",
+          "waiting_shift",
+          "offering",
+          "alerted",
+          "manual"
+        ]
+      },
+      "DispatchReason": {
+        "type": "string",
+        "description": "Почему понадобился человек: not_accepted — никто не принял вовремя; all_declined — все отказались;\nno_candidates — смена идёт, подходящих нет; no_schedule — график не заполнен, ближайшая смена неизвестна;\nno_specialty — виду работ не указана специальность; due_before_shift — срок истечёт до начала смены;\nswitched_off — распределение выключили, пока шёл подбор\n",
+        "enum": [
+          "not_accepted",
+          "all_declined",
+          "no_candidates",
+          "no_schedule",
+          "no_specialty",
+          "due_before_shift",
+          "switched_off"
+        ]
+      },
+      "Dispatch": {
+        "type": "object",
+        "required": [
+          "state",
+          "waitingUntil",
+          "reason",
+          "pending"
+        ],
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/DispatchState"
+          },
+          "waitingUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Начало ближайшей подходящей смены (для waiting_shift)"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DispatchReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Последняя причина, по которой понадобился человек"
+          },
+          "pending": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Скольким предложена и ещё ждёт ответа"
           }
         }
       },
@@ -10949,7 +11428,25 @@
               "string",
               "null"
             ],
-            "description": "Код причины: unknown_topic — тема не распознана; no_one_on_duty — нет дежурного;\nno_area — дом не закреплён за участком (или не найден), задача у диспетчера\n"
+            "description": "Код причины: unknown_topic — тема не распознана; no_one_on_duty — нет дежурного;\nno_area — дом не закреплён за участком (или не найден), задача у диспетчера;\nпри подборе исполнителя — причина из `DispatchReason` (например, no_specialty, not_accepted)\n"
+          },
+          "dispatch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Dispatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Подбор исполнителя, пока он идёт или ждёт человека; пусто — подбора нет или он закончен"
+          },
+          "complexity": {
+            "$ref": "#/components/schemas/Complexity"
+          },
+          "complexityManual": {
+            "type": "boolean",
+            "description": "Сложность этой заявки поправил человек (`PUT /tasks/{taskId}/complexity`); иначе она по виду работ"
           },
           "residentWaiting": {
             "type": "boolean",
@@ -11316,7 +11813,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание)\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность)\n"
           },
           "actorId": {
             "oneOf": [
@@ -11375,6 +11872,28 @@
               "null"
             ],
             "description": "Уровень подъёма (для escalate)"
+          },
+          "people": {
+            "type": "array",
+            "description": "Имена — для offered, offer_declined и offers_closed",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Код причины — для offer_declined (`DeclineReason`), dispatch_alerted (`DispatchReason`) и offers_closed"
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Начало смены — для dispatch_waiting"
           },
           "changes": {
             "type": "array",
@@ -11575,6 +12094,129 @@
         "properties": {
           "expectedVersion": {
             "$ref": "#/components/schemas/ExpectedVersion"
+          }
+        }
+      },
+      "DeclineReason": {
+        "type": "string",
+        "description": "busy — занят на другой заявке; not_mine — не моя работа; no_parts — нет материалов или инструмента; shift_ends — не успею до конца смены; other — другое",
+        "enum": [
+          "busy",
+          "not_mine",
+          "no_parts",
+          "shift_ends",
+          "other"
+        ]
+      },
+      "TaskOffer": {
+        "type": "object",
+        "required": [
+          "personId",
+          "personName",
+          "status",
+          "offeredAt",
+          "expiresAt",
+          "answeredAt",
+          "reason",
+          "comment"
+        ],
+        "properties": {
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "offered — ждёт ответа; accepted — принял; declined — отказался; withdrawn — предложение отозвано",
+            "enum": [
+              "offered",
+              "accepted",
+              "declined",
+              "withdrawn"
+            ]
+          },
+          "offeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "answeredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeclineReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "TaskOfferList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Предложения текущего подбора, по времени",
+            "items": {
+              "$ref": "#/components/schemas/TaskOffer"
+            }
+          }
+        }
+      },
+      "OfferDecline": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/DeclineReason"
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "Пояснение для руководителя и диспетчера"
+          }
+        }
+      },
+      "TaskComplexity": {
+        "type": "object",
+        "required": [
+          "complexity"
+        ],
+        "properties": {
+          "complexity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Complexity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null — вернуть сложность по виду работ"
           }
         }
       },
@@ -14168,6 +14810,7 @@
           "residentAccounts",
           "meterReminders",
           "readingsExport",
+          "taskOffers",
           "houseChats",
           "houseChatReporters",
           "houseChatHazardReporters",
@@ -14264,6 +14907,11 @@
             "default": 3,
             "description": "Не больше стольких задач из одного чата в сутки; опасные проблемы — вдвое больше, чтобы лимит не скрыл аварию"
           },
+          "taskOffers": {
+            "type": "boolean",
+            "default": false,
+            "description": "Предлагать заявки дежурным исполнителям службы с доставкой on_duty (правила — в `Service.offers`): двум наименее\nзагруженным подходящим, кто первым принял — за тем и закрепится. Без галочки (по умолчанию) — прежний порядок:\nпервому дежурному. Включать только после проверки мгновенных уведомлений на настоящем телефоне: без них\nсотрудник увидит предложение с опозданием\n"
+          },
           "botHours": {
             "$ref": "#/components/schemas/BotHours"
           }
@@ -14308,6 +14956,9 @@
             "type": "boolean"
           },
           "readingsExport": {
+            "type": "boolean"
+          },
+          "taskOffers": {
             "type": "boolean"
           },
           "houseChats": {

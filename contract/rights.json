@@ -1,5 +1,5 @@
 {
-  "contract": "0.34.0",
+  "contract": "0.39.0",
   "permissions": [
     {
       "code": "self.view",
@@ -602,6 +602,13 @@
       "public": false
     },
     {
+      "operationId": "listMyOffers",
+      "method": "GET",
+      "path": "/me/offers",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
       "operationId": "registerDevice",
       "method": "PUT",
       "path": "/me/device",
@@ -1124,6 +1131,34 @@
       "method": "POST",
       "path": "/tasks/{taskId}/take",
       "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "listTaskOffers",
+      "method": "GET",
+      "path": "/tasks/{taskId}/offers",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "acceptTaskOffer",
+      "method": "POST",
+      "path": "/tasks/{taskId}/offer/accept",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "declineTaskOffer",
+      "method": "POST",
+      "path": "/tasks/{taskId}/offer/decline",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "setTaskComplexity",
+      "method": "PUT",
+      "path": "/tasks/{taskId}/complexity",
+      "permission": "tasks.resolve",
       "public": false
     },
     {

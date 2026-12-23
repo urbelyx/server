@@ -44,11 +44,12 @@ export async function sendTo(db: PoolClient, sender: Sender, people: string[], d
 
 async function handle(db: PoolClient, orgId: string, e: RecentEntry, task: PushBrief | undefined, sender: Sender, log: PushLog) {
   if (!(await claim(db, orgId, e.id))) return 0;
-  if (!task || task.quiet || SILENT.has(task.status)) return 0;
+  // Отзыв предложения убирает уведомление с телефона — нужен и по уже закрытой заявке.
+  if (!task || task.quiet || (SILENT.has(task.status) && e.action !== 'tasks.offers_closed')) return 0;
   const delivery = await deliveryFor(db, e, task);
   const to = [...new Set(delivery?.to ?? [])].filter((p) => p !== e.actorId);
   if (!delivery || to.length === 0) return 0;
-  const sent = await sendTo(db, sender, to, pushData(delivery.kind, task, delivery.level), delivery.kind, log);
+  const sent = await sendTo(db, sender, to, pushData(delivery.kind, task, delivery.level, new Date(), delivery.title), delivery.kind, log);
   await setResult(db, e.id, to.length, sent);
   return sent;
 }

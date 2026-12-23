@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { record } from '../../journal/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
+import { closeDispatch } from './dispatch.ts';
 import { dissolveGroup, groupSize, houseRequests, lockHouse, markEmergency, raiseReports } from '../repo/emergency.ts';
 
 /**
@@ -25,6 +26,8 @@ export async function checkEmergency(
   const existing = list.map((x) => x.group).find((g) => g !== null) ?? null;
   const group = await markEmergency(db, list.map((x) => x.id), existing);
   if (!group) return;
+  // Авария идёт своим порядком: предложения отзываются, заявка остаётся в очереди службы.
+  for (const x of list) await closeDispatch(db, orgId, actorId, x.id, 'emergency');
   const details = { group, count, houseId: t.houseId };
   await record(db, { orgId, actorId, action: 'tasks.possible_emergency', objectType: 'task', objectId: t.id, details });
 }

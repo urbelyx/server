@@ -31,13 +31,15 @@ export interface OrgSettings {
   houseChatWindowMinutes: number;
   /** Не больше стольких задач из одного чата в сутки. */
   houseChatDailyTasks: number;
+  /** Предлагать заявки дежурным исполнителям (доставка on_duty). Выключено, пока не проверены уведомления на телефоне. */
+  taskOffers: boolean;
   /** Часы приёма заявок ботом. */
   botHours: BotHours;
 }
 
 export const DEFAULTS: OrgSettings = { honorDispatcherClosed: false, emergencyThreshold: 3, emergencyWindowMinutes: 60, secondFactorRoles: [],
   messengerLogin: false, aiSuggestions: false, residentReplies: false, residentAi: false, residentAccounts: false, meterReminders: false, readingsExport: false,
-  houseChats: false, houseChatReporters: 3, houseChatHazardReporters: 2, houseChatWindowMinutes: 120, houseChatDailyTasks: 3, botHours: DEFAULT_HOURS };
+  houseChats: false, houseChatReporters: 3, houseChatHazardReporters: 2, houseChatWindowMinutes: 120, houseChatDailyTasks: 3, taskOffers: false, botHours: DEFAULT_HOURS };
 
 /** Настройка → столбец core.org_settings. */
 const COLUMNS: Record<keyof OrgSettings, string> = {
@@ -45,7 +47,7 @@ const COLUMNS: Record<keyof OrgSettings, string> = {
   secondFactorRoles: 'second_factor_roles', messengerLogin: 'messenger_login', aiSuggestions: 'ai_suggestions', residentReplies: 'resident_replies',
   residentAi: 'resident_ai', residentAccounts: 'resident_accounts', meterReminders: 'meter_reminders', readingsExport: 'readings_export',
   houseChats: 'house_chats', houseChatReporters: 'house_chat_reporters', houseChatHazardReporters: 'house_chat_hazard_reporters',
-  houseChatWindowMinutes: 'house_chat_window_minutes', houseChatDailyTasks: 'house_chat_daily_tasks', botHours: 'bot_hours',
+  houseChatWindowMinutes: 'house_chat_window_minutes', houseChatDailyTasks: 'house_chat_daily_tasks', taskOffers: 'task_offers', botHours: 'bot_hours',
 };
 const KEYS = Object.keys(COLUMNS) as (keyof OrgSettings)[];
 

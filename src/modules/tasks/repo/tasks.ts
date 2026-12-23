@@ -1,5 +1,6 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { FIELD_WORK_JSON } from './field-work.ts';
+import type { DispatchReason, DispatchState } from '../service/dispatch-rules.ts';
 import type { TaskStatus } from '../service/rules.ts';
 
 export interface TaskAddress {
@@ -55,6 +56,11 @@ export interface Task {
   createdAt: string;
   closedAt: string | null;
   fieldWork: unknown;
+  /** Подбор исполнителя, пока он идёт или ждёт человека. */
+  dispatch: { state: DispatchState; waitingUntil: string | null; reason: DispatchReason | null; pending: number } | null;
+  complexity: number;
+  /** Сложность поправил человек. */
+  complexityManual: boolean;
 }
 
 // Имена — подзапросами, а не соединением: так строка блокируется только в core.tasks, а отборы списка не двусмысленны.
@@ -73,14 +79,19 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   due_at as "dueAt", received_at as "receivedAt", emergency_group as "emergencyGroup", external_due_at as "externalDueAt",
   external_state as "externalState", result_note as "resultNote", resolution_kind as resolution,
   cancel_reason as "cancelReason", return_reason as "returnReason", transfer_reason as "transferReason",
-  created_at as "createdAt", closed_at as "closedAt", ${FIELD_WORK_JSON} as "fieldWork"
+  created_at as "createdAt", closed_at as "closedAt", ${FIELD_WORK_JSON} as "fieldWork",
+  coalesce(complexity, (select w.complexity from core.work_types w where w.id = core.tasks.work_type_id), 2)::int as complexity,
+  complexity is not null as "complexityManual",
+  (select json_build_object('state', d.state, 'waitingUntil', d.waiting_until, 'reason', d.reason, 'pending',
+     (select count(*)::int from core.task_offers o where o.task_id = d.task_id and o.status = 'offered'))
+   from core.task_dispatch d where d.task_id = core.tasks.id and d.state <> 'closed') as dispatch
   from core.tasks`;
 
 export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
   | 'emergencyGroup' | 'quiet' | 'residentWaiting' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'cancelReason'
-  | 'returnReason' | 'transferReason' | 'fieldWork'
+  | 'returnReason' | 'transferReason' | 'fieldWork' | 'dispatch' | 'complexity' | 'complexityManual'
 > & {
   createdAt: string;
   aiCreated?: boolean;
@@ -207,6 +218,11 @@ export async function setTransfer(db: Queryable, id: string, t: Transfer): Promi
      where id = $1`,
     [id, t.serviceId, t.workTypeId, t.title, t.dueAt, t.status, t.assigneeId, t.needsAttention, t.attentionReason, t.reason],
   );
+}
+
+/** Сложность одной заявки; null — вернуть по виду работ. Версию не меняет: чужое открытое действие не сбивается. */
+export async function setComplexity(db: Queryable, id: string, value: number | null): Promise<void> {
+  await db.query(`update core.tasks set complexity = $2, updated_at = now() where id = $1`, [id, value]);
 }
 
 /** Отметка «житель написал»: версию задачи не меняет — чужое открытое действие не сбивается. */
