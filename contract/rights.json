@@ -1322,6 +1322,83 @@
       "public": false
     },
     {
+      "operationId": "listTaskReports",
+      "method": "GET",
+      "path": "/tasks/{taskId}/reports",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "createTaskReport",
+      "method": "POST",
+      "path": "/tasks/{taskId}/reports",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "listReports",
+      "method": "GET",
+      "path": "/task-reports",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "getReport",
+      "method": "GET",
+      "path": "/task-reports/{reportId}",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "getReportPhoto",
+      "method": "GET",
+      "path": "/task-reports/{reportId}/photos/{photoId}",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "putReportPhoto",
+      "method": "PUT",
+      "path": "/task-reports/{reportId}/photos/{photoId}",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "confirmReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/confirm",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "takeOverReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/take-over",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "addReportOpinion",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/opinion",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "acceptReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/accept",
+      "permission": "tasks.confirm",
+      "public": false
+    },
+    {
+      "operationId": "rejectReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/reject",
+      "permission": "tasks.confirm",
+      "public": false
+    },
+    {
       "operationId": "assignTask",
       "method": "POST",
       "path": "/tasks/{taskId}/assign",
