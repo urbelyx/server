@@ -7072,7 +7072,7 @@
       "post": {
         "operationId": "createAgreement",
         "summary": "Записать договорённость",
-        "description": "`performer=us` — наша служба работает на домах партнёра: обычные заявки по этим домам и видам работ идут ей.\n`performer=partner` — работу делает партнёр: диспетчер видит его в карточке, а при `handoverAllowed` может передать ему обращение.\nЗаписанная договорённость не правится: её закрывают датой и заводят новую, чтобы история осталась.\n",
+        "description": "`performer=us` — наша служба работает на домах партнёра: обычные заявки по этим домам и видам работ идут ей.\nБез `partnerId` — то же для своих домов: такая запись важнее участка из карточки дома, но не важнее передачи в Аварийную и Электрослужбу.\n`performer=partner` — работу делает партнёр: диспетчер видит его в карточке, а при `handoverAllowed` может передать ему обращение.\nЗаписанная договорённость не правится: её закрывают датой и заводят новую, чтобы история осталась.\n",
         "tags": [
           "partners"
         ],
@@ -15255,10 +15255,21 @@
             "$ref": "#/components/schemas/Id"
           },
           "partnerId": {
-            "$ref": "#/components/schemas/Id"
+            "description": "Пусто — наша организация",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "partnerTitle": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "performer": {
             "type": "string",
@@ -15631,7 +15642,6 @@
       "AgreementInput": {
         "type": "object",
         "required": [
-          "partnerId",
           "performer",
           "houses",
           "basis",
@@ -15639,7 +15649,15 @@
         ],
         "properties": {
           "partnerId": {
-            "$ref": "#/components/schemas/Id"
+            "description": "Чьи дома; при `performer=partner` — кто работает. Пусто — наша организация, наша служба на своих домах (нужны `performer=us` и `serviceId`, дома `own` или `listed`)",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "performer": {
             "type": "string",

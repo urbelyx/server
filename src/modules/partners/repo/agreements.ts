@@ -5,8 +5,9 @@ const TODAY = `(now() at time zone '${process.env.ORG_TIME_ZONE ?? 'Asia/Yekater
 
 export interface Agreement {
   id: string;
-  partnerId: string;
-  partnerTitle: string;
+  /** null — наша организация: наша служба на своих домах. */
+  partnerId: string | null;
+  partnerTitle: string | null;
   performer: 'us' | 'partner';
   serviceId: string | null;
   houses: 'partner' | 'own' | 'listed';
@@ -23,13 +24,13 @@ const SELECT = `select a.id, a.partner_id as "partnerId", p.title as "partnerTit
   a.house_ids as "houseIds", a.work_type_ids as "workTypeIds", a.emergency_only as "emergencyOnly",
   a.handover_allowed as "handoverAllowed", a.basis, to_char(a.valid_from, 'YYYY-MM-DD') as "validFrom",
   to_char(a.valid_to, 'YYYY-MM-DD') as "validTo"
-  from core.service_agreements a join core.partner_orgs p on p.id = a.partner_id`;
+  from core.service_agreements a left join core.partner_orgs p on p.id = a.partner_id`;
 
 /** Новые сверху. current — только действующие сегодня и только с организациями не из архива. */
 export async function listAgreements(db: Queryable, f: { partnerId?: string; current?: boolean } = {}): Promise<Agreement[]> {
   const { rows } = await db.query<Agreement>(
     `${SELECT} where ($1::uuid is null or a.partner_id = $1)
-       and (not $2::boolean or (p.active and a.valid_from <= ${TODAY} and (a.valid_to is null or a.valid_to >= ${TODAY})))
+       and (not $2::boolean or ((p.id is null or p.active) and a.valid_from <= ${TODAY} and (a.valid_to is null or a.valid_to >= ${TODAY})))
      order by a.valid_from desc, a.created_at desc, a.id`,
     [f.partnerId ?? null, f.current ?? false],
   );

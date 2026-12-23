@@ -27,7 +27,8 @@ create unique index partner_orgs_title on core.partner_orgs (org_id, lower(title
 create table core.service_agreements (
   id uuid primary key default gen_random_uuid(),
   org_id uuid not null references core.organizations (id),
-  partner_id uuid not null,
+  -- null — наша организация: наша служба на своих домах.
+  partner_id uuid,
   -- us — наша служба работает на этих домах; partner — работу делает партнёр.
   performer text not null check (performer in ('us', 'partner')),
   service_id uuid,
@@ -48,7 +49,8 @@ create table core.service_agreements (
   check (valid_to is null or valid_to >= valid_from),
   check ((houses = 'listed') = (cardinality(house_ids) > 0)),
   check (performer = 'us' or service_id is null),
-  check (performer = 'partner' or not handover_allowed)
+  check (performer = 'partner' or not handover_allowed),
+  check (partner_id is not null or (performer = 'us' and service_id is not null and houses in ('own', 'listed')))
 );
 create index service_agreements_partner on core.service_agreements (org_id, partner_id);
 

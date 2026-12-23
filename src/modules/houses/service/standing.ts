@@ -55,18 +55,19 @@ export interface HousePlace {
 }
 
 /**
- * Куда идёт обычная заявка по дому. Своя и чужая действующие записи сразу — всегда диспетчеру. Чужой дом: договорённость «работаем мы»,
+ * Куда идёт обычная заявка по дому. Свой дом: наша служба по записи на этот вид работ, иначе участок из карточки. Своя и чужая действующие записи сразу — всегда диспетчеру. Чужой дом: договорённость «работаем мы»,
  * иначе при включённом запрете (foreign_to_dispatcher) — диспетчеру, при выключенном — участок из карточки, как раньше.
  */
 export async function placeOfHouse(db: Queryable, houseId: string | null, workTypeId: string | null): Promise<HousePlace> {
   if (!houseId) return (await houseScope(db))?.foreignToDispatcher ? { serviceId: null, attention: 'house_unclear' } : { serviceId: null };
   const s = await houseStanding(db, houseId);
   const card = async () => s.serviceId ?? (await serviceOfHouse(db, houseId));
-  if (s.kind === 'own') return { serviceId: await card() };
+  const ours = async () => (await servingAt(db, s, workTypeId)).find((a) => a.performer === 'us' && !a.emergencyOnly);
+  if (s.kind === 'own') return { serviceId: (await ours())?.serviceId ?? (await card()) };
   if (s.conflict) return { serviceId: null, attention: 'house_unclear' };
   if (s.kind === 'foreign') {
-    const ours = (await servingAt(db, s, workTypeId)).find((a) => a.performer === 'us' && !a.emergencyOnly);
-    if (ours) return { serviceId: ours.serviceId ?? (await card()) };
+    const agreed = await ours();
+    if (agreed) return { serviceId: agreed.serviceId ?? (await card()) };
   }
   if (!s.scope?.foreignToDispatcher) return { serviceId: await card() };
   return { serviceId: null, attention: s.kind === 'foreign' ? 'foreign_house' : 'house_unclear' };

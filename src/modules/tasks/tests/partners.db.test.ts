@@ -178,3 +178,32 @@ describe.skipIf(!url)('одна наша служба на домах друго
     expect((await agree({ houses: 'listed', houseIds: ['00000000-0000-4000-8000-000000000000'] })).status).toBe(400);
   });
 });
+
+describe.skipIf(!url)('свой дом: службу можно задать для вида работ и срока', () => {
+  const ours = (b: object) => agree({ partnerId: null, performer: 'us', serviceId: id.avar, houses: 'listed', houseIds: [house.own2], workTypeIds: [id.door], ...b });
+
+  it('свой вид работ идёт указанной службе, остальное — участку; после срока всё как раньше', async () => {
+    const a = await ours({});
+    expect(a.body).toMatchObject({ partnerId: null, partnerTitle: null, serviceId: id.avar });
+    expect(await create(house.own2!, id.door)).toMatchObject({ serviceId: id.avar, needsAttention: false });
+    expect(await create(house.own2!)).toMatchObject({ serviceId: id.z1 });
+    // На чужой дом запись своей организации не действует.
+    expect(await create(house.uk!, id.door)).toMatchObject({ attentionReason: 'foreign_house' });
+    const s = (await call('disp', 'GET', `/houses/${house.own2}/standing?workTypeId=${id.door}`)).body;
+    expect(s).toMatchObject({ kind: 'own', serviceId: id.z1, serving: [{ id: a.body.id }] });
+    await call('admin', 'POST', `/agreements/${a.body.id}/end`, { validTo: day(-2) });
+    expect(await create(house.own2!, id.door)).toMatchObject({ serviceId: id.z1 });
+  });
+
+  it('договорённость с другой организацией свой дом не перехватывает', async () => {
+    const a = (await ours({ partnerId: id.uk, workTypeIds: null })).body;
+    expect(await create(house.own2!)).toMatchObject({ serviceId: id.z1 });
+    await call('admin', 'POST', `/agreements/${a.id}/end`, { validTo: day(0) });
+  });
+
+  it('без службы, с чужим исполнителем или «домами организации» не записывается', async () => {
+    expect((await ours({ serviceId: null })).status).toBe(400);
+    expect((await ours({ performer: 'partner', serviceId: null })).status).toBe(400);
+    expect((await ours({ houses: 'partner', houseIds: [] })).status).toBe(400);
+  });
+});
