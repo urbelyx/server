@@ -1,9 +1,11 @@
 // Кто сейчас отвечает за службу: начальник, заместители, кто принимает работу (решения владельца 23.12).
 import type { PoolClient } from 'pg';
 import type { Queryable } from '../../../db/pool.ts';
-import { hasPermission, type Principal, type StandInKind } from '../../rights/index.ts';
+import { grantsForRoles, hasPermission, powersWith, roleCodes, type HeldPower, type Principal } from '../../rights/index.ts';
 import { absentAt, type AbsenceKind } from '../repo/absences.ts';
+import { byRoles, inForce } from '../repo/delegations.ts';
 import * as repo from '../repo/stand-ins.ts';
+import { STAND_IN_KINDS } from './delegations.ts';
 import { getVisible } from './services.ts';
 
 export interface ResponsiblePerson {
@@ -27,7 +29,7 @@ export interface DutyChain {
  */
 export async function dutyChain(db: Queryable, serviceId: string, at = new Date().toISOString()): Promise<DutyChain> {
   const members = await repo.membersOf(db, serviceId);
-  const named = await repo.standInsAt(db, serviceId, at);
+  const named = await inForce(db, { serviceId }, at);
   const order = await repo.deputyOrder(db, serviceId);
   const absent = await absentAt(db, [...new Set([...members, ...named, ...order].map((p) => p.personId))], at);
   const person = (p: repo.Candidate): ResponsiblePerson => {
@@ -46,17 +48,49 @@ export async function dutyChain(db: Queryable, serviceId: string, at = new Date(
   return { chiefs, deputies, acceptors };
 }
 
-/** Замещения человека сейчас — вместе с ролями это его права (вход, http/authenticate.ts). */
-export async function standInsOf(db: Queryable, personId: string): Promise<{ serviceId: string; kind: StandInKind }[]> {
-  const rows = await repo.dutiesOf(db, personId, new Date().toISOString());
-  const result: { serviceId: string; kind: StandInKind }[] = [];
-  for (const r of rows) {
-    if (r.kind) result.push({ serviceId: r.serviceId, kind: r.kind });
-    else if ((await dutyChain(db, r.serviceId)).deputies.some((p) => p.automatic && p.personId === personId)) {
-      result.push({ serviceId: r.serviceId, kind: 'deputy' });
-    }
+/** Полномочия начальников службы, которые на время замещения получает и заместитель (на всю организацию — нет). */
+async function chiefPowers(db: Queryable, serviceId: string, chain: DutyChain, at: string): Promise<string[]> {
+  const chiefs = new Set(chain.chiefs.map((p) => p.personId));
+  const held = (await inForce(db, { serviceId }, at)).filter((p) => p.serviceId === serviceId && chiefs.has(p.personId));
+  return [...new Set(held.map((p) => p.kind).filter((k) => !STAND_IN_KINDS.includes(k)))];
+}
+
+/** Именные полномочия человека сейчас — вместе с ролями это его права (вход, http/authenticate.ts). */
+export async function standInsOf(db: Queryable, personId: string): Promise<HeldPower[]> {
+  const at = new Date().toISOString();
+  const result: HeldPower[] = (await inForce(db, { personId }, at)).map(({ serviceId, kind }) => ({ serviceId, kind }));
+  const deputyIn = result.filter((p) => p.kind === 'deputy').map((p) => p.serviceId!);
+  for (const serviceId of new Set([...deputyIn, ...(await repo.orderedIn(db, personId))])) {
+    const chain = await dutyChain(db, serviceId, at);
+    if (!chain.deputies.some((p) => p.personId === personId)) continue;
+    if (!deputyIn.includes(serviceId)) result.push({ serviceId, kind: 'deputy' });
+    for (const kind of await chiefPowers(db, serviceId, chain, at)) result.push({ serviceId, kind });
   }
   return result;
+}
+
+export interface Holder extends ResponsiblePerson {
+  /** role — по роли, delegation — поимённо, deputy — как заместитель начальника. */
+  via: 'role' | 'delegation' | 'deputy';
+}
+
+/** Кто в момент at имеет право в службе и доступен ли. Для приёмки работ — dutyChain: там правила строже роли. */
+export async function holdersOf(db: Queryable, permission: string, serviceId: string, at = new Date().toISOString()): Promise<Holder[]> {
+  const rolesFor = (scope: string) => roleCodes().filter((r) => grantsForRoles([r]).some((g) => g.permission === permission && g.scope === scope));
+  const kinds = powersWith(permission);
+  const chain = await dutyChain(db, serviceId, at);
+  const inherited = kinds.includes('deputy') || (await chiefPowers(db, serviceId, chain, at)).some((k) => kinds.includes(k));
+  const found = [
+    ...(await inForce(db, { serviceId }, at)).filter((p) => kinds.includes(p.kind) && p.kind !== 'deputy').map((p) => ({ ...p, via: 'delegation' as const })),
+    ...(inherited ? chain.deputies : []).map((p) => ({ ...p, via: 'deputy' as const })),
+    ...(await byRoles(db, serviceId, rolesFor('org'), rolesFor('service'))).map((p) => ({ ...p, via: 'role' as const })),
+  ];
+  const absent = await absentAt(db, [...new Set(found.map((p) => p.personId))], at);
+  const seen = new Set<string>();
+  return found.filter((p) => !seen.has(p.personId) && seen.add(p.personId)).map(({ personId, personName, via }) => {
+    const reason = absent.get(personId) ?? null;
+    return { personId, personName, available: reason === null, reason, via };
+  });
 }
 
 /** Дежурные диспетчеры; смена не заполнена — все доступные, onDuty: false. */

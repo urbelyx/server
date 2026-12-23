@@ -4,6 +4,7 @@ import { schemaFor } from '../../../http/schema.ts';
 import type { ServiceFields } from '../repo/services.ts';
 import * as duty from '../service/duty.ts';
 import { absenceRoutes } from './absences.ts';
+import { delegationRoutes } from './delegations.ts';
 import { standInRoutes } from './stand-ins.ts';
 import * as services from '../service/services.ts';
 
@@ -26,6 +27,7 @@ export async function servicesRoutes(app: FastifyInstance, ctx: ModuleContext): 
   dutyRoutes(app, ctx);
   absenceRoutes(app, ctx);
   standInRoutes(app, ctx);
+  delegationRoutes(app, ctx);
 }
 
 function dutyRoutes(app: FastifyInstance, ctx: ModuleContext): void {
