@@ -18,10 +18,12 @@ export const ACTIONS = [
 
 const ids = (list: StaffRef[]) => list.map((p) => p.id);
 
-/** Мастера и начальники службы с правом (назначать, принимать работу). */
+/** Мастера, начальники и заместители службы с правом (назначать, принимать работу). */
 async function leads(db: PoolClient, serviceId: string, permission: string): Promise<string[]> {
   const staff = await staffOfService(db, serviceId);
-  return ids(staff.filter((p) => (p.position === 'master' || p.position === 'chief') && hasPermission(p.roles, permission)));
+  const own = ids(staff.filter((p) => (p.position === 'master' || p.position === 'chief') && hasPermission(p.roles, permission)));
+  const deputies = (await dutyChain(db, serviceId)).deputies.filter((p) => p.available).map((p) => p.personId);
+  return [...new Set([...own, ...deputies])];
 }
 
 /** Новая задача или новая служба: есть исполнитель — ему; нет — тем, кто назначает в службе. */

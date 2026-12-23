@@ -8,6 +8,8 @@ create table core.delegations (
   service_id uuid,
   person_id uuid not null,
   kind text not null check (kind ~ '^[a-z][a-z0-9_.]{1,63}$'),
+  -- Разрешено передать заместителю начальника на время замещения; на всю организацию — никогда.
+  to_deputy boolean not null default false,
   starts_at timestamptz not null,
   ends_at timestamptz,
   reason text not null check (length(reason) between 1 and 200),
@@ -17,6 +19,7 @@ create table core.delegations (
   ended_by uuid,
   end_reason text check (length(end_reason) between 1 and 200),
   check (service_id is not null or kind not in ('deputy', 'acceptance')),
+  check (service_id is not null or not to_deputy),
   check (ends_at is null or ends_at > starts_at),
   check ((ended_at is null) = (ended_by is null) and (ended_at is null) = (end_reason is null)),
   foreign key (org_id, service_id) references core.services (org_id, id),

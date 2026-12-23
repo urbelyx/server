@@ -3126,7 +3126,7 @@
       "post": {
         "operationId": "createDelegation",
         "summary": "Дать именное полномочие",
-        "description": "Только с охватом org. Себе — нельзя: 403 `own_rights`. Состоять в службе не нужно, если вид этого не требует.\nНеизвестный вид — 400 `unknown_kind`; недопустимый охват — 400 `bad_scope`.\nЗаместителя и приёмку назначают через `/services/{serviceId}/stand-ins`: здесь 400 `use_stand_ins`.\n",
+        "description": "Только с охватом org. Себе — нельзя: 403 `own_rights`. Состоять в службе не нужно, если вид этого не требует.\nНеизвестный вид — 400 `unknown_kind`; недопустимый охват — 400 `bad_scope`.\n`toDeputy` вместе с `serviceId: null` — 400 `org_not_transferable`: на всю организацию заместителю не передаётся.\nЗаместителя и приёмку назначают через `/services/{serviceId}/stand-ins`: здесь 400 `use_stand_ins`.\n",
         "tags": [
           "people"
         ],
@@ -11854,6 +11854,7 @@
           "personId",
           "personName",
           "kind",
+          "toDeputy",
           "state",
           "startsAt",
           "endsAt",
@@ -11880,6 +11881,10 @@
           },
           "kind": {
             "type": "string"
+          },
+          "toDeputy": {
+            "type": "boolean",
+            "description": "Переходит заместителю на время замещения"
           },
           "state": {
             "type": "string",
@@ -11984,6 +11989,11 @@
             "type": "string",
             "format": "date-time",
             "description": "Нет — бессрочно"
+          },
+          "toDeputy": {
+            "type": "boolean",
+            "default": false,
+            "description": "Разрешить передачу заместителю начальника на время замещения. Только для полномочия в службе"
           },
           "reason": {
             "$ref": "#/components/schemas/Reason"
@@ -12397,7 +12407,8 @@
           },
           "details": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "description": "`deputyIn` — номера служб, где сотрудник сделал это как заместитель начальника. Нет поля — действовал по своим правам.\n"
           }
         }
       },

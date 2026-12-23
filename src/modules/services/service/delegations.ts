@@ -16,6 +16,7 @@ export interface DelegationInput {
   serviceId: string | null;
   startsAt?: string;
   endsAt?: string;
+  toDeputy?: boolean;
   reason: string;
 }
 
@@ -36,13 +37,16 @@ function checkKind(input: DelegationInput): void {
   if (!spec.scopes.includes(input.serviceId ? 'service' : 'org')) {
     throw new HttpError(400, 'bad_scope', input.serviceId ? 'Это полномочие даётся только на всю организацию' : 'Укажите службу');
   }
+  if (input.toDeputy && !input.serviceId) {
+    throw new HttpError(400, 'org_not_transferable', 'Полномочие на всю организацию заместителю не передаётся');
+  }
 }
 
 export async function create(db: PoolClient, me: Principal, input: DelegationInput): Promise<repo.Delegation> {
   ensureOrg(me);
   if (input.personId === me.userId) throw ownRights();
   checkKind(input);
-  const row = { serviceId: input.serviceId, personId: input.personId, kind: input.kind, ...period(input), reason: reasonOf(input.reason) };
+  const row = { serviceId: input.serviceId, personId: input.personId, kind: input.kind, toDeputy: input.toDeputy ?? false, ...period(input), reason: reasonOf(input.reason) };
   if (row.serviceId && !(await getService(db, row.serviceId))) throw notFound();
   const person = await repo.lockPerson(db, row.personId, row.serviceId);
   if (!person) throw notFound();
