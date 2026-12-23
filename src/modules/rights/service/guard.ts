@@ -4,6 +4,12 @@ import { scopeOf } from './scope.ts';
 export type Position = 'worker' | 'master' | 'chief';
 export type StandInKind = 'deputy' | 'acceptance';
 
+/** Именное полномочие: вид из rights/stand-ins.yaml договора и где действует (null — вся организация). */
+export interface HeldPower {
+  serviceId: string | null;
+  kind: string;
+}
+
 /** Кто делает запрос: сотрудник организации. Заполняется при входе (src/http/authenticate.ts). */
 export interface Principal {
   userId: string;
@@ -11,8 +17,8 @@ export interface Principal {
   name: string;
   roles: string[];
   memberships: { serviceId: string; serviceName?: string; position: Position }[];
-  /** Действующие замещения: права в этих службах сверх ролей. */
-  standIns?: { serviceId: string; kind: StandInKind }[];
+  /** Действующие именные полномочия сверх ролей. serviceId null — вся организация. */
+  standIns?: HeldPower[];
   /** Логин входа по паролю (для «кто я»). */
   login?: string | null;
   /** Номер входа — чтобы выход закрывал именно его. */

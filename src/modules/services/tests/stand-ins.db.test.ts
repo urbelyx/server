@@ -101,7 +101,7 @@ describe.skipIf(!url)('заместитель', () => {
     const s = await standIn('hr', { personId: ids.senior, kind: 'deputy', startsAt: later(DAY), endsAt: later(2 * DAY) });
     expect(s.body.state).toBe('planned');
     expect(await confirm('senior', id)).toBe(403);
-    await t.admin.query(`update core.stand_ins set starts_at = now() - interval '2 days', ends_at = now() - interval '1 minute' where id = $1`, [s.body.id]);
+    await t.admin.query(`update core.delegations set starts_at = now() - interval '2 days', ends_at = now() - interval '1 minute' where id = $1`, [s.body.id]);
     expect(await confirm('senior', id)).toBe(403);
     const history = (await call('hr', 'GET', `/services/${ids.svc}/stand-ins`)).body.items;
     expect(history.find((x: { id: string }) => x.id === s.body.id).state).toBe('ended');
@@ -128,7 +128,7 @@ describe.skipIf(!url)('кто назначает', () => {
 
   it('в журнале — автор, основание, срок и прежние полномочия', async () => {
     const items = (await call('admin', 'GET', '/journal?action=standins.created')).body.items;
-    expect(items[0]).toMatchObject({ actorId: expect.any(String), details: { reason, before: { roles: ['worker'], position: 'worker', standIns: [] } } });
+    expect(items[0]).toMatchObject({ actorId: expect.any(String), details: { reason, before: { roles: ['worker'], position: 'worker', delegations: [] } } });
     expect(items[0].details.endsAt).toBeTruthy();
   });
 });
