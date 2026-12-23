@@ -1,5 +1,6 @@
 // Назначение заместителей и поручение приёмки (решения владельца 23.12, договор 0.36.0).
 import type { PoolClient } from 'pg';
+import { dbNow } from '../../../db/clock.ts';
 import { conflict, forbidden, HttpError, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { allowsService, scopeOf, type Principal, type StandInKind } from '../../rights/index.ts';
@@ -58,9 +59,9 @@ export async function create(db: PoolClient, me: Principal, serviceId: string, i
   const reason = reasonOf(input.reason);
   await repo.lockService(db, serviceId);
   const member = await checkPerson(db, serviceId, input, full);
-  const row = { serviceId, personId: input.personId, kind: input.kind, ...period(input), reason };
+  const row = { serviceId, personId: input.personId, kind: input.kind, ...(await period(db, input)), reason };
   if (await overlaps(db, row)) throw conflict('Такое назначение на этот срок уже есть', 'already_assigned');
-  const held = (await inForce(db, { personId: input.personId }, new Date().toISOString())).map(({ kind, serviceId: at }) => ({ kind, serviceId: at }));
+  const held = (await inForce(db, { personId: input.personId }, await dbNow(db))).map(({ kind, serviceId: at }) => ({ kind, serviceId: at }));
   const id = await insertDelegation(db, me.orgId, me.userId, row);
   const before = { roles: member.roles, position: member.position, delegations: held };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'standins.created', objectType: 'delegation', objectId: id, details: { ...row, before } });
