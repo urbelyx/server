@@ -2,7 +2,8 @@
 // заблокированном экране). В уведомлении нет адреса, телефона, имени и текста жителя — только номер и вид работ.
 import type { PushBrief } from '../../tasks/index.ts';
 
-export type PushKind = 'assigned' | 'unassigned' | 'returned' | 'review' | 'escalated' | 'emergency' | 'login_request' | 'device_pending' | 'resident_reply';
+export type PushKind = 'assigned' | 'unassigned' | 'returned' | 'review' | 'escalated' | 'emergency' | 'login_request' | 'device_pending' | 'resident_reply'
+  | 'handover_request' | 'handover_dispute' | 'handover_moved' | 'handover_kept';
 
 interface Spec {
   title: string;
@@ -19,6 +20,10 @@ export const KINDS: Record<PushKind, Spec> = {
   review: { title: 'Заявка выполнена — проверьте', lockText: 'Ждёт проверки', highPriority: false, ttlSeconds: 24 * HOUR },
   escalated: { title: 'Заявку никто не взял', lockText: 'Заявка ждёт', highPriority: true, ttlSeconds: 12 * HOUR },
   emergency: { title: 'Похоже на аварию', lockText: 'Возможная авария', highPriority: true, ttlSeconds: 2 * HOUR },
+  handover_request: { title: 'Просят принять заявку', lockText: 'Просят принять заявку', highPriority: true, ttlSeconds: 2 * HOUR },
+  handover_dispute: { title: 'Решите, чья заявка', lockText: 'Спор между службами', highPriority: true, ttlSeconds: 12 * HOUR },
+  handover_moved: { title: 'Заявку передали другой службе', lockText: 'Заявку передали', highPriority: true, ttlSeconds: 24 * HOUR },
+  handover_kept: { title: 'Заявка осталась у вашей службы', lockText: 'Заявка осталась у вас', highPriority: false, ttlSeconds: 12 * HOUR },
   // Вид и канал «Ответы жителей» в приложении уже есть.
   resident_reply: { title: 'Житель написал по заявке', lockText: 'Сообщение жителя', highPriority: true, ttlSeconds: 24 * HOUR },
   login_request: { title: 'Вход в панель', lockText: 'Вход в панель', highPriority: true, ttlSeconds: 120 },

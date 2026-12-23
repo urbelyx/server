@@ -4,6 +4,7 @@ import { conflict, forbidden } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { namesOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
+import { isFormerAssignee } from '../repo/handovers.ts';
 import { insertNote, notesOf, type NoteRow } from '../repo/notes.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, canView } from './access.ts';
@@ -25,12 +26,20 @@ export async function listNotes(db: PoolClient, me: Principal, taskId: string) {
 /** Промежуточный отчёт: статус и версия задачи не меняются, в журнал — только номер записи. */
 export async function addProgress(db: PoolClient, me: Principal, taskId: string, text: string) {
   const task = await repo.getTaskForUpdate(db, taskId);
+  // Задачу передали другой службе, пока работа шла: прежний исполнитель может дописать, что успел сделать.
+  if (task && !allows(me, 'tasks.complete', task) && task.status !== 'cancelled' && (await isFormerAssignee(db, taskId, me.userId))) {
+    return keepProgress(db, me, taskId, text);
+  }
   if (!task || !canView(me, task)) throw await notVisible(db, me, task);
   // Пишет исполнитель (tasks.complete) или проверяющий — мастер, начальник участка (tasks.confirm).
   if (!allows(me, 'tasks.complete', task) && !allows(me, 'tasks.confirm', task)) throw forbidden();
   if (!['assigned', 'in_progress'].includes(task.status)) {
     throw conflict('Отчёт можно добавить только к задаче в работе', 'wrong_status');
   }
+  return keepProgress(db, me, taskId, text);
+}
+
+async function keepProgress(db: PoolClient, me: Principal, taskId: string, text: string) {
   const note = await insertNote(db, { orgId: me.orgId, taskId, authorId: me.userId, kind: 'progress', text });
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.note', objectType: 'task', objectId: taskId, details: { noteId: note.id } });
   return (await named(db, [note]))[0]!;

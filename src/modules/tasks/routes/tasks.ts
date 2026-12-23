@@ -7,6 +7,7 @@ import { edit, type EditInput } from '../service/edit.ts';
 import * as tasks from '../service/tasks.ts';
 import { acting, opts } from './common.ts';
 import { flowRoutes } from './flow.ts';
+import { handoverRoutes } from './handovers.ts';
 import { photoRoutes } from './photos.ts';
 import { suggestionRoutes } from './suggestions.ts';
 
@@ -28,6 +29,7 @@ export async function tasksRoutes(app: FastifyInstance, ctx: ModuleContext): Pro
   );
   actionRoutes(app, ctx);
   flowRoutes(app, ctx);
+  handoverRoutes(app, ctx);
   photoRoutes(app, ctx);
   suggestionRoutes(app, ctx);
 }

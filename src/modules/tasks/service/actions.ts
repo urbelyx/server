@@ -6,6 +6,7 @@ import type { Principal } from '../../rights/index.ts';
 import { acceptedAs } from '../../services/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { canAccept, canTake, canView, ensure } from './access.ts';
+import { closeOpen } from './handover-note.ts';
 import { notVisible } from './moved.ts';
 import { keepNote } from './notes.ts';
 import { fieldWorkOf, saveResult } from '../repo/field-work.ts';
@@ -24,6 +25,9 @@ const PERMISSION: Record<Exclude<Action, 'take'>, string> = {
 
 /** «Тихая» задача из прошлого — только учёт: в работу её не отдать, отменить можно. */
 const QUIET_ALLOWED: Action[] = ['cancel'];
+
+/** Работа сдана или задача закрыта: просьба о передаче другой службе теряет смысл. */
+const FINAL: repo.Task['status'][] = ['done', 'closed', 'cancelled'];
 
 /** Задачу уже изменил другой: человек видел старую версию. */
 export function checkVersion(task: repo.Task, expected: number | undefined): void {
@@ -72,6 +76,7 @@ async function act(
   const status = nextStatus(action, task.status);
   const extra = await change(task);
   await repo.updateTask(db, id, { status, ...extra });
+  if (FINAL.includes(status)) await closeOpen(db, me, id);
   const basis = action === 'confirm' || action === 'return' ? { as: await acceptedAs(db, me, task.serviceId) } : {};
   const details = { ...basis, from: task.status, to: status, assigneeId: extra.assigneeId ?? task.assigneeId, resolution: extra.resolution ?? null };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: `tasks.${action}`, objectType: 'task', objectId: id, details });

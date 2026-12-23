@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.36.0",
+    "version": "0.42.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -4359,11 +4359,383 @@
         }
       }
     },
+    "/tasks/{taskId}/handovers": {
+      "post": {
+        "operationId": "requestHandover",
+        "summary": "Попросить другую службу принять задачу",
+        "description": "Просит начальник службы задачи или его заместитель. До принятия задача, исполнитель и срок не меняются.\nСразу к диспетчеру (`dispute`) уходит, если отвечать в той службе некому или по задаче уже была передача.\nПри «возможной аварии» диспетчер узнаёт сразу. 409: `handover_open` — уже есть открытая передача,\n`same_service`, `bad_status`, `quiet_task`, `stale_version`.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.handover",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Передача",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Handover"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/handovers": {
+      "get": {
+        "operationId": "listHandovers",
+        "summary": "Передачи между службами",
+        "description": "Диспетчер и директор видят все, начальник, заместитель и мастер — от своей службы и к ней.\nОткрытые — сначала споры и те, у кого раньше срок ответа; завершённые — новые сверху.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.view",
+        "parameters": [
+          {
+            "name": "open",
+            "in": "query",
+            "description": "true (по умолчанию) — только открытые, false — только завершённые",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Список",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoverList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/handovers/{handoverId}/accept": {
+      "post": {
+        "operationId": "acceptHandover",
+        "summary": "Принять задачу в свою службу",
+        "description": "Начальник принимающей службы или его заместитель. Задача переходит в службу, прежний исполнитель снимается,\nдоставка — по порядку службы. Срок исполнения прежний. 409 `handover_closed` — на передачу уже ответили.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.handover",
+        "parameters": [
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Передача",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Handover"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/handovers/{handoverId}/decline": {
+      "post": {
+        "operationId": "declineHandover",
+        "summary": "Отказаться принять задачу",
+        "description": "Причина обязательна. Спор сразу уходит диспетчеру, задача остаётся у прежней службы.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.handover",
+        "parameters": [
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverDecline"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Передача",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Handover"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/handovers/{handoverId}/withdraw": {
+      "post": {
+        "operationId": "withdrawHandover",
+        "summary": "Отозвать просьбу",
+        "description": "Начальник службы, которая просила, или его заместитель; только пока ждут ответа (`waiting`).\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.handover",
+        "parameters": [
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Передача",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Handover"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/handovers/{handoverId}/settle": {
+      "post": {
+        "operationId": "settleHandover",
+        "summary": "Решить, какая служба делает",
+        "description": "Диспетчер (охват org), пока передача открыта. Решение подтверждать не нужно. Выбрана прежняя служба —\nзадача остаётся как была.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.handover",
+        "parameters": [
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverSettle"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Передача",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Handover"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/tasks/{taskId}/transfer": {
       "post": {
         "operationId": "transferTask",
         "summary": "Передать в другую службу",
-        "description": "Из new, assigned, in_progress. Исполнитель снимается, задача доставляется по порядку новой службы.\nПраво tasks.assign нужно над прежней и над новой службой. Срок прежний, если вид работ не меняется.\n",
+        "description": "Из new, assigned, in_progress. Исполнитель снимается, задача доставляется по порядку новой службы.\nВ другую службу сразу передаёт только диспетчер (право tasks.handover с охватом org), открытая передача этим\nрешается. Начальник просит через `requestHandover`: иначе 403 `needs_confirmation`. Срок исполнения прежний.\n",
         "tags": [
           "tasks"
         ],
@@ -11218,6 +11590,61 @@
           }
         }
       },
+      "HandoverState": {
+        "type": "string",
+        "description": "waiting — ждёт ответа принимающей службы; dispute — решает диспетчер; accepted — принята, задача в новой службе;\nsettled — решил диспетчер (в том числе передал сам); withdrawn — отозвана; closed — задачу закрыли или отменили раньше ответа.\nОткрытые — waiting и dispute: на задачу не больше одной\n",
+        "enum": [
+          "waiting",
+          "dispute",
+          "accepted",
+          "settled",
+          "withdrawn",
+          "closed"
+        ]
+      },
+      "TaskHandover": {
+        "type": "object",
+        "description": "Открытая передача задачи в другую службу",
+        "required": [
+          "id",
+          "state",
+          "toServiceId",
+          "toServiceName",
+          "respondBy"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/HandoverState"
+          },
+          "toServiceId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "toServiceName": {
+            "type": "string"
+          },
+          "respondBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "TaskHandoverOrNull": {
+        "description": "Открытая передача в другую службу (ждёт ответа или решения диспетчера); нет — null",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/TaskHandover"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "PowerKind": {
         "type": "string",
         "description": "`cutoff` — приостановить (отключить), `restore` — возобновить (подключить)",
@@ -11521,6 +11948,9 @@
               "null"
             ],
             "description": "Код причины: unknown_topic — тема не распознана; no_one_on_duty — нет дежурного;\nno_area — дом не закреплён за участком (или не найден), задача у диспетчера\n"
+          },
+          "handover": {
+            "$ref": "#/components/schemas/TaskHandoverOrNull"
           },
           "residentWaiting": {
             "type": "boolean",
@@ -11887,7 +12317,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание)\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\nhandover_request (попросили другую службу), handover_decline (служба отказалась), handover_dispute (нет ответа\nв срок, решает диспетчер), handover_withdraw (просьбу отозвали), handover_keep (диспетчер оставил у прежней службы),\nhandover_close (просьба закрыта вместе с задачей); принятая передача — transfer\n"
           },
           "actorId": {
             "oneOf": [
@@ -11946,6 +12376,13 @@
               "null"
             ],
             "description": "Уровень подъёма (для escalate)"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Причина передачи, отказа или решения диспетчера"
           },
           "changes": {
             "type": "array",
@@ -12099,6 +12536,316 @@
           }
         }
       },
+      "HandoverReason": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500,
+        "pattern": "\\S"
+      },
+      "HandoverRequest": {
+        "type": "object",
+        "required": [
+          "serviceId",
+          "reason"
+        ],
+        "properties": {
+          "serviceId": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Какой службе передать"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/HandoverReason"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
+          }
+        }
+      },
+      "HandoverCause": {
+        "type": "string",
+        "description": "Почему решает диспетчер: declined — служба отказалась; no_answer — не ответила в срок; nobody — отвечать некому;\nrepeat — по этой задаче передача уже была; direct — диспетчер передал сразу\n",
+        "enum": [
+          "declined",
+          "no_answer",
+          "nobody",
+          "repeat",
+          "direct"
+        ]
+      },
+      "HandoverTask": {
+        "type": "object",
+        "description": "Сведения о задаче для решения. Телефона жителя здесь нет никогда, номер в тексте обращения скрыт:\nпринимающая служба увидит его только после принятия\n",
+        "required": [
+          "id",
+          "number",
+          "version",
+          "title",
+          "address",
+          "status",
+          "dueAt",
+          "emergency"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address": {
+            "$ref": "#/components/schemas/TaskAddress"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "emergency": {
+            "type": "boolean",
+            "description": "Пометка «возможная авария»"
+          }
+        }
+      },
+      "Handover": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "cause",
+          "fromServiceId",
+          "fromServiceName",
+          "toServiceId",
+          "toServiceName",
+          "reason",
+          "requestedBy",
+          "requestedByName",
+          "requestedAt",
+          "respondBy",
+          "answerReason",
+          "answeredByName",
+          "answeredAt",
+          "decidedServiceId",
+          "decidedServiceName",
+          "decisionReason",
+          "decidedByName",
+          "decidedAt",
+          "canAnswer",
+          "canWithdraw",
+          "canSettle",
+          "task"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/HandoverState"
+          },
+          "cause": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HandoverCause"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fromServiceId": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Служба, которая просит передать. Отвечает за задачу, пока передачу не приняли"
+          },
+          "fromServiceName": {
+            "type": "string"
+          },
+          "toServiceId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "toServiceName": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedBy": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "requestedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "respondBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "До какого времени ждём ответа службы"
+          },
+          "answerReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Причина отказа"
+          },
+          "answeredByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "answeredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decidedServiceId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Служба по решению диспетчера"
+          },
+          "decidedServiceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decisionReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decidedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "canAnswer": {
+            "type": "boolean",
+            "description": "Вошедший может принять или отказаться"
+          },
+          "canWithdraw": {
+            "type": "boolean"
+          },
+          "canSettle": {
+            "type": "boolean",
+            "description": "Вошедший может решить как диспетчер"
+          },
+          "task": {
+            "$ref": "#/components/schemas/HandoverTask"
+          }
+        }
+      },
+      "HandoverList": {
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor",
+          "counts"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Handover"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counts": {
+            "type": "object",
+            "description": "Открытые передачи по своим правам",
+            "required": [
+              "incoming",
+              "outgoing",
+              "disputes"
+            ],
+            "properties": {
+              "incoming": {
+                "type": "integer",
+                "description": "Ждут ответа вошедшего"
+              },
+              "outgoing": {
+                "type": "integer",
+                "description": "Попросили свои службы, ответа ещё нет"
+              },
+              "disputes": {
+                "type": "integer",
+                "description": "Ждут решения диспетчера"
+              }
+            }
+          }
+        }
+      },
+      "HandoverDecline": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/HandoverReason"
+          }
+        }
+      },
+      "HandoverSettle": {
+        "type": "object",
+        "required": [
+          "serviceId",
+          "reason"
+        ],
+        "properties": {
+          "serviceId": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Кто делает — прежняя служба, та, которую просили, или любая другая"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/HandoverReason"
+          }
+        }
+      },
       "TaskTransfer": {
         "type": "object",
         "required": [
@@ -12112,7 +12859,7 @@
           },
           "workTypeId": {
             "$ref": "#/components/schemas/Id",
-            "description": "Новый вид работ, если тема другая. Срок тогда считается заново от поступления"
+            "description": "Новый вид работ, если тема другая. Срок исполнения не меняется"
           },
           "reason": {
             "type": "string",
@@ -14743,7 +15490,9 @@
           "houseChatReporters",
           "houseChatHazardReporters",
           "houseChatWindowMinutes",
-          "houseChatDailyTasks"
+          "houseChatDailyTasks",
+          "handoverMinutes",
+          "handoverEmergencyMinutes"
         ],
         "properties": {
           "honorDispatcherClosed": {
@@ -14835,6 +15584,20 @@
             "default": 3,
             "description": "Не больше стольких задач из одного чата в сутки; опасные проблемы — вдвое больше, чтобы лимит не скрыл аварию"
           },
+          "handoverMinutes": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 1440,
+            "default": 30,
+            "description": "Сколько ждать ответа службы на передачу задачи; потом решает диспетчер"
+          },
+          "handoverEmergencyMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 240,
+            "default": 10,
+            "description": "То же при «возможной аварии»"
+          },
           "botHours": {
             "$ref": "#/components/schemas/BotHours"
           }
@@ -14903,6 +15666,16 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 50
+          },
+          "handoverMinutes": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 1440
+          },
+          "handoverEmergencyMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 240
           },
           "botHours": {
             "$ref": "#/components/schemas/BotHours"

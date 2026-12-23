@@ -1,5 +1,5 @@
 {
-  "contract": "0.36.0",
+  "contract": "0.42.0",
   "permissions": [
     {
       "code": "self.view",
@@ -28,6 +28,14 @@
     {
       "code": "tasks.assign",
       "title": "Назначать и переназначать исполнителя",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "tasks.handover",
+      "title": "Передавать задачи между службами (service — просить и отвечать за свою службу, org — решать споры)",
       "scopes": [
         "service",
         "org"
@@ -244,6 +252,10 @@
           "scope": "org"
         },
         {
+          "permission": "tasks.handover",
+          "scope": "org"
+        },
+        {
           "permission": "tasks.resolve",
           "scope": "org"
         },
@@ -325,6 +337,10 @@
         },
         {
           "permission": "tasks.assign",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.handover",
           "scope": "service"
         },
         {
@@ -548,6 +564,7 @@
         "tasks.view",
         "tasks.create",
         "tasks.assign",
+        "tasks.handover",
         "tasks.confirm",
         "tasks.resolve",
         "tasks.cancel",
@@ -1235,6 +1252,48 @@
       "method": "POST",
       "path": "/tasks/{taskId}/resolve",
       "permission": "tasks.resolve",
+      "public": false
+    },
+    {
+      "operationId": "requestHandover",
+      "method": "POST",
+      "path": "/tasks/{taskId}/handovers",
+      "permission": "tasks.handover",
+      "public": false
+    },
+    {
+      "operationId": "listHandovers",
+      "method": "GET",
+      "path": "/handovers",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "acceptHandover",
+      "method": "POST",
+      "path": "/handovers/{handoverId}/accept",
+      "permission": "tasks.handover",
+      "public": false
+    },
+    {
+      "operationId": "declineHandover",
+      "method": "POST",
+      "path": "/handovers/{handoverId}/decline",
+      "permission": "tasks.handover",
+      "public": false
+    },
+    {
+      "operationId": "withdrawHandover",
+      "method": "POST",
+      "path": "/handovers/{handoverId}/withdraw",
+      "permission": "tasks.handover",
+      "public": false
+    },
+    {
+      "operationId": "settleHandover",
+      "method": "POST",
+      "path": "/handovers/{handoverId}/settle",
+      "permission": "tasks.handover",
       "public": false
     },
     {

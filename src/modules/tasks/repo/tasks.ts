@@ -55,6 +55,8 @@ export interface Task {
   createdAt: string;
   closedAt: string | null;
   fieldWork: unknown;
+  /** Открытая передача в другую службу. */
+  handover: { id: string; state: string; toServiceId: string; toServiceName: string; respondBy: string | null } | null;
 }
 
 // Имена — подзапросами, а не соединением: так строка блокируется только в core.tasks, а отборы списка не двусмысленны.
@@ -73,14 +75,17 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   due_at as "dueAt", received_at as "receivedAt", emergency_group as "emergencyGroup", external_due_at as "externalDueAt",
   external_state as "externalState", result_note as "resultNote", resolution_kind as resolution,
   cancel_reason as "cancelReason", return_reason as "returnReason", transfer_reason as "transferReason",
-  created_at as "createdAt", closed_at as "closedAt", ${FIELD_WORK_JSON} as "fieldWork"
+  created_at as "createdAt", closed_at as "closedAt", ${FIELD_WORK_JSON} as "fieldWork",
+  (select json_build_object('id', h.id, 'state', h.state, 'toServiceId', h.to_service_id, 'respondBy', h.respond_by,
+     'toServiceName', (select s.title from core.services s where s.id = h.to_service_id))
+   from core.task_handovers h where h.task_id = core.tasks.id and h.state in ('waiting', 'dispute')) as handover
   from core.tasks`;
 
 export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
   | 'emergencyGroup' | 'quiet' | 'residentWaiting' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'cancelReason'
-  | 'returnReason' | 'transferReason' | 'fieldWork'
+  | 'returnReason' | 'transferReason' | 'fieldWork' | 'handover'
 > & {
   createdAt: string;
   aiCreated?: boolean;
@@ -198,11 +203,16 @@ export interface Transfer {
   reason: string;
 }
 
-/** Передать задачу в другую службу: исполнитель и подъём заново, причина остаётся у задачи. */
+/**
+ * Передать задачу в другую службу: исполнитель заново, причина остаётся у задачи. «Не взяли» считается заново,
+ * подъём по аварии и просрочке (уровень 2 и выше) остаётся.
+ */
 export async function setTransfer(db: Queryable, id: string, t: Transfer): Promise<void> {
   await db.query(
     `update core.tasks set service_id = $2, work_type_id = $3, title = $4, due_at = $5, status = $6, assignee_id = $7,
-       needs_attention = $8, attention_reason = $9, transfer_reason = $10, escalation_level = 0, escalated_at = null,
+       needs_attention = $8, attention_reason = $9, transfer_reason = $10,
+       escalation_level = case when escalation_level >= 2 then escalation_level else 0 end,
+       escalated_at = case when escalation_level >= 2 then escalated_at end,
        started_at = null, updated_at = now()
      where id = $1`,
     [id, t.serviceId, t.workTypeId, t.title, t.dueAt, t.status, t.assigneeId, t.needsAttention, t.attentionReason, t.reason],

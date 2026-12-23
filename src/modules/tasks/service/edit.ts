@@ -9,6 +9,7 @@ import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
+import { closeOpen } from './handover-note.ts';
 import { resolveService } from './insert.ts';
 import { decideDelivery, statusRu } from './rules.ts';
 
@@ -61,6 +62,7 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
   const serviceId = moved ? await serviceAfterMove(db, task, address.houseId ?? null) : null;
   await repo.setTextFields(db, id, address, description);
   if (serviceId) {
+    await closeOpen(db, me, id);
     const service = await resolveService(db, null, serviceId, null);
     await repo.setService(db, id, serviceId, decideDelivery(service.deliveryMode, await onDutyNow(db, serviceId)));
   }

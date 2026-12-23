@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import type { RecentEntry } from '../../journal/index.ts';
 import { peopleWithRole, staffOfService, type StaffRef } from '../../people/index.ts';
 import { hasPermission } from '../../rights/index.ts';
-import { dutyChain } from '../../services/index.ts';
+import { dispatchersAt, dutyChain } from '../../services/index.ts';
 import type { PushBrief } from '../../tasks/index.ts';
 import type { PushKind } from './kinds.ts';
 
@@ -16,6 +16,7 @@ export interface Delivery {
 export const ACTIONS = [
   'tasks.created', 'tasks.assign', 'tasks.classify', 'tasks.transfer', 'tasks.return', 'tasks.complete',
   'tasks.escalated', 'tasks.possible_emergency', 'tasks.resident_message',
+  'tasks.handover_requested', 'tasks.handover_declined', 'tasks.handover_dispute', 'tasks.handover_emergency', 'tasks.handover_worker', 'tasks.handover_kept',
 ];
 
 const ids = (list: StaffRef[]) => list.map((p) => p.id);
@@ -52,8 +53,22 @@ async function delivered(db: PoolClient, task: PushBrief, d: Record<string, unkn
   return { kind: 'unassigned', to: await leads(db, task.serviceId, 'tasks.assign') };
 }
 
+/** Передача между службами: принимающей — просьба, диспетчеру — спор и авария, прежнему исполнителю — что заявка ушла. */
+async function handoverDelivery(db: PoolClient, e: RecentEntry): Promise<Delivery | null> {
+  const d = e.details;
+  const text = (v: unknown) => (typeof v === 'string' ? [v] : []);
+  if (e.action === 'tasks.handover_worker') return { kind: 'handover_moved', to: text(d.formerId) };
+  if (e.action === 'tasks.handover_kept') return { kind: 'handover_kept', to: text(d.requestedBy) };
+  if (e.action !== 'tasks.handover_requested' || d.cause) {
+    return { kind: e.action === 'tasks.handover_emergency' ? 'emergency' : 'handover_dispute', to: (await dispatchersAt(db)).personIds };
+  }
+  const chain = await dutyChain(db, String(d.serviceId));
+  return { kind: 'handover_request', to: [...chain.chiefs, ...chain.deputies].filter((p) => p.available).map((p) => p.personId) };
+}
+
 export async function deliveryFor(db: PoolClient, e: RecentEntry, task: PushBrief): Promise<Delivery | null> {
   const d = e.details;
+  if (e.action.startsWith('tasks.handover_')) return handoverDelivery(db, e);
   switch (e.action) {
     case 'tasks.created':
     case 'tasks.classify':
