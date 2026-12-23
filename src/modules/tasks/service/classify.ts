@@ -8,7 +8,7 @@ import * as repo from '../repo/tasks.ts';
 import { allows, ensure, ensureDirect } from './access.ts';
 import { newDanger, raiseDanger } from './danger.ts';
 import { closeOpen } from './handover-note.ts';
-import { ensureNotWaiting } from './outage-link.ts';
+import { rematch, waitsCheck } from './outage-move.ts';
 import { notVisible } from './moved.ts';
 import { deliveryOf } from './deliver.ts';
 import { restartDispatch } from './dispatch.ts';
@@ -73,7 +73,6 @@ export async function classify(
   }
   ensure(me, 'tasks.assign', task);
   checkTriage(me, task);
-  ensureNotWaiting(task);
   if (task.status !== 'new') throw conflict('Вид работ меняется только у задачи в очереди', 'bad_status');
   const wt = await getWorkType(db, input.workTypeId);
   if (!wt) throw badRequest('Вид работ не найден');
@@ -81,8 +80,12 @@ export async function classify(
   ensureDirect(me, task.serviceId, service.id);
   if (input.serviceId) await refuseArea(db, service, task.address.houseId, wt.id);
   // «Тихая» задача из прошлого остаётся тихой: иначе срок от старой даты сразу поднял бы её к начальству.
-  await apply(db, me.orgId, me.userId, task, wt, service, task.quiet ? { quiet: true } : { attention, byPerson: true });
-  if (task.address.houseId && !task.quiet) await joinAfterClassify(db, me.orgId, me.userId, task.id, task.address.houseId);
+  await apply(db, me.orgId, me.userId, task, wt, service, task.quiet ? { quiet: true } : { attention: waitsCheck(task) ? task.attentionReason! : attention, byPerson: true });
+  if (waitsCheck(task)) {
+    // Новый вид работ — новые слова о беде: связь с отключением проверяется заново и до решения диспетчера исполнителя нет.
+    const now = (await repo.getTask(db, id))!;
+    await rematch(db, me, now, now.address, now.description);
+  } else if (task.address.houseId && !task.quiet) await joinAfterClassify(db, me.orgId, me.userId, task.id, task.address.houseId);
   return (await repo.getTask(db, id))!;
 }
 
@@ -97,7 +100,8 @@ export interface DictionaryResult {
 }
 
 /**
- * То же по словарю тем (без человека): только задача в очереди с нераспознанной темой.
+ * То же по словарю тем (без человека): только задача в очереди с нераспознанной темой. Ждущую проверки связи с отключением
+ * словарь не трогает: её решает диспетчер.
  */
 export async function classifyByDictionary(
   db: PoolClient,
@@ -110,7 +114,7 @@ export async function classifyByDictionary(
 ): Promise<DictionaryResult> {
   const none = { applied: false, leftGroup: null };
   const task = await repo.getTaskForUpdate(db, taskId);
-  if (!task || task.status !== 'new' || task.workTypeId !== null) return none;
+  if (!task || task.status !== 'new' || task.workTypeId !== null || waitsCheck(task)) return none;
   const wt = await getWorkType(db, workTypeId);
   if (!wt) return none;
   await apply(db, orgId, actorId, task, wt, await resolveService(db, serviceId ?? wt.serviceId), extra);

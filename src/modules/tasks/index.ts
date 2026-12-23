@@ -8,6 +8,7 @@ export { runDispatch, runDispatchFor } from './service/dispatch-run.ts';
 export { resumeDispatch } from './service/deliver.ts';
 export { closeDispatch } from './service/dispatch.ts';
 export { stillOffered } from './repo/offers.ts';
+export { briefTitles } from './repo/brief.ts';
 export type { DispatchReason } from './service/dispatch-rules.ts';
 export { runReportSweep } from './service/report-sweep.ts';
 export { connectSignals, type ReportSignal, type SignalPort } from './service/report-signals.ts';

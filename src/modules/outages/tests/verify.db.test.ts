@@ -142,3 +142,20 @@ describe.skipIf(!url)('исправили заявку, которая ждёт 
     }
   });
 });
+
+describe.skipIf(!url)('у заявки, которая ждёт проверки, сменили вид работ', () => {
+  it.each([
+    ['Нет холодной воды', { outage: { link: 'check' }, attentionReason: 'outage_check', hazard: null }, 'связана'],
+    ['Нет отопления', { outage: { link: 'check' }, attentionReason: 'outage_check', hazard: null }, 'reason_needed'],
+    ['Течь трубы', { outage: null, attentionReason: null, hazard: null }, 'own_fault'],
+    ['Запах газа', { outage: null, attentionReason: null, hazard: 'gas' }, 'hazard_open'],
+  ])('%s', async (title, expected, result) => {
+    const { id } = await k.phone('h1', 'нет воды');
+    const workTypeId = (await k.ok('admin', 'POST', '/work-types', { code: `wt_${title.length}_${result.length}`, title, dueMinutes: 60 })).id;
+    // Другой службе ждущую не передать и с новым видом работ.
+    const refused = await k.call('disp', 'POST', `/tasks/${id}/transfer`, { serviceId: k.ids.power, workTypeId, reason: 'Проверка' });
+    expect(refused).toMatchObject({ status: 409, body: { code: 'outage_check' } });
+    expect(await k.ok('disp', 'POST', `/tasks/${id}/classify`, { workTypeId })).toMatchObject({ status: 'new', assigneeId: null, workTypeId, ...expected });
+    expect((await link([id]))[0]!.code ?? 'связана').toBe(result);
+  });
+});

@@ -1,4 +1,4 @@
-// У обращения, которое ждёт проверки связи с отключением, исправили адрес или описание: прежняя связь могла стать неверной.
+// У обращения, которое ждёт проверки связи с отключением, исправили адрес, описание или вид работ: прежняя связь могла стать неверной.
 import type { PoolClient } from 'pg';
 import { record } from '../../journal/index.ts';
 import { rematchOutage } from '../../outages/index.ts';
@@ -15,10 +15,13 @@ import { claimOf, openQuestion } from './outage-link.ts';
 
 const entranceOf = (a: repo.TaskAddress) => a.entrance?.trim() || null;
 
+/** Обращение совпало с отключением и ждёт решения диспетчера. */
+export const waitsCheck = (task: repo.Task): boolean => task.outage?.link === 'check' && task.status === 'new';
+
 /** Ждёт проверки связи, а дом, подъезд или описание стали другими. */
 export function needsRematch(task: repo.Task, address: repo.TaskAddress, description: string | null): boolean {
   const changed = description !== task.description || (address.houseId ?? null) !== (task.address.houseId ?? null) || entranceOf(address) !== entranceOf(task.address);
-  return changed && task.outage?.link === 'check' && task.status === 'new';
+  return changed && waitsCheck(task);
 }
 
 export interface Rematched {

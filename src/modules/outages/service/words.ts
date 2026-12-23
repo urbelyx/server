@@ -31,6 +31,8 @@ export interface Complaint {
   resources: Resource[];
   /** Просто «нет воды»: считаем холодной, но речь может быть и о горячей. */
   anyWater: boolean;
+  /** Ресурс, который называет вид работ, а в тексте его нет: слова расходятся. */
+  otherwise: Resource[];
 }
 
 const named = (s: string) => NAMED.filter(([, re]) => re.test(s)).map(([r]) => r);
@@ -51,7 +53,9 @@ export function complaintOf(c: { topics: (string | null | undefined)[]; text: st
     resources = inTopic.length === 1 ? inTopic : [];
     anyWater = !inTopic.length && topics.some((t) => water.test(t));
   }
-  return { own, lack, resources: anyWater ? [...resources, 'cold_water'] : resources, anyWater };
+  const list: Resource[] = anyWater ? [...resources, 'cold_water'] : resources;
+  const otherwise = list.length ? named(topics[0] ?? '').filter((r) => !list.includes(r)) : [];
+  return { own, lack, resources: list, anyWater, otherwise };
 }
 
 /** Жалоба «нет ресурса» в звонке внешней системы: какие ресурсы названы. null — не жалоба на отсутствие, своя неисправность или ресурс неясен. */

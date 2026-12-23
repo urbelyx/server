@@ -78,3 +78,10 @@ export async function briefOf(db: Queryable, taskId: string): Promise<Brief | nu
   const { rows } = await db.query<Brief>(`select ${BRIEF} from core.tasks t ${JOINS} where t.id = $1`, [taskId]);
   return rows[0] ?? null;
 }
+
+/** Название работы без введённого текста — для тех, кому пришёл сигнал о заявке, которую они не видят. */
+export async function briefTitles(db: Queryable, taskIds: string[]): Promise<Map<string, string>> {
+  if (!taskIds.length) return new Map();
+  const { rows } = await db.query<Brief>(`select ${BRIEF} from core.tasks t ${JOINS} where t.id = any($1::uuid[])`, [taskIds]);
+  return new Map(rows.map((b) => [b.taskId, b.detail ? `${b.title}: ${b.detail}` : b.title]));
+}

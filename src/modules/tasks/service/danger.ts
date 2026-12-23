@@ -4,7 +4,7 @@ import { detectHazards, normalize, type HazardKind } from '../../hazard/index.ts
 import { setDanger } from '../repo/emergency.ts';
 import { getTaskForUpdate, type Task } from '../repo/tasks.ts';
 import { closeDispatch } from './dispatch.ts';
-import { rematch } from './outage-move.ts';
+import { rematch, waitsCheck } from './outage-move.ts';
 
 interface Text {
   title: string;
@@ -41,7 +41,7 @@ export async function dangerFromResident(db: PoolClient, actorId: string | null,
   if (!danger) return null;
   await raiseDanger(db, task, danger, actorId);
   // Ждала проверки связи с отключением — это уже не отключение, а самостоятельная заявка. Счёт обращений по дому не меняется.
-  if (task.status === 'new' && task.outage?.link === 'check') {
+  if (waitsCheck(task)) {
     await rematch(db, { orgId: task.orgId, userId: actorId }, { ...task, hazard: danger }, task.address, task.description, false);
   }
   return danger;

@@ -49,6 +49,7 @@ export async function verify(db: Queryable, o: OutageFull, c: Claim): Promise<Re
     if (!(await matches(db, other, { ...c, houseId: c.houseId! }, false)).length) return refuse('other_resource');
   }
   if (!said.resources.length || water) return unsure('Из обращения не понять, какого ресурса нет');
+  if (said.otherwise.length && !said.otherwise.includes(o.resource)) return unsure('Вид работ говорит об одном ресурсе, а житель — о другом');
   if (!said.lack) return unsure('Из обращения не понять, что ресурса нет совсем');
   if (fit === 'part') return unsure('Отключена часть дома, а относится ли к ней эта квартира, неизвестно');
   return null;
