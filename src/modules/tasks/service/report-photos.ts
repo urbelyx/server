@@ -27,7 +27,8 @@ export async function put(db: PoolClient, me: Principal, reportId: string, photo
     if (prior.sha256 !== sha256 || prior.authorId !== me.userId) throw conflict('Фото с этим номером уже сохранено, а снимок другой', 'photo_id_reused');
     return viewOne(db, me, reportId);
   }
-  if (report.state !== 'uploading') throw conflict('Отчёт уже не принимает фото', 'bad_state');
+  // Неполный отчёт отключённого ждёт решения: сотрудника включили снова — недостающие снимки ещё можно прислать.
+  if (report.state !== 'uploading' && !(report.state === 'awaiting_review' && report.authorOffAt)) throw conflict('Отчёт уже не принимает фото', 'bad_state');
   const size = await dimensions(photo.bytes);
   // Сначала строка, потом файл: занятый номер снимка обнаружится до записи на диск.
   await insertPhoto(db, {

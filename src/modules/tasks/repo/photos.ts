@@ -106,6 +106,14 @@ export async function claimLoose(db: Queryable, taskId: string, authorId: string
   return rows.map((r) => r.id);
 }
 
+/** Свободные фото автора по заявке: ещё не в отчёте и не в записи о выполнении. */
+export async function looseOf(db: Queryable, taskId: string, authorId: string): Promise<string[]> {
+  const { rows } = await db.query<{ id: string }>(
+    `select id from core.task_photos where task_id = $1 and author_id = $2 and note_id is null and report_id is null and deleted_at is null
+     order by created_at, id`, [taskId, authorId]);
+  return rows.map((r) => r.id);
+}
+
 export async function isReportPhoto(db: Queryable, id: string): Promise<boolean> {
   const { rowCount } = await db.query(`select 1 from core.task_photos where id = $1 and report_id is not null`, [id]);
   return (rowCount ?? 0) > 0;

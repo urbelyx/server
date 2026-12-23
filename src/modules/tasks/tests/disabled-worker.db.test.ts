@@ -86,15 +86,15 @@ describe.skipIf(!url)('отчёт отключённого, который ещ�
     await runReportSweep(t.appPool);
     await runReportSweep(t.appPool);
     const r = (await s.call('chief', 'GET', `/task-reports/${body.id}`)).body;
-    expect(r).toMatchObject({ state: 'awaiting_review', holdReason: 'content_changed', text: 'Заменил кран' });
-    const moved = await t.admin.query(`select details from audit.journal where object_id = $1 and action = 'tasks.report_moved'`, [task.id]);
+    expect(r).toMatchObject({ state: 'awaiting_review', holdReason: 'author_off', text: 'Заменил кран' });
+    const moved = await t.admin.query(`select details from audit.journal where object_id = $1 and action = 'tasks.report_held' and details->>'reason' = 'author_off'`, [task.id]);
     expect(moved.rows.map((x) => x.details.authorOff)).toEqual([true]);
     expect((await s.task(task.id)).status).not.toBe('closed');
     await setActive(true);
     expect((await s.act('chief', body.id, 'accept')).body.state).toBe('accepted');
   });
 
-  it('фото дошли не все — отчёт ждёт; после включения последнее фото его завершает', async () => {
+  it('фото дошли не все — отчёт неполный и сразу у ответственного; последнее фото после включения его не сдаёт', async () => {
     const task = await s.assigned();
     const p = [randomUUID(), randomUUID()];
     const body = s.input(task, { photoIds: p });
@@ -102,9 +102,9 @@ describe.skipIf(!url)('отчёт отключённого, который ещ�
     await s.photo('w1', body.id, p[0]!);
     await setActive(false);
     await runReportSweep(t.appPool);
-    expect((await s.call('chief', 'GET', `/task-reports/${body.id}`)).body).toMatchObject({ state: 'uploading', photosUploaded: 1 });
+    expect((await s.call('chief', 'GET', `/task-reports/${body.id}`)).body).toMatchObject({ state: 'awaiting_review', holdReason: 'author_off', photosUploaded: 1, photosExpected: 2 });
     await setActive(true);
-    expect((await s.photo('w1', body.id, p[1]!)).body.state).toBe('submitted');
-    expect((await s.task(task.id)).status).toBe('done');
+    expect((await s.photo('w1', body.id, p[1]!)).body).toMatchObject({ state: 'awaiting_review', photosUploaded: 2 });
+    expect((await s.task(task.id)).status).toBe('assigned');
   });
 });

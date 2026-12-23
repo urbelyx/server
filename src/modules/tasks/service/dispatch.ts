@@ -159,6 +159,10 @@ async function fresh(r: Round, d: rows.DispatchRow, seen: string[]): Promise<Wor
 
 /** Никто не принял: через widenMinutes — всем остальным подходящим, через alertMinutes — руководителю и диспетчеру. */
 async function goOn(r: Round, d: rows.DispatchRow): Promise<void> {
+  // Предложения отозвали, пока раздача была выключена, и её включили снова: подбор с начала.
+  if (!(await offers.offersOf(r.db, d.taskId, d.cycle)).some((o) => o.status === 'offered')) {
+    return rows.startCycle(r.db, r.orgId, d.taskId, r.now, plus(r.now, MARGIN));
+  }
   const rules = await r.rulesOf(d.serviceId);
   const first = d.firstOfferAt!;
   const alertAt = plus(first, rules.alertMinutes * MINUTE);
@@ -171,9 +175,12 @@ async function goOn(r: Round, d: rows.DispatchRow): Promise<void> {
   if (r.now >= alertAt) await toPeople(r, d, 'not_accepted', 'alerted');
 }
 
+/** Подбирать уже некого: заявку взяли или она стала аварийной. */
+export const over = (d: rows.DispatchRow) => d.taskStatus !== 'new' || d.emergency;
+
 /** Один шаг подбора по заявке. Заявку уже взяли или она стала аварийной — подбор закрывается. */
 export async function step(r: Round, d: rows.DispatchRow): Promise<void> {
-  if (d.taskStatus !== 'new' || d.emergency) return closeDispatch(r.db, r.orgId, null, d.taskId, 'closed');
+  if (over(d)) return closeDispatch(r.db, r.orgId, null, d.taskId, 'closed');
   return d.state === 'offering' ? goOn(r, d) : begin(r, d);
 }
 
@@ -226,6 +233,14 @@ export async function dropUnfit(r: Round, d: rows.DispatchRow): Promise<void> {
 async function withdraw(r: Round, taskId: string, reason: string, actorId: string | null, only: string[] | null = null): Promise<void> {
   const personIds = await offers.withdrawOffers(r.db, taskId, only);
   if (personIds.length) await journal(r, taskId, 'offers_closed', { personIds, reason }, actorId);
+}
+
+/** Сотрудника отключают: его предложения отзываются сразу и насовсем. Следующему предложит фоновая проверка. */
+export async function withdrawFrom(db: PoolClient, w: { orgId: string; actorId: string; personId: string }): Promise<void> {
+  const round = new Round(db, w.orgId, new Date());
+  for (const id of await offers.withdrawAllOf(db, w.personId)) {
+    await journal(round, id, 'offers_closed', { personIds: [w.personId], reason: 'person_off' }, w.actorId);
+  }
 }
 
 /** Подбор окончен: заявку приняли, назначили, отменили, она стала аварийной. Остальные предложения исчезают. */

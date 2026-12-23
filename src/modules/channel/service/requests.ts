@@ -3,7 +3,8 @@ import type { PoolClient } from 'pg';
 import { getService } from '../../services/index.ts';
 import { contactsForHouse, placeOfHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
-import { dangerFromResident, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
+import { additionOf } from '../../outages/index.ts';
+import { dangerFromResident, lockForResident, recheckAddition, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
 import * as repo from '../repo/messages.ts';
 import { attachPhotos } from '../repo/photos.ts';
 import type { AddResult, RateResult, RequestAddition, TalkPorts } from './types.ts';
@@ -21,16 +22,20 @@ const journal = (db: PoolClient, ref: DialogRef, taskId: string, action: string,
   record(db, { orgId: ref.orgId, actorId: ref.actorId, action, objectType: 'task', objectId: taskId, details });
 
 async function add(db: PoolClient, ref: DialogRef, number: number, a: RequestAddition): Promise<AddResult> {
-  const task = await own(db, ref, number);
-  if (!task) return 'none';
+  const id = await repo.ownTask(db, ref.residentId, number);
+  if (!id) return 'none';
+  await lockForResident(db, id);
+  const task = (await taskBriefs(db, [id]))[0]!;
   if (task.status === 'closed' || task.status === 'cancelled') return 'closed';
   if (a.kind === 'call_request' && (await repo.callPending(db, task.id))) return 'already';
   const messageId = await repo.insertMessage(db, { orgId: ref.orgId, taskId: task.id, side: 'resident', kind: a.kind, text: cut(a.text) || null });
   const photos = await attachPhotos(db, messageId, a.photos);
   await setResidentWaiting(db, task.id, true);
   const hazard = await dangerFromResident(db, ref.actorId, task.id, a.text);
-  // Текст жителя в журнал не пишется — только что он был и есть ли в нём признак опасности.
-  await journal(db, ref, task.id, 'tasks.resident_message', { kind: a.kind, length: a.text.length, photos, ...(hazard ? { hazard } : {}) });
+  const about = additionOf(a.text, a.photos.length > 0 || a.kind === 'call_request');
+  // Текст жителя в журнал не пишется — только что он был, есть ли признак опасности и о чём он для отключения.
+  await journal(db, ref, task.id, 'tasks.resident_message', { kind: a.kind, length: a.text.length, photos, about, ...(hazard ? { hazard } : {}) });
+  if (Object.keys(about).length) await recheckAddition(db, ref.actorId, task.id);
   return 'added';
 }
 
@@ -61,6 +66,10 @@ export function dbTalkPorts(db: PoolClient, ref: DialogRef): TalkPorts {
     addToRequest: (number, a) => add(db, ref, number, a),
     rate: (number, score) => rate(db, ref, number, score),
     rateComment: (number, text) => rateComment(db, ref, number, text),
+    requestPlace: async (number) => {
+      const t = await own(db, ref, number);
+      return t?.houseId ? { house: { houseId: t.houseId, text: t.addressText }, flat: t.premise, phone: t.phone } : null;
+    },
     houseService: async (houseId) => {
       const partner = await contactsForHouse(db, houseId, null);
       if (partner) return { title: partner.title, phone: partner.phone };

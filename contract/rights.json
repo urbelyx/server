@@ -1,5 +1,5 @@
 {
-  "contract": "0.42.0",
+  "contract": "0.43.0",
   "permissions": [
     {
       "code": "self.view",
@@ -1617,6 +1617,13 @@
       "public": false
     },
     {
+      "operationId": "recheckReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/recheck",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
       "operationId": "assignTask",
       "method": "POST",
       "path": "/tasks/{taskId}/assign",
@@ -1704,6 +1711,13 @@
       "operationId": "dismissEmergency",
       "method": "POST",
       "path": "/signals/{signalId}/dismiss",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "resolveEmergency",
+      "method": "POST",
+      "path": "/signals/{signalId}/resolve",
       "permission": "tasks.assign",
       "public": false
     },

@@ -7,20 +7,23 @@ import { saveResult } from '../repo/field-work.ts';
 import { updateReport, WAITING, type ReportRow } from '../repo/reports.ts';
 import { updateTask, type Task } from '../repo/tasks.ts';
 import { canView } from './access.ts';
+import { ensureNoEmergency } from './actions.ts';
 import { acceptedAs } from '../../services/index.ts';
 import { ensureMayAccept, isInterested, mayReview } from './acceptors.ts';
 import { closeDispatch } from './dispatch.ts';
 import { closeOpen } from './handover-note.ts';
 import { keepReportNote } from './notes.ts';
-import { log, noteOf, photosComplete } from './report-flow.ts';
+import { log, noteOf, photoCounts } from './report-flow.ts';
 import { askReviewers, stopAsking } from './report-signals.ts';
 import { currentWorkStarted, viewOne } from './report-view.ts';
 import { lockReport } from './reports.ts';
+import { ensureStillWorking } from './still-working.ts';
 
 const OPEN = ['new', 'assigned', 'in_progress', 'done'];
 
-async function lockForReview(db: PoolClient, me: Principal, id: string) {
+export async function lockForReview(db: PoolClient, me: Principal, id: string) {
   const found = await lockReport(db, id);
+  await ensureStillWorking(db, me);
   if (!canView(me, found.task)) throw notFound();
   if (!WAITING.includes(found.report.state)) throw conflict('По этому отчёту решение уже есть', 'bad_state');
   return found;
@@ -82,13 +85,16 @@ async function closeBy(db: PoolClient, me: Principal, task: Task, r: ReportRow):
 export async function accept(db: PoolClient, me: Principal, id: string, choice?: CurrentWork) {
   const { task, report } = await lockForReview(db, me, id);
   ensureMayAccept(me, { ...task, authorId: report.authorId });
-  if (!(await photosComplete(db, report))) throw conflict('Пришли не все фото отчёта. Принять можно, когда дойдут все', 'photos_incomplete');
+  const photos = await photoCounts(db, report);
+  // Отключённый сотрудник остальные фото уже не пришлёт: принимать ли неполный отчёт, решает ответственный.
+  if (photos.photosReceived < photos.photosExpected && !report.authorOffAt) throw conflict('Пришли не все фото отчёта. Принять можно, когда дойдут все', 'photos_incomplete');
   if (report.state !== 'awaiting_review') throw conflict('Отчёт ждёт подтверждения работника. Сначала заберите его на разбор', 'bad_state');
   const started = currentWorkStarted(task, report.authorId, await entriesFor(db, 'task', task.id));
   const closes = closesTask(task, !!report.otherWork, started, choice);
+  if (closes) await ensureNoEmergency(db, task.id);
   if (closes) await closeBy(db, me, task, report);
   await updateReport(db, id, { state: 'accepted', decidedBy: me.userId, decidedAt: new Date().toISOString(), ...(choice ? { currentWork: choice } : {}) });
-  const details = { as: await acceptedAs(db, me, task.serviceId), closes, currentWork: choice ?? null, currentWorkStarted: started, ...(closes ? { from: task.status, to: 'closed' } : {}) };
+  const details = { as: await acceptedAs(db, me, task.serviceId), closes, currentWork: choice ?? null, currentWorkStarted: started, ...photos, ...(closes ? { from: task.status, to: 'closed' } : {}) };
   await log(db, report, me.userId, 'accepted', details);
   await stopAsking(db, 'report_review', id, 'accepted');
   return viewOne(db, me, id);

@@ -152,8 +152,17 @@ export interface RequestAddition {
 export type AddResult = 'added' | 'already' | 'closed' | 'none';
 export type RateResult = 'saved' | 'already' | 'not_closed' | 'none';
 
+/** Куда и по какому телефону была прежняя заявка — чтобы об опасности не переспрашивать. */
+export interface RequestPlace {
+  house: HouseRef;
+  flat: string | null;
+  phone: string | null;
+}
+
 export interface TalkPorts {
   addToRequest(number: number, addition: RequestAddition): Promise<AddResult>;
+  /** null — заявка не его или дом в ней не определён. */
+  requestPlace(number: number): Promise<RequestPlace | null>;
   rate(number: number, score: number): Promise<RateResult>;
   rateComment(number: number, text: string): Promise<void>;
   /** Кто обслуживает дом. null — дом ни за кем не закреплён. */

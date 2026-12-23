@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.42.0",
+    "version": "0.43.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -6155,7 +6155,7 @@
       "post": {
         "operationId": "acceptReport",
         "summary": "Принять отчёт",
-        "description": "Только тот, кому поручена приёмка в службе, где задача сейчас. Свой отчёт и отчёт по задаче, где решающий сам\nисполнитель, принять нельзя (403 `own_work`). Пришли не все фото — 409 `photos_incomplete`.\nОткрытая задача закрывается этим отчётом, кроме двух случаев: работник сделал другое — задача остаётся как есть;\nнынешний исполнитель приступил — решает поле `currentWork`. Отменённая и закрытая задача статус не меняет.\n",
+        "description": "Только тот, кому поручена приёмка в службе, где задача сейчас. Свой отчёт и отчёт по задаче, где решающий сам\nисполнитель, принять нельзя (403 `own_work`). Пришли не все фото — 409 `photos_incomplete`,\nкроме отчёта отключённого сотрудника (`authorOffAt`).\nОткрытая задача закрывается этим отчётом, кроме двух случаев: работник сделал другое — задача остаётся как есть;\nнынешний исполнитель приступил — решает поле `currentWork`. Отменённая и закрытая задача статус не меняет.\n",
         "tags": [
           "tasks"
         ],
@@ -6233,6 +6233,65 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/TaskReportReject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Отчёт после действия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/task-reports/{reportId}/recheck": {
+      "post": {
+        "operationId": "recheckReport",
+        "summary": "Назначить повторную проверку",
+        "description": "Только по отчёту сотрудника, которого отключили (`authorOffAt`), иначе 409 `author_working`. Назначает тот, кому\nпоручена приёмка, или диспетчер. Диспетчер отчёт не принимает и не отклоняет. Задача переходит названному\nисполнителю службы и дальше идёт обычным порядком; отчёт и фото остаются.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ReportId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskReportRecheck"
               }
             }
           }
@@ -6445,7 +6504,7 @@
       "post": {
         "operationId": "confirmTask",
         "summary": "Подтвердить выполнение и закрыть",
-        "description": "Свою работу принять нельзя при любой должности и любых ролях: если вошедший — исполнитель задачи\nили сам отметил её выполненной, ответ 403 `own_work`. Вернуть свою работу на доработку можно.\n",
+        "description": "Свою работу принять нельзя при любой должности и любых ролях: если вошедший — исполнитель задачи\nили сам отметил её выполненной, ответ 403 `own_work`. Вернуть свою работу на доработку можно.\nПо заявке идёт авария — 409 `emergency_active`: сначала человек решает, устранена ли она (`POST /signals/{signalId}/resolve`).\n",
         "tags": [
           "tasks"
         ],
@@ -6911,9 +6970,75 @@
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmergencyEnd"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Пометка снята",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/signals/{signalId}/resolve": {
+      "post": {
+        "operationId": "resolveEmergency",
+        "summary": "Авария устранена",
+        "description": "Только для вида emergency. Человек решил, что опасности больше нет: сигнал всей группы обращений заканчивается.\nЗаявки остаются, пометка опасности на них — история; ремонт может продолжаться. Новая опасность откроет новый сигнал.\nПока авария не устранена и не снята (`dismiss`), работу по заявке принять нельзя — 409 `emergency_active`.\n",
+        "tags": [
+          "signals"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SignalId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmergencyEnd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Авария закончена",
             "content": {
               "application/json": {
                 "schema": {
@@ -9310,7 +9435,7 @@
       "post": {
         "operationId": "linkOutageTasks",
         "summary": "Подтвердить связь обращений с отключением",
-        "description": "Одно или сразу несколько. Каждое обращение остаётся отдельной записью: закрывается с итогом `outage`,\nкак выполненный ремонт не считается. Неподходящие пропускаются с причиной, остальные проходят.\nДолжны совпасть дом, время, ресурс и зона; опасность, другой ресурс и своя неисправность не связываются никогда.\nНеоднозначное обращение связывают по одному с `note`. Исправили адрес, описание или вид работ — связь проверяется заново.\nПраво проверяется и на каждую задачу. Список — `GET /tasks?outageId=…&outageLink=check`.\n",
+        "description": "Одно или сразу несколько. Каждое обращение остаётся отдельной записью: закрывается с итогом `outage`,\nкак выполненный ремонт не считается. Неподходящие пропускаются с причиной, остальные проходят.\nДолжны совпасть дом, время, ресурс и зона; опасность, другой ресурс и своя неисправность не связываются никогда.\nНеоднозначное обращение связывают по одному с `note`. Исправили адрес, описание или вид работ, житель дописал — связь проверяется заново.\nПраво проверяется и на каждую задачу. Список — `GET /tasks?outageId=…&outageLink=check`.\n",
         "tags": [
           "outages"
         ],
@@ -15792,7 +15917,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\noutage_check (совпало с отключением), outage_off (связь снята: исправили адрес, описание или вид работ),\noutage_link (связь подтверждена), outage_repair (направлена на ремонт),\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\nhandover_request (попросили другую службу), handover_decline (служба отказалась), handover_dispute (нет ответа\nв срок, решает диспетчер), handover_withdraw (просьбу отозвали), handover_keep (диспетчер оставил у прежней службы),\nhandover_close (просьба закрыта вместе с задачей); принятая передача — transfer,\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\nreport_received, report_held, report_confirmed, report_other_work, report_taken, report_opinion, report_accepted,\nreport_rejected (отчёт с телефона, см. `GET /tasks/{taskId}/reports`),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\noutage_check (совпало с отключением), outage_off (связь снята: исправили адрес, описание или вид работ),\noutage_link (связь подтверждена), outage_repair (направлена на ремонт),\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\nhandover_request (попросили другую службу), handover_decline (служба отказалась), handover_dispute (нет ответа\nв срок, решает диспетчер), handover_withdraw (просьбу отозвали), handover_keep (диспетчер оставил у прежней службы),\nhandover_close (просьба закрыта вместе с задачей); принятая передача — transfer,\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\nreport_received, report_held, report_confirmed, report_other_work, report_taken, report_opinion, report_accepted,\nreport_rejected, report_recheck (отчёт с телефона, см. `GET /tasks/{taskId}/reports`),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed (не авария),\nemergency_resolved (авария устранена)\n"
           },
           "actorId": {
             "oneOf": [
@@ -16701,7 +16826,7 @@
       },
       "TaskReportState": {
         "type": "string",
-        "description": "`uploading` — пришли не все фото; `awaiting_worker` — содержание заявки изменилось, ждём подтверждения работника;\n`awaiting_review` — ждёт решения ответственного; `accepted` — принят; `rejected` — не принят, автор может прислать\nисправленный; `submitted` — ушёл как обычный отчёт, заявка выполнена; `replaced` — автор прислал другую версию.\n",
+        "description": "`uploading` — пришли не все фото; `awaiting_worker` — содержание заявки изменилось, ждём подтверждения работника;\n`awaiting_review` — ждёт решения ответственного; `accepted` — принят; `rejected` — не принят, автор может прислать\nисправленный; `submitted` — ушёл как обычный отчёт, заявка выполнена; `replaced` — автор прислал другую версию;\n`recheck` — автора отключили, назначена повторная проверка другим исполнителем: отчёт и фото сохранены.\n",
         "enum": [
           "uploading",
           "awaiting_worker",
@@ -16709,12 +16834,13 @@
           "accepted",
           "rejected",
           "submitted",
-          "replaced"
+          "replaced",
+          "recheck"
         ]
       },
       "TaskReportHold": {
         "type": "string",
-        "description": "Почему отчёт удержан: содержание изменилось (`content_changed`), работник сделал другое (`other_work`),\nзаявка у другого исполнителя (`reassigned`), в другой службе (`transferred`), отменена (`cancelled`),\nзакрыта (`closed`), уже отмечена выполненной (`already_done`)\n",
+        "description": "Почему отчёт удержан: содержание изменилось (`content_changed`), работник сделал другое (`other_work`),\nзаявка у другого исполнителя (`reassigned`), в другой службе (`transferred`), отменена (`cancelled`),\nзакрыта (`closed`), уже отмечена выполненной (`already_done`),\nавтора отключили, пока отчёт отправлялся или ждал его (`author_off`)\n",
         "enum": [
           "content_changed",
           "other_work",
@@ -16722,7 +16848,8 @@
           "transferred",
           "cancelled",
           "closed",
-          "already_done"
+          "already_done",
+          "author_off"
         ]
       },
       "TaskReportChange": {
@@ -17002,7 +17129,15 @@
               "string",
               "null"
             ],
-            "description": "Почему не принят"
+            "description": "Почему не принят или что проверить повторно"
+          },
+          "authorOffAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда автора отключили после получения отчёта и до решения. Такой отчёт сам не проводится. Дошли не все фото\n(`photosUploaded` меньше `photosExpected`) — отчёт неполный, решение по нему всё равно принимает ответственный.\n"
           },
           "allowed": {
             "type": "array",
@@ -17016,7 +17151,8 @@
                 "take_over",
                 "opinion",
                 "accept",
-                "reject"
+                "reject",
+                "recheck"
               ]
             }
           }
@@ -17232,6 +17368,22 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 500
+          }
+        }
+      },
+      "TaskReportRecheck": {
+        "type": "object",
+        "required": [
+          "assigneeId"
+        ],
+        "properties": {
+          "assigneeId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Что проверить. Попадает в записи к задаче"
           }
         }
       },
@@ -17493,6 +17645,14 @@
             "type": "boolean",
             "description": "Аварию подтвердил человек"
           },
+          "dangerAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда в последний раз назвали новую опасность. Верните в `resolve` и `dismiss`"
+          },
           "reports": {
             "type": "integer",
             "minimum": 1,
@@ -17630,6 +17790,20 @@
             "items": {
               "$ref": "#/components/schemas/DigestItem"
             }
+          }
+        }
+      },
+      "EmergencyEnd": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "dangerAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "`Signal.dangerAt` из карточки, которую видел человек. За это время назвали новую опасность — 409 `new_danger`, ничего не меняется\n"
           }
         }
       },
@@ -21273,6 +21447,11 @@
             "type": "string",
             "maxLength": 400,
             "description": "Почему обращение относится к отключению. Обязательна при коде `reason_needed`, указывается для одного обращения, хранится в истории отключения"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Версия заявки, которую видел сотрудник; только для одного обращения, вместе с `note` обязательна.\nЖитель успел дописать или заявку исправили — код `stale_version`, связь не ставится.\n"
           }
         }
       },
@@ -21299,7 +21478,7 @@
                 },
                 "code": {
                   "type": "string",
-                  "description": "Почему пропущено. `hazard_open` — признаки опасности, сначала разобрать аварию. `other_resource` — другой ресурс.\n`own_fault` — признаки отдельной неисправности. `not_covered` — дом, подъезд, стояк или время вне отключения.\nЭти четыре причиной не снимаются. `reason_needed` — неоднозначно: повторить для одного обращения с `note`.\nДругие коды — обращения нет, нет прав, не то состояние.\n"
+                  "description": "Почему пропущено. `hazard_open` — признаки опасности, сначала разобрать аварию. `other_resource` — другой ресурс.\n`own_fault` — признаки отдельной неисправности. `not_covered` — дом, подъезд, стояк или время вне отключения.\nЭти четыре причиной не снимаются. `reason_needed` — неоднозначно: повторить для одного обращения с `note`.\nДописанное жителем в переписке учитывается так же, как текст заявки; непонятное сообщение или фото — `reason_needed`.\n`stale_version` — заявка изменилась, посмотреть её заново.\nДругие коды — обращения нет, нет прав, не то состояние.\n"
                 },
                 "message": {
                   "type": "string"

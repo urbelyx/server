@@ -1,33 +1,21 @@
 // Раз в минуту: отчёт ждёт не того человека. Заявку передали или закрыли, пока работник молчал, — подтверждать
-// нечего, отчёт уходит на разбор; заявка ушла в другую службу — решают её ответственные. Работника отключили — то же.
+// нечего, отчёт уходит на разбор; заявка ушла в другую службу — решают её ответственные. Работника отключили — то же, даже если дошли не все фото.
 import type pg from 'pg';
 import type { PoolClient } from 'pg';
 import { withOrg } from '../../../db/pool.ts';
-import { peopleOff } from '../../people/index.ts';
 import { organizationIds } from '../repo/escalation.ts';
-import { misplacedReports, updateReport, type ReportRow } from '../repo/reports.ts';
-import type { Task } from '../repo/tasks.ts';
+import { misplacedReports, updateReport } from '../repo/reports.ts';
 import { assess, hold, log } from './report-flow.ts';
 import { askReviewers, stopAsking } from './report-signals.ts';
 import { lockReport } from './reports.ts';
 
 const BATCH = 200;
 
-/** Автора отключили, подтвердить некому: решает ответственный, как если бы забрал отчёт сам. Без подтверждения отчёт не проводится. */
-async function authorOff(db: PoolClient, task: Task, report: ReportRow): Promise<boolean> {
-  if ((await peopleOff(db, [report.authorId])).length === 0) return false;
-  await updateReport(db, report.id, { state: 'awaiting_review', reviewServiceId: task.serviceId });
-  await log(db, report, null, 'moved', { serviceId: task.serviceId, authorOff: true });
-  await stopAsking(db, 'report_confirm', report.id, 'author_off');
-  await askReviewers(db, task, report);
-  return true;
-}
-
 async function moveOne(db: PoolClient, id: string): Promise<boolean> {
   const { task, report } = await lockReport(db, id);
-  if (report.state === 'awaiting_worker') {
+  if (report.state === 'awaiting_worker' || (report.state === 'uploading' && report.authorOffAt)) {
     const { reason, changes } = await assess(db, task, report);
-    if (!reason || reason === 'content_changed') return authorOff(db, task, report);
+    if (!reason || reason === 'content_changed') return false;
     await hold(db, null, task, report, reason, changes);
     return true;
   }

@@ -1,12 +1,14 @@
 // Связь обращения с отключением из реестра (core.outages): отметка на самой задаче.
 import type { Queryable } from '../../../db/pool.ts';
+import type { Addition } from '../../outages/index.ts';
 import type { Delivery } from '../service/rules.ts';
 
-/** Связь подтверждена: обращение закрыто с итогом outage, ремонтом не считается, из «возможной аварии» выходит. */
+/** Связь подтверждена: обращение закрыто с итогом outage, ремонтом не считается, из «возможной аварии» выходит.
+ * Отметка «житель написал» остаётся: снимает её тот, кто прочитал. */
 export async function setLinked(db: Queryable, id: string, outageId: string): Promise<void> {
   await db.query(
     `update core.tasks set status = 'closed', outage_id = $2, outage_link = 'linked', resolution_kind = 'outage', closed_at = now(),
-       assignee_id = null, needs_attention = false, attention_reason = null, resident_waiting = false, emergency_group = null,
+       assignee_id = null, needs_attention = false, attention_reason = null, emergency_group = null,
        escalation_level = 0, escalated_at = null, triage_by = null, triage_at = null, updated_at = now()
      where id = $1`, [id, outageId]);
 }
@@ -36,4 +38,17 @@ export async function outageTaskCounts(db: Queryable, outageIds: string[]): Prom
        count(*) filter (where outage_link = 'linked')::int as linked
      from core.tasks where outage_id = any($1::uuid[]) group by outage_id`, [outageIds]);
   return new Map(rows.map((r) => [r.id, { check: r.check, linked: r.linked }]));
+}
+
+/** Что житель дописал к заявке, по журналу: там признаки, а не слова. Записи без признаков — непонятные, их решает человек. */
+export async function additionsOf(db: Queryable, taskId: string): Promise<Addition[]> {
+  const { rows } = await db.query<{ about: Addition | null }>(
+    `select details->'about' as about from audit.journal
+     where object_type = 'task' and object_id = $1 and action = 'tasks.resident_message'`, [taskId]);
+  return rows.map((r) => r.about ?? { unclear: true });
+}
+
+/** Житель дописал важное: открытая у сотрудника карточка устарела. */
+export async function bumpVersion(db: Queryable, id: string): Promise<void> {
+  await db.query(`update core.tasks set version = version + 1, updated_at = now() where id = $1`, [id]);
 }
