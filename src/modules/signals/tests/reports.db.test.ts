@@ -10,6 +10,10 @@ beforeAll(async () => {
   k = await Kit.create('Сигналы об отчётах');
   s = new Scene(k.t);
   await s.build();
+  // Работника беспокоят только в его смену: со сменой проверка не зависит от часа запуска.
+  await k.sql(
+    `insert into core.duty_shifts (org_id, service_id, person_id, starts_at, ends_at) values ($1, $2, $3, now() - interval '1 hour', now() + interval '10 hours')`,
+    [k.orgId, s.world.s1, s.world.w1]);
   for (const who of ['w1', 'w2', 'chief']) await k.call(who, 'PUT', '/me/device', { provider: 'fcm', token: `${k.t.api.prefix}.${who}-token-${'a'.repeat(20)}` });
 });
 afterAll(async () => k?.close());
