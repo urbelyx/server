@@ -86,6 +86,24 @@ export async function setDanger(db: Queryable, taskId: string, danger: HazardKin
      where t.id = $1`, [taskId, danger, stored]);
 }
 
+/**
+ * Опасность по задаче есть, а взяться за неё ещё никто не взялся: сигнал об аварии открыт и не принят, либо опасность
+ * записана только что и проверка сигналов его ещё не открыла. Сутки — тот же срок, за который сигнал вообще открывается.
+ */
+export async function dangerUntaken(db: Queryable, taskId: string): Promise<boolean> {
+  const { rows } = await db.query<{ untaken: boolean }>(
+    `select exists (select 1 from core.signals s where s.kind = 'emergency' and s.ended_at is null and s.accepted_by is null
+         and s.subject_id = coalesce(t.emergency_group, t.id))
+       or exists (select 1 from audit.journal j where j.object_type = 'task' and j.object_id = t.id::text and j.details ? 'hazard'
+         and j.created_at > now() - interval '24 hours' and not exists (
+           select 1 from core.signals s where s.kind = 'emergency' and s.subject_id = coalesce(t.emergency_group, t.id)
+             and s.opened_at >= j.created_at)
+         and not exists (select 1 from core.signals s where s.kind = 'emergency' and s.subject_id = coalesce(t.emergency_group, t.id)
+           and s.ended_at is null and s.accepted_by is not null)) as untaken
+     from core.tasks t where t.id = $1 and not t.quiet and (t.hazard is not null or t.emergency_group is not null)`, [taskId]);
+  return rows[0]?.untaken ?? false;
+}
+
 /** Пометить задачи одной группой; открытые поднять не ниже начальника службы (уровень 2). */
 export async function markEmergency(db: Queryable, ids: string[], group: string | null): Promise<string | null> {
   const { rows } = await db.query<{ group: string }>(

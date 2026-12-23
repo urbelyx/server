@@ -10,6 +10,9 @@ beforeAll(async () => {
   k = await Kit.create('Сигналы об отчётах');
   s = new Scene(k.t);
   await s.build();
+  // Работника беспокоят только в его смену: со сменой проверка не зависит от часа запуска.
+  k.ids.w1 = s.world.w1;
+  await k.shift('w1', -60, 600);
   for (const who of ['w1', 'w2', 'chief']) await k.call(who, 'PUT', '/me/device', { provider: 'fcm', token: `${k.t.api.prefix}.${who}-token-${'a'.repeat(20)}` });
 });
 afterAll(async () => k?.close());

@@ -1,7 +1,8 @@
 // Опасность, которую дописали в уже созданную заявку: правка описания, новый вид работ.
 import type { PoolClient } from 'pg';
+import { conflict } from '../../../http/errors.ts';
 import { detectHazards, normalize, type HazardKind } from '../../hazard/index.ts';
-import { setDanger } from '../repo/emergency.ts';
+import { dangerUntaken, setDanger } from '../repo/emergency.ts';
 import { getTaskForUpdate, type Task } from '../repo/tasks.ts';
 
 interface Text {
@@ -44,4 +45,14 @@ export async function dangerFromResident(db: PoolClient, taskId: string, text: s
 export async function raiseDanger(db: PoolClient, task: Task, danger: HazardKind): Promise<void> {
   const stored = task.hazard && ORDER.indexOf(task.hazard) < ORDER.indexOf(danger) ? task.hazard : danger;
   await setDanger(db, task.id, danger, stored);
+}
+
+/**
+ * Отчёт о прежней работе не закрывает заявку, пока об опасности в ней никто не позаботился (решение владельца 23.12.2026).
+ * Вызывать под блокировкой задачи: дописать опасность можно только под ней же.
+ */
+export async function ensureDangerTaken(db: PoolClient, taskId: string): Promise<void> {
+  if (await dangerUntaken(db, taskId)) {
+    throw conflict('В заявке есть сообщение об опасности, и сигнал о нём ещё никто не принял. Сначала примите сигнал, потом закрывайте заявку. Отчёт и фото сохранены', 'danger_not_taken');
+  }
 }
