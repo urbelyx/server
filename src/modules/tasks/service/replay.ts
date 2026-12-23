@@ -10,7 +10,7 @@ import { viewOne } from './report-view.ts';
 /** Поля заявки с введённым текстом и сведениями о жителе. */
 const PRIVATE = [
   'title', 'description', 'address', 'applicantPhone', 'originalText', 'originalTopic', 'resultNote', 'cancelReason', 'returnReason',
-  'transferReason', 'fieldWork',
+  'transferReason', 'fieldWork', 'referral',
 ] as const satisfies readonly (keyof Task)[];
 
 const isTask = (v: unknown): v is Task => typeof v === 'object' && v !== null && 'applicantPhone' in v && 'assigneeId' in v;
