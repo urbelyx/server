@@ -18,6 +18,8 @@ export function grantsForRoles(roles: string[]): Grant[] {
 /** Особая роль (администратор, директор, ответственный за сотрудников): её даёт только people.privileged. */
 export const isPrivileged = (role: string): boolean => loadContract().roles.some((r) => r.code === role && r.privileged === true);
 
+export const roleCodes = (): string[] => loadContract().roles.map((r) => r.code);
+
 export function hasPermission(roles: string[], permission: string): boolean {
   return grantsForRoles(roles).some((g) => g.permission === permission);
 }

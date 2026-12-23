@@ -8,6 +8,7 @@ import { updateReport, WAITING, type ReportRow } from '../repo/reports.ts';
 import { updateTask, type Task } from '../repo/tasks.ts';
 import { canView } from './access.ts';
 import { acceptedAs } from '../../services/index.ts';
+import { closeDispatch } from './dispatch.ts';
 import { ensureMayAccept, isInterested, mayReview } from './acceptors.ts';
 import { keepReportNote } from './notes.ts';
 import { log, noteOf, photosComplete } from './report-flow.ts';
@@ -64,7 +65,7 @@ export function closesTask(task: Pick<Task, 'status'>, otherWork: boolean, start
 }
 
 /** Закрыть заявку работой прежнего исполнителя: запись о выполнении — от его имени, с его временами и фото. */
-async function closeBy(db: PoolClient, task: Task, r: ReportRow): Promise<void> {
+async function closeBy(db: PoolClient, me: Principal, task: Task, r: ReportRow): Promise<void> {
   if (r.fieldResult) {
     await saveResult(db, task.id, {
       outcome: r.fieldResult.outcome, meterReading: r.fieldResult.meterReading?.trim().replace(',', '.') || null, sealNumber: r.fieldResult.sealNumber?.trim() || null,
@@ -72,6 +73,7 @@ async function closeBy(db: PoolClient, task: Task, r: ReportRow): Promise<void> 
   }
   await keepReportNote(db, r.orgId, task.id, noteOf(r));
   await updateTask(db, task.id, { status: 'closed', closed: true, needsAttention: false, resultNote: r.text });
+  await closeDispatch(db, me.orgId, me.userId, task.id, 'closed'); // работа сделана — предложения другим исчезают
 }
 
 export async function accept(db: PoolClient, me: Principal, id: string, choice?: CurrentWork) {
@@ -81,7 +83,7 @@ export async function accept(db: PoolClient, me: Principal, id: string, choice?:
   if (report.state !== 'awaiting_review') throw conflict('Отчёт ждёт подтверждения работника. Сначала заберите его на разбор', 'bad_state');
   const started = currentWorkStarted(task, report.authorId, await entriesFor(db, 'task', task.id));
   const closes = closesTask(task, !!report.otherWork, started, choice);
-  if (closes) await closeBy(db, task, report);
+  if (closes) await closeBy(db, me, task, report);
   await updateReport(db, id, { state: 'accepted', decidedBy: me.userId, decidedAt: new Date().toISOString(), ...(choice ? { currentWork: choice } : {}) });
   const details = { as: await acceptedAs(db, me, task.serviceId), closes, currentWork: choice ?? null, currentWorkStarted: started, ...(closes ? { from: task.status, to: 'closed' } : {}) };
   await log(db, report, me.userId, 'accepted', details);
