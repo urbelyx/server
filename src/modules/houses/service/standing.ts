@@ -1,47 +1,86 @@
-// Чей дом: свой, другой организации или неясно (решение владельца 23.12.2026).
-// Смотрим на весь адрес, а не на одну запись: звонок бывает записан на чужой объект дома, который обслуживаем мы.
+// Управляющая организация дома и служба для его заявок. Кто управляет и кто фактически работает — разные вещи:
+// первое берётся из решения диспетчера или записей адреса, второе — из договорённостей и карточки дома.
 import type { Queryable } from '../../../db/pool.ts';
-import { ownSections } from '../repo/scope.ts';
+import { bySpecific, contactReady, covers, getPartner, listAgreements, listPartners, type Agreement, type Partner } from '../../partners/index.ts';
+import { ownersAtAddress, type OwnerRecord } from '../repo/owners.ts';
+import { houseScope, type HouseScope } from '../repo/scope.ts';
 import { recordsAtAddress, type AddressRecord } from '../repo/standing.ts';
 import { serviceOfHouse } from '../repo/services.ts';
-import { inSections, isUnusedMark, sectionPatterns, settlementOf } from './address.ts';
+import { settlementOf } from './address.ts';
+import { standingOf, type RecordStanding } from './standing-rules.ts';
 
-export interface HouseStanding {
-  kind: 'own' | 'foreign' | 'unclear';
-  /** Участок своего дома; у чужого и неясного — всегда null, даже если участок указан в карточке. */
-  serviceId: string | null;
+export interface HouseStanding extends RecordStanding {
+  source: 'decision' | 'records';
+  /** Все номера этого адреса: договорённость могла быть записана на другую запись того же дома. */
+  houseIds: string[];
+  scope: HouseScope | null;
 }
 
-const UNCLEAR: HouseStanding = { kind: 'unclear', serviceId: null };
+const samePlace = (a: AddressRecord | OwnerRecord) => settlementOf(a.address) === settlementOf(a.houseAddress);
 
-/** Решение по записям адреса, без базы. own — образцы своих разделов. */
-export function standingOf(records: AddressRecord[], own: string[]): HouseStanding {
-  if (records.length === 0) return UNCLEAR;
-  const mine = records.filter((r) => inSections(r.address.text, own));
-  const usable = mine.filter((r) => r.active && !isUnusedMark(r.address.text));
-  const self = usable.find((r) => r.self);
-  if (self) return { kind: 'own', serviceId: self.serviceId };
-  const place = settlementOf(records[0]!.houseAddress);
-  const here = usable.filter((r) => settlementOf(r.address) === place);
-  if (here.length > 0) {
-    const services = new Set(here.map((r) => r.serviceId));
-    return services.size === 1 ? { kind: 'own', serviceId: here[0]!.serviceId } : UNCLEAR;
+/** Решения по этому адресу в том же населённом пункте, новые сверху. */
+export async function decisionsFor(db: Queryable, houseId: string): Promise<OwnerRecord[]> {
+  return (await ownersAtAddress(db, houseId)).filter(samePlace);
+}
+
+/** Чей дом. Своих разделов нет и никто не решал — дом свой, как раньше. */
+export async function houseStanding(db: Queryable, houseId: string): Promise<HouseStanding> {
+  const scope = await houseScope(db);
+  const decision = (await decisionsFor(db, houseId)).find((d) => d.validTo === null);
+  if (!scope && !decision) {
+    const serviceId = await serviceOfHouse(db, houseId);
+    return { kind: 'own', conflict: false, serviceId, ownServiceId: serviceId, partnerId: null, source: 'records', houseIds: [houseId], scope };
   }
-  // Своя запись есть, но не используется либо населённый пункт указан только у одной из записей — решает человек.
-  const doubtful = mine.some((r) => {
-    const other = settlementOf(r.address);
-    return other === place || !other || !place;
-  });
-  return doubtful ? UNCLEAR : { kind: 'foreign', serviceId: null };
+  const records = await recordsAtAddress(db, houseId);
+  const houseIds = [...new Set([houseId, ...records.filter((r) => r.self || samePlace(r)).map((r) => r.houseId)])];
+  const partners = scope ? await listPartners(db) : [];
+  const byRecords = scope ? standingOf(records, { own: scope.own, ignored: scope.ignored, partners }) : null;
+  if (!decision) return { ...byRecords!, source: 'records', houseIds, scope };
+  const own = decision.kind === 'own';
+  const serviceId = own ? (byRecords?.ownServiceId ?? (await serviceOfHouse(db, houseId))) : null;
+  return { kind: own ? 'own' : 'foreign', conflict: false, serviceId, ownServiceId: serviceId, partnerId: decision.partnerId, source: 'decision', houseIds, scope };
 }
 
-/** Чей дом. Свои разделы не заданы (core.house_scope) — все дома свои, как раньше. Дом не найден (null) — неясно. */
-export async function houseStanding(db: Queryable, houseId: string | null): Promise<HouseStanding> {
-  const sections = await ownSections(db);
-  if (!sections) return { kind: 'own', serviceId: houseId ? await serviceOfHouse(db, houseId) : null };
-  return houseId ? standingOf(await recordsAtAddress(db, houseId), sectionPatterns(sections)) : UNCLEAR;
+/** Действующие сегодня договорённости по дому, точные первыми. workTypeId: undefined — по всем видам работ. */
+export async function servingAt(db: Queryable, s: HouseStanding, workTypeId?: string | null): Promise<Agreement[]> {
+  return bySpecific((await listAgreements(db, { current: true })).filter((a) => covers(a, s, workTypeId)));
 }
 
-/** Причина «нужен человек» у задачи по такому дому; у своего — нет. */
-export const HOUSE_ATTENTION = { own: undefined, foreign: 'foreign_house', unclear: 'house_unclear' } as const;
-export type HouseAttention = NonNullable<(typeof HOUSE_ATTENTION)[keyof typeof HOUSE_ATTENTION]>;
+export type HouseAttention = 'foreign_house' | 'house_unclear';
+
+export interface HousePlace {
+  serviceId: string | null;
+  /** Дом не свой или неясно чей — задача ждёт диспетчера с этой причиной. */
+  attention?: HouseAttention;
+}
+
+/**
+ * Куда идёт обычная заявка по дому. Своя и чужая действующие записи сразу — всегда диспетчеру. Чужой дом: договорённость «работаем мы»,
+ * иначе при включённом запрете (foreign_to_dispatcher) — диспетчеру, при выключенном — участок из карточки, как раньше.
+ */
+export async function placeOfHouse(db: Queryable, houseId: string | null, workTypeId: string | null): Promise<HousePlace> {
+  if (!houseId) return (await houseScope(db))?.foreignToDispatcher ? { serviceId: null, attention: 'house_unclear' } : { serviceId: null };
+  const s = await houseStanding(db, houseId);
+  const card = async () => s.serviceId ?? (await serviceOfHouse(db, houseId));
+  if (s.kind === 'own') return { serviceId: await card() };
+  if (s.conflict) return { serviceId: null, attention: 'house_unclear' };
+  if (s.kind === 'foreign') {
+    const ours = (await servingAt(db, s, workTypeId)).find((a) => a.performer === 'us' && !a.emergencyOnly);
+    if (ours) return { serviceId: ours.serviceId ?? (await card()) };
+  }
+  if (!s.scope?.foreignToDispatcher) return { serviceId: await card() };
+  return { serviceId: null, attention: s.kind === 'foreign' ? 'foreign_house' : 'house_unclear' };
+}
+
+/**
+ * Чьи контакты дать жителю чужого дома вместо заявки: исполнитель по договорённости на этот вид работ, иначе управляющая.
+ * null — дом не чужой, запрет выключен, работаем мы либо телефон не проверен.
+ */
+export async function contactsForHouse(db: Queryable, houseId: string, workTypeId: string | null): Promise<Partner | null> {
+  if ((await placeOfHouse(db, houseId, workTypeId)).attention !== 'foreign_house') return null;
+  const s = await houseStanding(db, houseId);
+  const theirs = (await servingAt(db, s, workTypeId)).find((a) => a.performer === 'partner' && !a.emergencyOnly);
+  const id = theirs?.partnerId ?? s.partnerId;
+  const partner = id ? await getPartner(db, id) : null;
+  return partner && contactReady(partner) ? partner : null;
+}

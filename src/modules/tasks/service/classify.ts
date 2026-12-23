@@ -7,7 +7,7 @@ import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, ensure } from './access.ts';
 import { notVisible } from './moved.ts';
-import { deliver, placeFor, resolveService } from './insert.ts';
+import { deliver, placeFor, refuseArea, resolveService } from './insert.ts';
 import { dueAt, titleWithHint, type Delivery } from './rules.ts';
 
 export interface DictionaryExtra {
@@ -57,6 +57,7 @@ export async function classify(
   if (!wt) throw badRequest('Вид работ не найден');
   const { service, attention } = await placeFor(db, wt, input.serviceId, task.address.houseId);
   ensure(me, 'tasks.assign', { serviceId: service.id, assigneeId: null });
+  if (input.serviceId) await refuseArea(db, service, task.address.houseId, wt.id);
   // «Тихая» задача из прошлого остаётся тихой: иначе срок от старой даты сразу поднял бы её к начальству.
   await apply(db, me.orgId, me.userId, task, wt, service, task.quiet ? { quiet: true } : { attention });
   return (await repo.getTask(db, id))!;

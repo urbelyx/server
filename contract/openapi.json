@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.34.0",
+    "version": "0.40.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -46,6 +46,10 @@
     {
       "name": "houses",
       "description": "Справочник домов (копия из учётной системы)"
+    },
+    {
+      "name": "partners",
+      "description": "Обслуживающие организации и подрядчики, договорённости с ними, чей дом"
     },
     {
       "name": "notices",
@@ -3606,6 +3610,21 @@
             }
           },
           {
+            "name": "resolution",
+            "in": "query",
+            "description": "Как закрыты без выезда; `repair` — только закрытые обычным порядком (выполненная работа)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "consultation",
+                "solved_by_phone",
+                "contacts_given",
+                "passed_to_partner",
+                "repair"
+              ]
+            }
+          },
+          {
             "name": "emergency",
             "in": "query",
             "description": "Только открытые задачи с пометкой «возможная авария»",
@@ -4036,6 +4055,65 @@
         "responses": {
           "200": {
             "description": "Задача закрыта без выезда",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/handover": {
+      "post": {
+        "operationId": "handOverTask",
+        "summary": "Дать контакты или передать другой организации",
+        "description": "Закрывает задачу без нашего ремонта, результат — `contacts_given` или `passed_to_partner`. Из статусов new и assigned.\n`contacts` — жителю дали телефон организации; телефон должен быть проверен (иначе 409 `contact_not_checked`).\n`passed` — обращение приняла другая организация; нужна действующая договорённость с передачей\nпо этому дому и виду работ (иначе 409 `no_agreement`) и кто принял.\nВозможную аварию так закрыть нельзя (409 `emergency_task`).\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.resolve",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Задача закрыта",
             "content": {
               "application/json": {
                 "schema": {
@@ -6657,6 +6735,441 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/houses/{houseId}/standing": {
+      "get": {
+        "operationId": "getHouseStanding",
+        "summary": "Чей дом и кто его обслуживает",
+        "description": "Решение диспетчера важнее записей учётной системы. Записи разных организаций по одному адресу —\n`unclear`, пока диспетчер не решит. Дома при этом не склеиваются.\n",
+        "tags": [
+          "partners"
+        ],
+        "x-permission": "services.view",
+        "parameters": [
+          {
+            "name": "houseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "workTypeId",
+            "in": "query",
+            "description": "Для какого вида работ показать обслуживающих; без него — по всем",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Принадлежность дома",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseStanding"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/houses/{houseId}/owner": {
+      "post": {
+        "operationId": "setHouseOwner",
+        "summary": "Решить, чей дом",
+        "description": "Нужен охват на всю организацию (диспетчер). Решение действует на все записи этого адреса.\nПрежнее решение не стирается: у него появляется дата окончания.\n",
+        "tags": [
+          "partners"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "name": "houseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HouseOwnerInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Решение записано",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseStanding"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/partners": {
+      "get": {
+        "operationId": "listPartners",
+        "summary": "Справочник организаций",
+        "description": "Обслуживающие организации и подрядчики — один справочник. Архивные — только с `archived=true`.\n",
+        "tags": [
+          "partners"
+        ],
+        "x-permission": "services.view",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/PartnerKind"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Организации",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createPartner",
+        "summary": "Добавить организацию",
+        "description": "Телефон можно не заполнять. Жителю его дают только после отметки «проверен» (`contactChecked`).\n",
+        "tags": [
+          "partners"
+        ],
+        "x-permission": "partners.manage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Организация добавлена",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Partner"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/partners/{partnerId}": {
+      "patch": {
+        "operationId": "updatePartner",
+        "summary": "Изменить организацию",
+        "description": "Смена телефона или часов снимает отметку «проверен», если в том же запросе её не поставили снова.\nОрганизация не удаляется, а уходит в архив (`active=false`): история обращений остаётся.\n",
+        "tags": [
+          "partners"
+        ],
+        "x-permission": "partners.manage",
+        "parameters": [
+          {
+            "name": "partnerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Организация изменена",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Partner"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agreements": {
+      "get": {
+        "operationId": "listAgreements",
+        "summary": "Договорённости об обслуживании",
+        "description": "Действующие и прошлые. У одного дома их может быть несколько: по видам работ и по срокам.\n",
+        "tags": [
+          "partners"
+        ],
+        "x-permission": "services.view",
+        "parameters": [
+          {
+            "name": "partnerId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "current",
+            "in": "query",
+            "description": "Только действующие сегодня",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Договорённости",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createAgreement",
+        "summary": "Записать договорённость",
+        "description": "`performer=us` — наша служба работает на домах партнёра: обычные заявки по этим домам и видам работ идут ей.\n`performer=partner` — работу делает партнёр: диспетчер видит его в карточке, а при `handoverAllowed` может передать ему обращение.\nЗаписанная договорённость не правится: её закрывают датой и заводят новую, чтобы история осталась.\n",
+        "tags": [
+          "partners"
+        ],
+        "x-permission": "partners.manage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgreementInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Договорённость записана",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agreement"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agreements/{agreementId}/end": {
+      "post": {
+        "operationId": "endAgreement",
+        "summary": "Закончить договорённость",
+        "description": "Последний день действия — `validTo`. Уже созданные задачи не меняются.\n",
+        "tags": [
+          "partners"
+        ],
+        "x-permission": "partners.manage",
+        "parameters": [
+          {
+            "name": "agreementId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgreementEnd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Дата окончания записана",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Agreement"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -10825,11 +11338,86 @@
       },
       "TaskResolutionKind": {
         "type": "string",
-        "description": "consultation — консультация, работа не нужна; solved_by_phone — решено по телефону.\nПередано аварийной или электрикам устно — это не закрытие, а передача (`transfer`)\n",
+        "description": "consultation — консультация, работа не нужна; solved_by_phone — решено по телефону.\ncontacts_given — жителю дали контакты его организации; passed_to_partner — обращение приняла другая организация\n(оба — только через `POST /tasks/{id}/handover`, выполненным ремонтом не считаются).\nПередано аварийной или электрикам устно — это не закрытие, а передача (`transfer`)\n",
         "enum": [
           "consultation",
-          "solved_by_phone"
+          "solved_by_phone",
+          "contacts_given",
+          "passed_to_partner"
         ]
+      },
+      "Handover": {
+        "type": "object",
+        "description": "Кому отдано обращение. Телефон — такой, какой дали жителю в тот момент",
+        "required": [
+          "kind",
+          "partnerId",
+          "partnerTitle",
+          "phone",
+          "hours",
+          "acceptedBy",
+          "acceptedAt",
+          "note",
+          "at",
+          "byName"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "contacts",
+              "passed"
+            ]
+          },
+          "partnerId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "partnerTitle": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hours": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "acceptedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "acceptedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "byName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Кто отдал; пусто — бот"
+          }
+        }
       },
       "Task": {
         "type": "object",
@@ -10949,7 +11537,7 @@
               "string",
               "null"
             ],
-            "description": "Код причины: unknown_topic — тема не распознана; no_one_on_duty — нет дежурного;\nno_area — дом не закреплён за участком (или не найден), задача у диспетчера\n"
+            "description": "Код причины: unknown_topic — тема не распознана; no_one_on_duty — нет дежурного;\nno_area — дом не закреплён за участком (или не найден), задача у диспетчера;\nforeign_house — дом другой организации; house_unclear — неясно, чей дом, решает диспетчер\n"
           },
           "residentWaiting": {
             "type": "boolean",
@@ -11059,6 +11647,24 @@
               }
             ],
             "description": "Как закрыта без выезда (`POST /tasks/{id}/resolve`); пусто — обычным порядком"
+          },
+          "handover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Handover"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Чьи контакты дали или кому передали; есть только при `contacts_given` и `passed_to_partner`"
+          },
+          "externalRoute": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Кому звонок передала внешняя система (как там написано). Это только факт передачи:\n«Аварийная» здесь не означает, что есть признаки аварии\n"
           },
           "cancelReason": {
             "type": [
@@ -11316,7 +11922,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание)\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, handover, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание)\n"
           },
           "actorId": {
             "oneOf": [
@@ -11515,13 +12121,54 @@
         ],
         "properties": {
           "kind": {
-            "$ref": "#/components/schemas/TaskResolutionKind"
+            "type": "string",
+            "enum": [
+              "consultation",
+              "solved_by_phone"
+            ]
           },
           "note": {
             "type": "string",
             "minLength": 1,
             "maxLength": 2000,
             "description": "Что ответили или что сделано"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
+          }
+        }
+      },
+      "HandoverInput": {
+        "type": "object",
+        "required": [
+          "kind",
+          "partnerId"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "contacts",
+              "passed"
+            ]
+          },
+          "partnerId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "acceptedBy": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Кто принял обращение; обязателен при `passed`"
+          },
+          "acceptedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Когда приняли; по умолчанию сейчас"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
           },
           "expectedVersion": {
             "$ref": "#/components/schemas/ExpectedVersion"
@@ -14512,6 +15159,576 @@
             "items": {
               "$ref": "#/components/schemas/HouseService"
             }
+          }
+        }
+      },
+      "PartnerKind": {
+        "type": "string",
+        "description": "house_service — обслуживает дома; contractor — подрядчик на отдельные работы",
+        "enum": [
+          "house_service",
+          "contractor"
+        ]
+      },
+      "Partner": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "kinds",
+          "phone",
+          "hours",
+          "note",
+          "sections",
+          "contactCheckedAt",
+          "active"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartnerKind"
+            }
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hours": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contactCheckedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Пусто — телефон не проверен и жителям не даётся"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Agreement": {
+        "type": "object",
+        "required": [
+          "id",
+          "partnerId",
+          "partnerTitle",
+          "performer",
+          "serviceId",
+          "houses",
+          "houseIds",
+          "workTypeIds",
+          "emergencyOnly",
+          "handoverAllowed",
+          "basis",
+          "validFrom",
+          "validTo"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "partnerId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "partnerTitle": {
+            "type": "string"
+          },
+          "performer": {
+            "type": "string",
+            "enum": [
+              "us",
+              "partner"
+            ]
+          },
+          "serviceId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "houses": {
+            "type": "string",
+            "enum": [
+              "partner",
+              "own",
+              "listed"
+            ]
+          },
+          "houseIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "workTypeIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "emergencyOnly": {
+            "type": "boolean"
+          },
+          "handoverAllowed": {
+            "type": "boolean"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date"
+          },
+          "validTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "HouseOwnerRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "partnerId",
+          "partnerTitle",
+          "validFrom",
+          "validTo",
+          "basis",
+          "createdByName"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "own",
+              "partner"
+            ]
+          },
+          "partnerId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partnerTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "createdByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "HouseStanding": {
+        "type": "object",
+        "required": [
+          "kind",
+          "source",
+          "serviceId",
+          "partner",
+          "serving",
+          "history"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "own",
+              "foreign",
+              "unclear"
+            ],
+            "description": "own — наш; foreign — другой организации; unclear — должен решить диспетчер"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "decision",
+              "records"
+            ],
+            "description": "decision — решил диспетчер; records — по записям учётной системы"
+          },
+          "serviceId": {
+            "description": "Наш участок; у чужого и неясного дома пусто",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partner": {
+            "description": "Управляющая организация дома, если известна. Кто фактически работает на доме — в `serving`",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Partner"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serving": {
+            "type": "array",
+            "description": "Действующие сегодня договорённости по этому дому (и виду работ из запроса)",
+            "items": {
+              "$ref": "#/components/schemas/Agreement"
+            }
+          },
+          "history": {
+            "type": "array",
+            "description": "Решения о принадлежности, новые сверху",
+            "items": {
+              "$ref": "#/components/schemas/HouseOwnerRecord"
+            }
+          }
+        }
+      },
+      "HouseOwnerInput": {
+        "type": "object",
+        "required": [
+          "kind",
+          "basis"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "own",
+              "partner",
+              "by_records"
+            ],
+            "description": "own — наш дом; partner — дом другой организации; by_records — снять решение и снова смотреть записи учётной системы"
+          },
+          "partnerId": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Обязателен при `partner`"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date-time",
+            "description": "С какого времени; по умолчанию сейчас. Не в будущем и не раньше начала прежнего решения"
+          },
+          "basis": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Откуда это известно"
+          }
+        }
+      },
+      "PartnerList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Partner"
+            }
+          }
+        }
+      },
+      "PartnerInput": {
+        "type": "object",
+        "required": [
+          "title",
+          "kinds"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "kinds": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/PartnerKind"
+            }
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200,
+            "description": "Телефон для жителей"
+          },
+          "hours": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200,
+            "description": "Когда отвечают, например «пн–пт 8:00–17:00»"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000,
+            "description": "Только для сотрудников"
+          },
+          "sections": {
+            "type": "array",
+            "maxItems": 20,
+            "uniqueItems": true,
+            "description": "Разделы учётной системы с домами этой организации (начало адреса до запятой). Один раздел — у одной организации",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "contactChecked": {
+            "type": "boolean",
+            "description": "Телефон и часы проверены — их можно давать жителям"
+          }
+        }
+      },
+      "PartnerPatch": {
+        "type": "object",
+        "minProperties": 1,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "kinds": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/PartnerKind"
+            }
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "hours": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          },
+          "sections": {
+            "type": "array",
+            "maxItems": 20,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "contactChecked": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "boolean",
+            "description": "false — в архив"
+          }
+        }
+      },
+      "AgreementList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Agreement"
+            }
+          }
+        }
+      },
+      "AgreementInput": {
+        "type": "object",
+        "required": [
+          "partnerId",
+          "performer",
+          "houses",
+          "basis",
+          "validFrom"
+        ],
+        "properties": {
+          "partnerId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "performer": {
+            "type": "string",
+            "enum": [
+              "us",
+              "partner"
+            ],
+            "description": "Кто фактически делает работу — наша служба или партнёр. Одна наша служба может работать на домах нескольких организаций"
+          },
+          "serviceId": {
+            "description": "При `us` — наша служба; пусто — участок из карточки дома, а если его нет, служба, которой передала внешняя система. При `partner` не указывается",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "houses": {
+            "type": "string",
+            "enum": [
+              "partner",
+              "own",
+              "listed"
+            ],
+            "description": "partner — все дома этого партнёра; own — все свои дома; listed — только из `houseIds`"
+          },
+          "houseIds": {
+            "type": "array",
+            "maxItems": 2000,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "workTypeIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "minItems": 1,
+            "maxItems": 200,
+            "uniqueItems": true,
+            "description": "Виды работ; пусто — все",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "emergencyOnly": {
+            "type": "boolean",
+            "default": false,
+            "description": "Только аварии — обычные заявки по ней не идут"
+          },
+          "handoverAllowed": {
+            "type": "boolean",
+            "default": false,
+            "description": "Партнёр принимает обращения от нас. Только при `performer=partner`"
+          },
+          "basis": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Основание: договор, письмо, устная договорённость с кем и когда"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date"
+          },
+          "validTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Последний день действия; пусто — без срока"
+          }
+        }
+      },
+      "AgreementEnd": {
+        "type": "object",
+        "required": [
+          "validTo"
+        ],
+        "properties": {
+          "validTo": {
+            "type": "string",
+            "format": "date"
           }
         }
       },

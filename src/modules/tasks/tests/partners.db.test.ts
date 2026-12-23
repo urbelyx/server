@@ -1,0 +1,180 @@
+// Организации, договорённости, чей дом, «Предоставлены контакты» и «Передано другой организации». Данные выдуманные.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { issueAgentKey } from '../../auth/index.ts';
+import { setOwnSections, setScopeRules } from '../../houses/index.ts';
+import { withOrg } from '../../../db/pool.ts';
+import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
+
+let t: TestDb;
+let orgId: string;
+const id: Record<string, string> = {};
+const house: Record<string, string> = {};
+const call = (n: string, m: string, p: string, b?: unknown) => t.api.call(n, m, p, b);
+const day = (shift: number) => new Date(Date.now() + shift * 86_400_000).toISOString().slice(0, 10);
+const h = (externalId: string, section: string, number: string) =>
+  ({ externalId, active: true, address: { text: `${section}, Выдуманная ул, д.${number}`, street: 'Выдуманная ул', number } });
+
+async function person(name: string, roles: string[], memberships: object[] = []) {
+  const p = (await call('admin', 'POST', '/people', { name: `Тест ${name}`, roles, memberships })).body.id;
+  await t.api.enroll('admin', p, name);
+}
+
+async function seed() {
+  // Проверки ставят много заявок на один дом — это не авария.
+  await call('admin', 'PATCH', '/settings', { emergencyThreshold: 100 });
+  const token = (await issueAgentKey(t.appPool, orgId, 'агент')).token;
+  const svc = async (title: string, isDefault = false) =>
+    (await call('admin', 'POST', '/services', { title, deliveryMode: 'via_master', isDefault })).body.id as string;
+  id.disp = await svc('Диспетчерская', true);
+  id.z1 = await svc('ЖЭУ-1');
+  id.avar = await svc('Аварийная');
+  id.heat = (await call('admin', 'POST', '/work-types', { code: 'heat', title: 'Отопление', dueMinutes: 4320 })).body.id;
+  id.door = (await call('admin', 'POST', '/work-types', { code: 'door', title: 'Домофон', dueMinutes: 4320 })).body.id;
+  const items = [h('own', 'Район 1', '1'), h('dup', 'Район 6', '1'), h('uk', 'Район 8', '3'), h('uk2', 'Район 8', '4'), h('own2', 'Район 4', '7')];
+  await t.api.raw('POST', '/integration/houses', { connector: 'accounting', readAt: new Date().toISOString(), items }, token);
+  const { rows } = await t.admin.query(`select external_id e, house_id h from core.house_links where org_id = $1`, [orgId]);
+  for (const r of rows) house[r.e] = r.h;
+  await call('admin', 'PUT', '/houses/services', { items: ['own', 'own2'].map((e) => ({ houseId: house[e], serviceId: id.z1 })) });
+  await withOrg(t.appPool, orgId, async (db) => {
+    await setOwnSections(db, orgId, ['Район 1', 'Район 4']);
+    await setScopeRules(db, orgId, { foreignToDispatcher: true });
+  });
+  await person('disp', ['dispatcher']);
+  await person('chief', ['chief'], [{ serviceId: id.z1, position: 'chief' }]);
+}
+
+beforeAll(async () => {
+  if (!url) return;
+  t = await setupDb();
+  orgId = await seedOrg(t, 'Тест организаций');
+  await seed();
+});
+afterAll(async () => t?.close());
+
+const partner = (b: object) => call('admin', 'POST', '/partners', { kinds: ['house_service'], ...b });
+const create = async (houseId: string, workTypeId = id.heat) =>
+  (await call('disp', 'POST', '/tasks', { workTypeId, title: 'Проверка', address: { houseId, text: 'Выдуманная' } })).body;
+const handover = (taskId: string, b: object) => call('disp', 'POST', `/tasks/${taskId}/handover`, { partnerId: id.uk, ...b });
+const code = (r: { status: number; body: { code?: string } }) => [r.status, r.body.code];
+const agree = (b: object) => call('admin', 'POST', '/agreements',
+  { partnerId: id.uk, performer: 'partner', houses: 'partner', basis: 'Выдуманный договор', validFrom: day(-10), ...b });
+
+describe.skipIf(!url)('справочник организаций', () => {
+  it('ведёт только администратор; без телефона можно; отметить непроверяемое нельзя', async () => {
+    expect((await call('disp', 'POST', '/partners', { title: 'УК «Пример»', kinds: ['house_service'] })).status).toBe(403);
+    const r = await partner({ title: 'УК «Пример»', sections: ['Район 8'] });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ phone: null, contactCheckedAt: null, active: true });
+    id.uk = r.body.id;
+    expect((await call('admin', 'PATCH', `/partners/${id.uk}`, { contactChecked: true })).status).toBe(400);
+    expect(code(await partner({ title: 'ук «пример»' }))).toEqual([409, 'title_taken']);
+    expect(code(await partner({ title: 'Другая', sections: ['район  8'] }))).toEqual([409, 'section_taken']);
+    expect((await call('disp', 'GET', '/partners')).body.items).toHaveLength(1);
+  });
+
+  it('смена телефона снимает отметку «проверен»; телефона нет в журнале', async () => {
+    const patch = (b: object) => call('admin', 'PATCH', `/partners/${id.uk}`, b);
+    expect((await patch({ phone: '0-00-00', contactChecked: true })).body.contactCheckedAt).not.toBeNull();
+    expect((await patch({ note: 'заметка' })).body.contactCheckedAt).not.toBeNull();
+    expect((await patch({ phone: '0-00-01' })).body.contactCheckedAt).toBeNull();
+    const { rows } = await t.admin.query(`select details::text d from audit.journal where org_id = $1 and object_type = 'partner'`, [orgId]);
+    expect(rows.map((r) => r.d).join()).not.toMatch(/0-00-0|заметка/);
+  });
+});
+
+describe.skipIf(!url)('чей дом', () => {
+  const owner = (who: string, houseId: string, b: object) => call(who, 'POST', `/houses/${houseId}/owner`, { basis: 'Проверено по договору', ...b });
+  const standing = async (houseId: string) => (await call('disp', 'GET', `/houses/${houseId}/standing`)).body;
+
+  it('чужой — организация по разделу; своя и чужая записи — неясно', async () => {
+    expect(await standing(house.uk!)).toMatchObject({ kind: 'foreign', source: 'records', serviceId: null, partner: { id: id.uk }, history: [] });
+    expect(await standing(house.own!)).toMatchObject({ kind: 'unclear', partner: null });
+  });
+
+  it('решает диспетчер, начальник участка — нет; решение действует на все записи адреса, история остаётся', async () => {
+    expect((await owner('chief', house.own!, { kind: 'own' })).status).toBe(403);
+    expect((await owner('disp', house.dup!, { kind: 'partner', partnerId: id.uk })).body).toMatchObject({ kind: 'foreign', source: 'decision' });
+    expect(await standing(house.own!)).toMatchObject({ kind: 'foreign', partner: { id: id.uk } });
+    expect((await owner('disp', house.own!, { kind: 'own' })).body).toMatchObject({ kind: 'own', serviceId: id.z1 });
+    const s = await standing(house.dup!);
+    expect(s.history.map((x: { kind: string; validTo: string | null }) => [x.kind, x.validTo !== null])).toEqual([['own', false], ['partner', true]]);
+    expect(s.history[0]).toMatchObject({ createdByName: 'Тест disp', basis: 'Проверено по договору' });
+    expect(await create(house.dup!)).toMatchObject({ serviceId: id.z1, needsAttention: false });
+  });
+
+  it('начало раньше прежнего решения и в будущем — отказ; решение можно снять', async () => {
+    expect(code(await owner('disp', house.own!, { kind: 'partner', partnerId: id.uk, validFrom: `${day(-5)}T00:00:00Z` }))).toEqual([409, 'bad_period']);
+    expect((await owner('disp', house.own!, { kind: 'own', validFrom: `${day(5)}T00:00:00Z` })).status).toBe(400);
+    expect((await owner('disp', house.own!, { kind: 'by_records' })).body).toMatchObject({ kind: 'unclear', source: 'records' });
+    expect(code(await owner('disp', house.own!, { kind: 'by_records' }))).toEqual([409, 'no_decision']);
+  });
+
+  it('два решения одновременно: действует одно, оба в истории', async () => {
+    const both = await Promise.all([owner('disp', house.own!, { kind: 'own' }), owner('disp', house.dup!, { kind: 'own' })]);
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    const open = (await standing(house.own!)).history.filter((x: { validTo: string | null }) => x.validTo === null);
+    expect(open).toHaveLength(1);
+  });
+});
+
+describe.skipIf(!url)('контакты и передача', () => {
+  it('контакты — только проверенные; результат отдельный, задача закрыта не как ремонт', async () => {
+    const task = await create(house.uk!);
+    expect(task).toMatchObject({ attentionReason: 'foreign_house', handover: null });
+    expect(code(await handover(task.id, { kind: 'contacts' }))).toEqual([409, 'contact_not_checked']);
+    await call('admin', 'PATCH', `/partners/${id.uk}`, { contactChecked: true, hours: 'пн–пт' });
+    const r = await handover(task.id, { kind: 'contacts', expectedVersion: task.version });
+    expect(r.body).toMatchObject({
+      status: 'closed', resolution: 'contacts_given', needsAttention: false,
+      handover: { kind: 'contacts', partnerTitle: 'УК «Пример»', phone: '0-00-01', acceptedBy: null, byName: 'Тест disp' },
+    });
+    expect(code(await handover(task.id, { kind: 'contacts' }))).toEqual([409, 'bad_status']);
+    expect((await call('disp', 'GET', '/tasks?resolution=contacts_given')).body.total).toBe(1);
+    expect((await call('disp', 'GET', '/tasks?resolution=repair')).body.total).toBe(0);
+  });
+
+  it('передача — только по договорённости на этот вид работ и с тем, кто принял', async () => {
+    const pass = { kind: 'passed', acceptedBy: 'Выдуманный Сотрудник' };
+    const task = await create(house.uk!);
+    expect(code(await handover(task.id, pass))).toEqual([409, 'no_agreement']);
+    const a = (await agree({ workTypeIds: [id.door], handoverAllowed: true })).body;
+    expect(code(await handover(task.id, pass))).toEqual([409, 'no_agreement']);
+    const door = await create(house.uk!, id.door);
+    expect((await handover(door.id, { kind: 'passed' })).status).toBe(400);
+    expect((await handover(door.id, pass)).body).toMatchObject({ resolution: 'passed_to_partner', handover: { kind: 'passed', acceptedBy: 'Выдуманный Сотрудник' } });
+    const { rows } = await t.admin.query(`select details::text d from audit.journal where object_id = $1 and action = 'tasks.handover'`, [door.id]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].d).not.toContain('Выдуманный');
+    // Договорённость закончилась вчера — передавать по ней больше нельзя.
+    expect((await call('admin', 'POST', `/agreements/${a.id}/end`, { validTo: day(-2) })).body.validTo).toBe(day(-2));
+    expect(code(await handover((await create(house.uk!, id.door)).id, pass))).toEqual([409, 'no_agreement']);
+  });
+
+  it('«закрыть без выезда» эти результаты не ставит; возможную аварию передать нельзя', async () => {
+    const task = await create(house.uk2!);
+    expect((await call('disp', 'POST', `/tasks/${task.id}/resolve`, { kind: 'contacts_given', note: 'x' })).status).toBe(400);
+    await t.admin.query(`update core.tasks set emergency_group = gen_random_uuid() where id = $1`, [task.id]);
+    expect(code(await handover(task.id, { kind: 'contacts' }))).toEqual([409, 'emergency_task']);
+  });
+});
+
+describe.skipIf(!url)('одна наша служба на домах другой организации', () => {
+  it('по договорённости заявка идёт нашей службе — только на свой вид работ, точная важнее общей', async () => {
+    expect((await agree({ performer: 'us', serviceId: id.z1, workTypeIds: [id.heat] })).status).toBe(201);
+    expect(await create(house.uk2!)).toMatchObject({ serviceId: id.z1, needsAttention: false });
+    expect(await create(house.uk2!, id.door)).toMatchObject({ serviceId: id.disp, attentionReason: 'foreign_house' });
+    await agree({ performer: 'us', serviceId: id.avar, houses: 'listed', houseIds: [house.uk2], workTypeIds: [id.heat] });
+    expect(await create(house.uk2!)).toMatchObject({ serviceId: id.avar });
+    expect(await create(house.uk!)).toMatchObject({ serviceId: id.z1 });
+    const s = (await call('disp', 'GET', `/houses/${house.uk2}/standing?workTypeId=${id.heat}`)).body;
+    expect(s).toMatchObject({ kind: 'foreign', serviceId: null, partner: { id: id.uk } });
+    expect(s.serving).toHaveLength(2);
+  });
+
+  it('неверные договорённости не записываются', async () => {
+    expect((await agree({ serviceId: id.z1 })).status).toBe(400);
+    expect((await agree({ houses: 'listed' })).status).toBe(400);
+    expect((await agree({ validTo: day(-20) })).status).toBe(400);
+    expect((await agree({ houses: 'listed', houseIds: ['00000000-0000-4000-8000-000000000000'] })).status).toBe(400);
+  });
+});

@@ -1,0 +1,5 @@
+export { partnersRoutes } from './routes/partners.ts';
+export { getPartner, listPartners, type Partner } from './repo/partners.ts';
+export { listAgreements, type Agreement } from './repo/agreements.ts';
+export { bySpecific, covers, type AgreementHouse } from './service/agreements.ts';
+export { contactReady } from './service/partners.ts';

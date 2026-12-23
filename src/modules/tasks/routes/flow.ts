@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import type { ResolutionKind } from '../repo/tasks.ts';
 import * as actions from '../service/actions.ts';
+import { handOver, type HandoverInput } from '../service/handover.ts';
 import { history } from '../service/history.ts';
 import { reassign, type ReassignInput } from '../service/reassign.ts';
 import { addProgress, listNotes } from '../service/notes.ts';
@@ -24,9 +25,12 @@ export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   app.get<{ Params: Tid }>('/tasks/:taskId/history', opts('getTaskHistory'), async (req) =>
     inOrg(ctx, req, (db, me) => history(db, me, req.params.taskId)),
   );
-  app.post<{ Params: Tid; Body: { kind: ResolutionKind; note: string } & V }>('/tasks/:taskId/resolve', opts('resolveTask'), async (req) =>
+  app.post<{ Params: Tid; Body: { kind: Extract<ResolutionKind, 'consultation' | 'solved_by_phone'>; note: string } & V }>('/tasks/:taskId/resolve', opts('resolveTask'), async (req) =>
     acting(ctx, req, `resolve:${req.params.taskId}`, (db, me) =>
       actions.resolve(db, me, req.params.taskId, req.body.kind, req.body.note, req.body.expectedVersion)),
+  );
+  app.post<{ Params: Tid; Body: HandoverInput }>('/tasks/:taskId/handover', opts('handOverTask'), async (req) =>
+    acting(ctx, req, `handover:${req.params.taskId}`, (db, me) => handOver(db, me, req.params.taskId, req.body)),
   );
   app.post<{ Params: Tid; Body: TransferInput }>('/tasks/:taskId/transfer', opts('transferTask'), async (req) =>
     acting(ctx, req, `transfer:${req.params.taskId}`, (db, me) => transfer(db, me, req.params.taskId, req.body)),

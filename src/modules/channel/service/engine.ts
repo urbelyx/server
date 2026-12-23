@@ -1,5 +1,5 @@
 // Движок диалога с жителем: вход — событие, выход — новое состояние и ответы. Без базы и сети (всё через порты).
-import { onButton, onContact } from './engine-buttons.ts';
+import { onButton, onContact, settlePartner } from './engine-buttons.ts';
 import { onText } from './engine-text.ts';
 import { closedText, isUrgent } from './hours.ts';
 import { menu, reply, T } from './replies.ts';
@@ -46,7 +46,7 @@ async function route(ports: Ports, state: DialogState, resident: Resident, input
 
 export async function handle(ports: Ports, state: DialogState, resident: Resident, input: Input): Promise<Outcome> {
   const before = dropStale(state);
-  const out = await route(ports, before, resident, input);
+  const out = await settlePartner(ports, await route(ports, before, resident, input));
   // Фото, про которое спросили «к какой заявке», ждёт только один ответ — в чужую заявку потом не попадёт.
   if (out.state.held && out.state.held === before.held) out.state = { ...out.state, held: undefined };
   // Приём закрыт: сказать сразу, как начали заявку, а не в конце.

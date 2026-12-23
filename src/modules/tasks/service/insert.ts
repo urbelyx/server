@@ -1,7 +1,7 @@
 // Общее создание задачи для всех источников: ручная, из звонка внешней системы, позже из MAX.
 import type { PoolClient } from 'pg';
-import { badRequest, fromDbError } from '../../../http/errors.ts';
-import { canonicalHouseId, HOUSE_ATTENTION, houseStanding, resolveHouse } from '../../houses/index.ts';
+import { badRequest, conflict, fromDbError } from '../../../http/errors.ts';
+import { canonicalHouseId, isAreaService, placeOfHouse, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { getDefaultService, getService, onDutyNow, type Service } from '../../services/index.ts';
 import type { WorkType } from '../../worktypes/index.ts';
@@ -16,16 +16,26 @@ export interface Place {
 }
 
 /**
- * Служба задачи: указанная → служба вида работ с галочкой «важнее участка» → дом не свой: диспетчер
+ * Служба задачи: указанная → служба вида работ с галочкой «важнее участка» → дом спорный или чужой под запретом: диспетчер
  * → участок дома (как у звонков) → служба вида работ → служба по умолчанию.
  */
 export async function placeFor(db: PoolClient, wt: WorkType | null, serviceId?: string | null, houseId?: string | null): Promise<Place> {
   const strong = serviceId ?? (wt?.overHouse ? wt.serviceId : null);
   if (strong || !houseId) return { service: await resolveService(db, strong ?? wt?.serviceId) };
-  const house = await houseStanding(db, houseId);
-  const attention = HOUSE_ATTENTION[house.kind];
-  if (attention) return { service: await resolveService(db, null), attention };
+  const house = await placeOfHouse(db, houseId, wt?.id ?? null);
+  if (house.attention) return { service: await resolveService(db, null), attention: house.attention };
   return { service: await resolveService(db, house.serviceId ?? wt?.serviceId) };
+}
+
+/**
+ * Человек сам выбрал участок для дома, который туда идти не должен (чужой при включённом запрете либо спорный).
+ * Аварийную, Электрослужбу и другие службы без своих домов выбрать можно всегда.
+ */
+export async function refuseArea(db: PoolClient, service: Service, houseId: string | null | undefined, workTypeId: string | null): Promise<void> {
+  if (!houseId || service.isDefault || !(await isAreaService(db, service.id))) return;
+  const { attention } = await placeOfHouse(db, houseId, workTypeId);
+  if (attention === 'foreign_house') throw conflict('Дом другой организации: дайте жителю её контакты или передайте обращение ей', attention);
+  if (attention) throw conflict('Неясно, чей это дом. Сначала укажите это в карточке дома', attention);
 }
 
 /** Служба по номеру; не указана — служба по умолчанию. */

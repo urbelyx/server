@@ -27,7 +27,7 @@ export async function parse(ports: Ports, raw: string): Promise<Parsed> {
   const flat = flatIn(text);
   const { found, flat: dashFlat, part } = await findHouses(ports, flat ? text.replace(flat.match, ' ') : text);
   const city = otherCity(text, found[0]?.text ?? null);
-  const houses = city ? [] : found.map((h) => ({ houseId: h.houseId, text: h.text }));
+  const houses = city ? [] : found.map((h) => ({ houseId: h.houseId, text: h.text, ...(h.partner ? { partner: h.partner } : {}) }));
   const parts = [phone?.match, flat?.match, part].filter((p): p is string => Boolean(p));
   const tokens = city ? [] : (found[0]?.tokens ?? []);
   return {
