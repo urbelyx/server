@@ -78,10 +78,10 @@ function explosion(t: string): boolean {
   return bang && !joking && !has(t, w.BENIGN_EXPLOSION) && !(has(t, w.PLUMBING) && !has(t, /газ|баллон|плит/u));
 }
 
-/** Вид опасности по нормализованному тексту или null. Порядок: от самого опасного. */
-export function detectHazard(normalized: string): Exclude<HazardKind, 'reported'> | null {
+/** Все виды опасности в нормализованном тексте. Порядок: от самого опасного. */
+export function detectHazards(normalized: string): Exclude<HazardKind, 'reported'>[] {
   const n = withoutDenied(normalized);
-  if (n.length < 4) return null;
+  if (n.length < 4) return [];
   const t = n.replace(w.THREAT_VERBS, ' ');
   const checks: [Exclude<HazardKind, 'reported'>, (s: string) => boolean, string][] = [
     ['gas', (s) => has(s, w.GAS_SMELL), n],
@@ -95,5 +95,10 @@ export function detectHazard(normalized: string): Exclude<HazardKind, 'reported'
     // Застряли в лифте без призыва о помощи: памятка, как в старом боте (общие правила выше — раньше, как там).
     ['lift_trapped', (s) => has(s, w.LIFT_TRAPPED), n],
   ];
-  return checks.find(([, check, s]) => check(s))?.[0] ?? null;
+  return checks.filter(([, check, s]) => check(s)).map(([kind]) => kind);
+}
+
+/** Самый опасный вид в тексте или null. */
+export function detectHazard(normalized: string): Exclude<HazardKind, 'reported'> | null {
+  return detectHazards(normalized)[0] ?? null;
 }

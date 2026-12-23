@@ -6,6 +6,7 @@ import type { Principal } from '../../rights/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, ensure } from './access.ts';
+import { newDanger, raiseDanger } from './danger.ts';
 import { notVisible } from './moved.ts';
 import { joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { resolveService } from './insert.ts';
@@ -17,6 +18,8 @@ export interface DictionaryExtra {
   hint?: string | null;
   /** Задача из прошлого: только учёт, без доставки, подъёма и «возможной аварии». */
   quiet?: boolean;
+  /** Вид работ выбрал человек: опасный («Запах газа») открывает аварийный порядок. Массовый разбор словарём — нет. */
+  byPerson?: boolean;
 }
 
 const QUIET: Delivery = { status: 'new', assigneeId: null, needsAttention: false, attentionReason: null };
@@ -28,11 +31,13 @@ async function apply(
   const d = extra?.quiet ? QUIET : decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
   // Заголовок — по новому виду работ (уточнение от прежнего вида работ к новому не относится).
   const title = titleWithHint(wt.title, extra?.hint);
+  const danger = extra?.byPerson && !extra.quiet ? newDanger(task, { title }) : null;
   await repo.setClassification(db, task.id, {
     workTypeId: wt.id, serviceId: service.id, dueAt: dueAt(new Date(task.receivedAt), wt.dueMinutes), ...d,
     title, quiet: extra?.quiet ?? false,
   });
-  const details = { from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId, quiet: extra?.quiet ?? false };
+  if (danger) await raiseDanger(db, task, danger);
+  const details = { ...(danger ? { hazard: danger } : {}), from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId, quiet: extra?.quiet ?? false };
   await record(db, { orgId, actorId, action: 'tasks.classify', objectType: 'task', objectId: task.id, details });
 }
 
@@ -61,7 +66,7 @@ export async function classify(
   const service = await resolveService(db, wt, input.serviceId, task.address.houseId);
   ensure(me, 'tasks.assign', { serviceId: service.id, assigneeId: null });
   // «Тихая» задача из прошлого остаётся тихой: иначе срок от старой даты сразу поднял бы её к начальству.
-  await apply(db, me.orgId, me.userId, task, wt, service, task.quiet ? { quiet: true } : undefined);
+  await apply(db, me.orgId, me.userId, task, wt, service, { quiet: task.quiet, byPerson: true });
   if (task.address.houseId && !task.quiet) await joinAfterClassify(db, me.orgId, me.userId, task.id, task.address.houseId);
   return (await repo.getTask(db, id))!;
 }
