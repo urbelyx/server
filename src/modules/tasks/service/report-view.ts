@@ -8,7 +8,7 @@ import { titlesOf } from '../../services/index.ts';
 import { uploadedOf } from '../repo/photos.ts';
 import * as repo from '../repo/reports.ts';
 import { getTask, getTasks, type Task } from '../repo/tasks.ts';
-import { canView, listScope } from './access.ts';
+import { allows, listScope } from './access.ts';
 import { isInterested, mayAccept, mayReview } from './acceptors.ts';
 import { notVisible } from './moved.ts';
 import { hasStarted, timeline } from './report-assignment.ts';
@@ -18,9 +18,15 @@ import { present } from './report-flow.ts';
 const iso = (v: string | Date) => new Date(v).toISOString();
 const isoOrNull = (v: string | null) => (v ? iso(v) : null);
 
+/**
+ * Заявка открыта полностью: своя или по праву. Свободная задача очереди сюда не входит, иначе прежний исполнитель,
+ * чья заявка вернулась в очередь его службы, снова увидел бы в отчёте адрес и текст жителя.
+ */
+const seesTask = (me: Principal, task: Task): boolean => allows(me, 'tasks.view', task);
+
 /** Отчёт виден автору, всем, кто видит заявку, и прежней службе отчёта. */
 function mayRead(me: Principal, task: Task, r: repo.ReportRow): boolean {
-  return r.authorId === me.userId || canView(me, task) || allowsService(me, 'tasks.view', r.serviceId);
+  return r.authorId === me.userId || seesTask(me, task) || allowsService(me, 'tasks.view', r.serviceId);
 }
 
 export function allowedActions(me: Principal, task: Pick<Task, 'serviceId' | 'assigneeId'>, r: repo.ReportRow, complete: boolean): string[] {
@@ -65,15 +71,15 @@ async function namesFor(db: PoolClient, rows: repo.ReportRow[]): Promise<Names> 
 
 function toView(me: Principal, task: Task, r: repo.ReportRow, n: Names, journal?: JournalRow[]) {
   const here = present(n.uploaded, r);
-  const seesTask = canView(me, task);
+  const open = seesTask(me, task);
   const name = (id: string | null) => (id ? (n.people.get(id) ?? null) : null);
   // Пока ждём работника, показываем разницу с заявкой на эту минуту: её могли изменить ещё раз.
   const changes = r.state === 'awaiting_worker' ? changesSince(r.seen, task) : r.changes;
   return {
-    id: r.id, taskId: r.taskId, taskNumber: task.number, workTypeTitle: seesTask ? task.workTypeTitle : null,
+    id: r.id, taskId: r.taskId, taskNumber: task.number, workTypeTitle: open ? task.workTypeTitle : null,
     authorId: r.authorId, authorName: name(r.authorId), serviceId: r.serviceId, serviceName: n.services.get(r.serviceId) ?? null,
     chainId: r.chainId, revision: r.revision, text: r.text, fieldResult: r.fieldResult, state: r.state, holdReason: r.holdReason,
-    changes: seesTask ? changes : [], contentStamp: seesTask ? contentStamp(task) : null, otherWork: r.otherWork,
+    changes: open ? changes : [], contentStamp: open ? contentStamp(task) : null, otherWork: r.otherWork,
     photos: r.photoIds.map((id) => ({ id, uploaded: here.has(id) })), photosExpected: r.photoIds.length, photosUploaded: here.size,
     performedAt: iso(r.performedAt), composedAt: iso(r.composedAt), sentAt: iso(r.sentAt), receivedAt: iso(r.receivedAt),
     clockSkewSeconds: Math.round((Date.parse(iso(r.receivedAt)) - Date.parse(iso(r.sentAt))) / 1000),
@@ -94,7 +100,7 @@ export async function viewOne(db: PoolClient, me: Principal, id: string) {
 /** Все отчёты заявки, новые сверху: удержанные, решённые и прежние версии. */
 export async function listOfTask(db: PoolClient, me: Principal, taskId: string) {
   const task = await getTask(db, taskId);
-  if (!task || !canView(me, task)) throw await notVisible(db, me, task);
+  if (!task || !seesTask(me, task)) throw await notVisible(db, me, task);
   const { items, total } = await repo.listReports(db, { taskId, newestFirst: true, limit: 200 });
   const names = await namesFor(db, items);
   const journal = items.length ? await entriesFor(db, 'task', taskId) : [];
