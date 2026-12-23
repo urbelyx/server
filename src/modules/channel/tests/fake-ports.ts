@@ -44,6 +44,11 @@ function fakeTalk(requests: MyRequest[]): FakeTalk {
       added.push({ number, ...a });
       return 'added';
     },
+    async requestPlace(number) {
+      const r = find(number);
+      const h = HOUSES.find((x) => x.text === r?.addressText);
+      return h ? { house: { houseId: h.houseId, text: h.text }, flat: '7', phone: null } : null;
+    },
     async rate(number, score) {
       const r = find(number);
       if (!r) return 'none';

@@ -66,6 +66,10 @@ export function dbTalkPorts(db: PoolClient, ref: DialogRef): TalkPorts {
     addToRequest: (number, a) => add(db, ref, number, a),
     rate: (number, score) => rate(db, ref, number, score),
     rateComment: (number, text) => rateComment(db, ref, number, text),
+    requestPlace: async (number) => {
+      const t = await own(db, ref, number);
+      return t?.houseId ? { house: { houseId: t.houseId, text: t.addressText }, flat: t.premise, phone: t.phone } : null;
+    },
     houseService: async (houseId) => {
       const partner = await contactsForHouse(db, houseId, null);
       if (partner) return { title: partner.title, phone: partner.phone };

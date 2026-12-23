@@ -23,8 +23,12 @@ async function replies(): Promise<string[]> {
   return out.body.items.length > 0 ? [...out.body.items.map((m: { text: string }) => m.text), ...(await replies())] : [];
 }
 /** Новый житель проходит разговор: строка — текст, `[действие]` — кнопка. Все ответы бота подряд. */
-async function talk(...steps: string[]): Promise<string[]> {
+function talk(...steps: string[]): Promise<string[]> {
   who++;
+  return say(...steps);
+}
+/** Тот же житель продолжает. */
+async function say(...steps: string[]): Promise<string[]> {
   const all: string[] = [];
   for (const s of steps) {
     const input = s.startsWith('[') ? { kind: 'button', button: s.slice(1, -1) } : { kind: 'message', text: s };
@@ -110,5 +114,18 @@ describe.skipIf(!url)('бот и дом другой организации', ()
 
   it('«моё ЖЭУ» чужого дома — его организация', async () => {
     expect((await talk('[jeu]', 'Выдуманная 3')).at(-1)).toContain('УК «Пример»');
+  });
+});
+
+describe.skipIf(!url)('опасность после выданных контактов', () => {
+  it('пока житель дописывал, дали контакты, а он сообщил о газе — новая заявка у диспетчера, не контакты', async () => {
+    await talk('течёт батарея, Выдуманная 3 кв 5', '[nophone]', '[hz:unknown]', '[send]');
+    const old = await last();
+    await say(`[add:${old.number}]`);
+    expect((await t.api.call('disp', 'POST', `/tasks/${old.id}/referral`, { kind: 'contacts', partnerId })).status).toBe(200);
+    await say('пахнет газом');
+    const task = await last();
+    expect(task.id).not.toBe(old.id);
+    expect(task).toMatchObject({ status: 'new', needs_attention: true, hazard: 'gas', house_id: old.house_id, resolution_kind: null });
   });
 });
