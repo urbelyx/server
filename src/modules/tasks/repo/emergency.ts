@@ -6,7 +6,13 @@ export interface HouseRequest {
   group: string | null;
   reports: number;
   open: boolean;
+  /** Входит в аварию, которую уже подтвердил человек. */
+  confirmed: boolean;
 }
+
+/** Подтверждённая и не законченная авария, к которой относится задача x. */
+const CONFIRMED = (x: string) => `exists (select 1 from core.signals s where s.kind = 'emergency' and s.ended_at is null
+  and s.confirmed_at is not null and s.subject_id = coalesce(${x}.emergency_group, ${x}.id))`;
 
 /** Обращение людей, а не работа, которую организация выдала сама (отключение и подключение электроэнергии). */
 const IS_REQUEST = `not exists (select 1 from core.task_field_work f where f.task_id = core.tasks.id)`;
@@ -23,7 +29,8 @@ export async function houseRequests(
   to: string,
 ): Promise<HouseRequest[]> {
   const { rows } = await db.query<HouseRequest>(
-    `select id, emergency_group as "group", reports, status in ('new', 'assigned', 'in_progress') as open from core.tasks
+    `select id, emergency_group as "group", reports, status in ('new', 'assigned', 'in_progress') as open,
+       ${CONFIRMED('core.tasks')} as confirmed from core.tasks
      where house_id = $1::uuid and received_at between $2 and $3 and status <> 'cancelled' and not quiet and ${IS_REQUEST}
      order by received_at, id for update`,
     [houseId, from, to],
@@ -37,6 +44,21 @@ export async function houseRequests(
  */
 export async function lockHouse(db: Queryable, houseId: string): Promise<void> {
   await db.query(`select pg_advisory_xact_lock(hashtextextended('emergency:' || $1, 0))`, [houseId]);
+}
+
+/**
+ * Присоединить задачу к подтверждённой аварии этого дома с тем же видом работ. Работа по ней уже идёт, поэтому
+ * новое обращение никого не будит. Сколько прошло времени, не важно: авария идёт, пока открыта хоть одна её задача.
+ */
+export async function joinConfirmed(db: Queryable, taskId: string, houseId: string): Promise<string | null> {
+  const { rows } = await db.query<{ group: string }>(
+    `with a as (
+       select coalesce(x.emergency_group, x.id) as id from core.tasks x join core.tasks n on n.id = $1
+       where x.house_id = $2 and x.id <> $1 and x.work_type_id = n.work_type_id and ${CONFIRMED('x')} order by x.received_at limit 1),
+     first as (update core.tasks set emergency_group = a.id from a where core.tasks.id = a.id and emergency_group is null)
+     update core.tasks t set emergency_group = a.id, updated_at = now() from a
+     where t.id = $1 and t.emergency_group is null and not t.quiet returning a.id as "group"`, [taskId, houseId]);
+  return rows[0]?.group ?? null;
 }
 
 /** Пометить задачи одной группой; открытые поднять не ниже начальника службы (уровень 2). */

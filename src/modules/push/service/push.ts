@@ -23,23 +23,44 @@ export interface PushLog {
   warn(message: string): void;
 }
 
-export async function sendTo(db: PoolClient, sender: Sender, people: string[], data: Record<string, string>, kind: keyof typeof KINDS, log: PushLog) {
+export type PersonResult = 'sent' | 'no_device' | 'failed';
+
+interface HowToSend { highPriority: boolean; ttlSeconds: number }
+
+/** Отправить на все живые телефоны людей. Возвращает, сколько ушло и сколько было куда слать. */
+async function sendAll(db: PoolClient, sender: Sender, people: string[], data: Record<string, string>, how: HowToSend, log: PushLog) {
   const devices = await devicesOf(db, people);
   const live = await liveSessionIds(db, devices.map((d) => d.sessionId));
   const dead = devices.filter((d) => !live.has(d.sessionId)).map((d) => d.id);
   let sent = 0;
+  let failed = 0;
   for (const device of devices.filter((d) => live.has(d.sessionId))) {
     try {
-      const r = await sender.send({ token: device.token, data, highPriority: KINDS[kind].highPriority, ttlSeconds: KINDS[kind].ttlSeconds });
+      const r = await sender.send({ token: device.token, data, highPriority: how.highPriority, ttlSeconds: how.ttlSeconds });
       if (r.ok) sent++;
       else if (r.dead) dead.push(device.id);
-      else log.warn(`push: отказ FCM ${r.status ?? ''} ${r.code ?? ''}`); // без ключа устройства и содержимого
+      else {
+        failed++;
+        log.warn(`push: отказ FCM ${r.status ?? ''} ${r.code ?? ''}`); // без ключа устройства и содержимого
+      }
     } catch (err) {
+      failed++;
       log.warn(`push: ошибка отправки ${(err as Error).name}`);
     }
   }
   await removeDevices(db, dead);
-  return sent;
+  return { sent, failed };
+}
+
+/** Одному человеку, с ответом для повтора: не ушло из-за сбоя — failed, живого телефона нет — no_device. */
+export async function sendToPerson(db: PoolClient, sender: Sender, personId: string, data: Record<string, string>, how: HowToSend, log: PushLog): Promise<PersonResult> {
+  const r = await sendAll(db, sender, [personId], data, how, log);
+  if (r.sent) return 'sent';
+  return r.failed ? 'failed' : 'no_device';
+}
+
+export async function sendTo(db: PoolClient, sender: Sender, people: string[], data: Record<string, string>, kind: keyof typeof KINDS, log: PushLog) {
+  return (await sendAll(db, sender, people, data, KINDS[kind], log)).sent;
 }
 
 async function handle(db: PoolClient, orgId: string, e: RecentEntry, task: PushBrief | undefined, sender: Sender, log: PushLog) {
@@ -48,7 +69,7 @@ async function handle(db: PoolClient, orgId: string, e: RecentEntry, task: PushB
   const delivery = await deliveryFor(db, e, task);
   const to = [...new Set(delivery?.to ?? [])].filter((p) => p !== e.actorId);
   if (!delivery || to.length === 0) return 0;
-  const sent = await sendTo(db, sender, to, pushData(delivery.kind, task, delivery.level), delivery.kind, log);
+  const sent = await sendTo(db, sender, to, pushData(delivery.kind, task), delivery.kind, log);
   await setResult(db, e.id, to.length, sent);
   return sent;
 }

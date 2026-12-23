@@ -5,13 +5,14 @@ create table core.signals (
   id uuid primary key default gen_random_uuid(),
   org_id uuid not null references core.organizations (id),
   kind text not null check (kind in ('emergency', 'overdue', 'not_taken', 'unclassified', 'review', 'not_accepted',
-    'needs_manual', 'report_confirm', 'report_review', 'transfer_request', 'transfer_dispute')),
-  -- О чём сигнал: задача, группа аварии или отчёт. Один открытый сигнал на вид и предмет.
+    'needs_manual', 'report_confirm', 'report_review', 'transfer_request', 'transfer_dispute',
+    'outage_check')),
+  -- О чём сигнал: задача, группа аварии, отчёт, отключение. Один открытый сигнал на вид и предмет.
   subject_id uuid not null,
-  task_id uuid not null references core.tasks (id),
+  task_id uuid references core.tasks (id),
   service_id uuid not null references core.services (id),
-  -- Личный сигнал: единственный получатель (report_confirm).
-  person_id uuid,
+  -- Кому именно, если получателей назвал тот, кто открыл сигнал.
+  person_ids uuid[] not null default '{}',
   opened_at timestamptz not null default now(),
   -- Последняя пройденная ступень порядка; -1 — ещё никому не ушёл.
   step smallint not null default -1,
@@ -32,7 +33,6 @@ create table core.signals (
   ended_at timestamptz,
   end_reason text,
   check ((accepted_by is null) = (accepted_at is null)),
-  foreign key (org_id, person_id) references core.people (org_id, id),
   foreign key (org_id, accepted_by) references core.people (org_id, id),
   foreign key (org_id, handover_from) references core.people (org_id, id),
   foreign key (org_id, confirmed_by) references core.people (org_id, id)

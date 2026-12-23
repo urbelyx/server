@@ -1,7 +1,17 @@
 import type { PoolClient } from 'pg';
 import { record } from '../../journal/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
-import { dissolveGroup, groupSize, houseRequests, lockHouse, markEmergency, raiseReports } from '../repo/emergency.ts';
+import { dissolveGroup, groupSize, houseRequests, joinConfirmed, lockHouse, markEmergency, raiseReports } from '../repo/emergency.ts';
+
+async function recordJoined(db: PoolClient, orgId: string, actorId: string | null, id: string, group: string): Promise<void> {
+  await record(db, { orgId, actorId, action: 'tasks.emergency_joined', objectType: 'task', objectId: id, details: { group } });
+}
+
+/** Задаче указали вид работ: возможно, она о подтверждённой аварии этого дома. Дом уже занят вызывающим. */
+export async function joinAfterClassify(db: PoolClient, orgId: string, actorId: string, id: string, houseId: string): Promise<void> {
+  const group = await joinConfirmed(db, id, houseId);
+  if (group) await recordJoined(db, orgId, actorId, id, group);
+}
 
 /**
  * После новой задачи по дому: если обращений по этому дому в окне времени набралось не меньше порога
@@ -18,7 +28,11 @@ export async function checkEmergency(
   const at = Date.parse(t.receivedAt);
   const span = cfg.emergencyWindowMinutes * 60_000;
   await lockHouse(db, t.houseId);
-  const list = await houseRequests(db, t.houseId, new Date(at - span).toISOString(), new Date(at + span).toISOString());
+  const joined = await joinConfirmed(db, t.id, t.houseId);
+  if (joined) return recordJoined(db, orgId, actorId, t.id, joined);
+  const found = await houseRequests(db, t.houseId, new Date(at - span).toISOString(), new Date(at + span).toISOString());
+  // Подтверждённая авария живёт своей жизнью: обращение о другой поломке к ней не добавляется и ею не заслоняется.
+  const list = found.filter((x) => !x.confirmed);
   // Задача из домового чата — это сразу несколько жителей (reports), остальные считаются за одно обращение.
   const count = list.reduce((n, x) => n + x.reports, 0);
   if (count < cfg.emergencyThreshold) return;

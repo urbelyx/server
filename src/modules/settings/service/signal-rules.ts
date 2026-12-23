@@ -5,7 +5,7 @@ import { checkHours, DEFAULT_HOURS, type BotHours } from './bot-hours.ts';
 
 export type SignalKind =
   | 'emergency' | 'overdue' | 'not_taken' | 'unclassified' | 'review' | 'not_accepted' | 'needs_manual'
-  | 'report_confirm' | 'report_review' | 'transfer_request' | 'transfer_dispute';
+  | 'report_confirm' | 'report_review' | 'transfer_request' | 'transfer_dispute' | 'outage_check';
 
 export type SignalTarget =
   | 'duty_dispatcher' | 'all_dispatchers' | 'service_lead' | 'chief' | 'deputy' | 'master' | 'acceptor' | 'dispatch_lead'
@@ -29,7 +29,7 @@ export interface SignalRule {
 
 type RuleName =
   | 'emergency' | 'overdue' | 'notTaken' | 'unclassified' | 'review' | 'reviewEmergency' | 'notAccepted' | 'needsManual'
-  | 'reportConfirm' | 'reportReview' | 'transferRequest' | 'transferDispute';
+  | 'reportConfirm' | 'reportReview' | 'transferRequest' | 'transferDispute' | 'outageCheck';
 
 export type SignalRules = Record<RuleName, SignalRule> & {
   reviewDigestHours: number;
@@ -63,6 +63,7 @@ export const DEFAULT_SIGNAL_RULES: SignalRules = {
   reportReview: rule([at(0, ['acceptor']), at(4 * HOUR, ['acceptor', 'chief', 'deputy'])], DAY, DAY),
   transferRequest: rule([at(0, ['chief', 'deputy'])], 4 * HOUR, 4 * HOUR),
   transferDispute: rule([at(0, ['duty_dispatcher']), at(HOUR, ['duty_dispatcher', 'dispatch_lead'])], HOUR, HOUR),
+  outageCheck: rule([at(0, ['person']), at(HOUR, ['person', 'duty_dispatcher'])], 4 * HOUR, 4 * HOUR),
   reviewDigestHours: 72,
   reviewEmergencyDigestHours: 12,
   digestAt: '09:00',
@@ -72,7 +73,7 @@ export const DEFAULT_SIGNAL_RULES: SignalRules = {
 const NAME: Record<SignalKind, RuleName> = {
   emergency: 'emergency', overdue: 'overdue', not_taken: 'notTaken', unclassified: 'unclassified', review: 'review',
   not_accepted: 'notAccepted', needs_manual: 'needsManual', report_confirm: 'reportConfirm', report_review: 'reportReview',
-  transfer_request: 'transferRequest', transfer_dispute: 'transferDispute',
+  transfer_request: 'transferRequest', transfer_dispute: 'transferDispute', outage_check: 'outageCheck',
 };
 
 /** Правило для вида сигнала; у приёмки аварийных работ — своё, короче. */
@@ -87,9 +88,8 @@ export function checkRules(r: SignalRules): void {
     const { steps } = r[name];
     if (steps[0]!.afterMinutes !== 0) throw badRequest('Первая ступень сигнала должна идти сразу');
     if (steps.slice(1).some((s) => s.afterMinutes < 1)) throw badRequest('Между ступенями сигнала нужна хотя бы минута');
-    if (steps.some((s) => s.to.includes('person') !== (name === 'reportConfirm'))) {
-      throw badRequest('«Сам работник» указывается только для подтверждения отчёта');
-    }
+    const named = name === 'reportConfirm' || name === 'outageCheck';
+    if (steps.some((s) => s.to.includes('person')) && !named) throw badRequest('«Названный сотрудник» здесь не подходит');
   }
   if (r.emergency.steps.some((s) => !s.anyTime)) throw badRequest('Аварийный сигнал должен приходить в любое время');
   if (r.reviewEmergency.steps[0]!.afterMinutes !== 0) throw badRequest('Первая ступень сигнала должна идти сразу');

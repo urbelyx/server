@@ -1,8 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
-import { withOrg } from '../../../db/pool.ts';
-import { issueAgentKey } from '../../auth/index.ts';
-import { taskFromCall } from '../../tasks/index.ts';
 import { runPush, type Sender } from '../index.ts';
 
 let t: TestDb;
@@ -49,9 +46,9 @@ describe.skipIf(!url)('уведомления сотрудникам', () => {
     expect(sent[1]).toMatchObject({ token: 'worker-token-aaaaaaaaaaaaaaaa', data: { type: 'assigned', taskId: task.id } });
     expect(JSON.stringify(sent)).not.toMatch(/Тайная|9990001122/);
     expect(await run()).toBe(0);
+    // Выполнено — это сигнал о приёмке (modules/signals), второго уведомления отсюда нет.
     await call('nw', 'POST', `/tasks/${task.id}/complete`, { note: 'ok' });
-    expect(await run()).toBe(1);
-    expect(sent[2]?.data.type).toBe('review');
+    expect(await run()).toBe(0);
   });
 
   it('после выхода уведомления не идут; мёртвый ключ удаляется; автор действия не получает', async () => {
@@ -80,32 +77,5 @@ describe.skipIf(!url)('сигнал не теряется', () => {
     await call('nd', 'POST', '/tasks', { workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Третья, 1' } });
     await run();
     expect(sent.map((s) => s.data.type)).toContain('unassigned');
-  });
-
-  it('«возможная авария»: последнее обращение пришло закрытым — сигнал начальнику по открытой задаче', async () => {
-    await person('nc', ['chief'], [{ serviceId: ids.svc, position: 'chief' }]);
-    await device('nc', 'chief-token-aaaaaaaaaaaaaaaaa');
-    const { rows } = await t.admin.query(`select org_id from core.services where id = $1`, [ids.svc]);
-    const orgId = rows[0].org_id as string;
-    const token = (await issueAgentKey(t.appPool, orgId, 'агент')).token;
-    const push = (path: string, body: object) =>
-      t.api.raw('POST', path, { connector: 'accounting', readAt: new Date().toISOString(), ...body }, token);
-    await push('/integration/houses', { items: [{ externalId: 'h1', address: { text: 'ул. Общая, 1' }, active: true }] });
-    const houseId = (await t.admin.query(`select house_id from core.house_links where org_id = $1`, [orgId])).rows[0].house_id;
-    const open = [];
-    for (let i = 0; i < 2; i++) {
-      open.push((await call('nd', 'POST', '/tasks', { workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Общая, 1', houseId } })).body.id);
-    }
-    await run();
-    sent.length = 0;
-    await call('admin', 'PATCH', '/settings', { honorDispatcherClosed: true });
-    await withOrg(t.appPool, orgId, (db) => taskFromCall(db, orgId, null as unknown as string, {
-      sourceId: 'accounting:c1', receivedAt: new Date().toISOString(), workTypeId: ids.wt!, serviceId: ids.svc!, topicLabel: 'Течь', text: null,
-      address: { text: 'ул. Общая, 1', houseId }, applicantPhone: null, externalDueAt: null, state: 'dispatcher_closed',
-    }, null));
-    await run();
-    const alarm = sent.filter((s) => s.data.type === 'emergency');
-    expect(alarm.map((s) => s.token)).toEqual(['chief-token-aaaaaaaaaaaaaaaaa']);
-    expect(open).toContain(alarm[0]!.data.taskId);
   });
 });

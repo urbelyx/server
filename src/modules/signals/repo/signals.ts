@@ -5,9 +5,9 @@ export interface SignalRow {
   id: string;
   kind: SignalKind;
   subjectId: string;
-  taskId: string;
+  taskId: string | null;
   serviceId: string;
-  personId: string | null;
+  personIds: string[];
   openedAt: Date;
   step: number;
   round: number;
@@ -23,7 +23,7 @@ export interface SignalRow {
   endedAt: Date | null;
 }
 
-const COLS = `id, kind, subject_id as "subjectId", task_id as "taskId", service_id as "serviceId", person_id as "personId",
+const COLS = `id, kind, subject_id as "subjectId", task_id as "taskId", service_id as "serviceId", person_ids as "personIds",
   opened_at as "openedAt", step, round, next_at as "nextAt", accepted_by as "acceptedBy", accepted_at as "acceptedAt",
   accepted_on_duty as "acceptedOnDuty", handover_from as "handoverFrom", confirmed_at as "confirmedAt", bumped,
   no_duty as "noDuty", unreached, ended_at as "endedAt"`;
@@ -31,18 +31,20 @@ const COLS = `id, kind, subject_id as "subjectId", task_id as "taskId", service_
 export interface NewSignal {
   orgId: string;
   kind: SignalKind;
-  taskId: string;
+  /** Нет, если сигнал не о задаче. */
+  taskId: string | null;
   subjectId: string;
   serviceId: string;
-  personId?: string | null;
+  /** Получатели, названные прямо (цель «person»). */
+  personIds?: string[];
 }
 
 /** Открыть сигнал. Уже открыт такой же — вернуть его, никого заново не оповещая. */
 export async function insertSignal(db: Queryable, s: NewSignal): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `insert into core.signals (org_id, kind, subject_id, task_id, service_id, person_id) values ($1, $2, $3, $4, $5, $6)
+    `insert into core.signals (org_id, kind, subject_id, task_id, service_id, person_ids) values ($1, $2, $3, $4, $5, $6)
      on conflict (org_id, kind, subject_id) where ended_at is null do update set kind = excluded.kind returning id`,
-    [s.orgId, s.kind, s.subjectId, s.taskId, s.serviceId, s.personId ?? null],
+    [s.orgId, s.kind, s.subjectId, s.taskId, s.serviceId, s.personIds ?? []],
   );
   return rows[0]!.id;
 }

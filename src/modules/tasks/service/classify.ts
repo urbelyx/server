@@ -7,6 +7,7 @@ import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, ensure } from './access.ts';
 import { notVisible } from './moved.ts';
+import { joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { resolveService } from './insert.ts';
 import { checkTriage } from './triage.ts';
 import { decideDelivery, dueAt, titleWithHint, type Delivery } from './rules.ts';
@@ -45,6 +46,8 @@ export async function classify(
   id: string,
   input: { workTypeId: string; serviceId?: string; expectedVersion?: number },
 ): Promise<repo.Task> {
+  // Дом занимается раньше задачи — в том же порядке, что у нового обращения, иначе они ждали бы друг друга.
+  await lockHousesForRecheck(db, [(await repo.getTask(db, id))?.address.houseId ?? null]);
   const task = await repo.getTaskForUpdate(db, id);
   if (!task || !allows(me, 'tasks.view', task)) throw await notVisible(db, me, task);
   if (input.expectedVersion !== undefined && input.expectedVersion !== task.version) {
@@ -59,6 +62,7 @@ export async function classify(
   ensure(me, 'tasks.assign', { serviceId: service.id, assigneeId: null });
   // «Тихая» задача из прошлого остаётся тихой: иначе срок от старой даты сразу поднял бы её к начальству.
   await apply(db, me.orgId, me.userId, task, wt, service, task.quiet ? { quiet: true } : undefined);
+  if (task.address.houseId && !task.quiet) await joinAfterClassify(db, me.orgId, me.userId, task.id, task.address.houseId);
   return (await repo.getTask(db, id))!;
 }
 

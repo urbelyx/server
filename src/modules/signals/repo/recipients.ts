@@ -20,7 +20,7 @@ export interface Todo {
   signalId: string;
   personId: string;
   kind: SignalKind;
-  taskId: string;
+  taskId: string | null;
   step: number;
   reports: number;
   handover: boolean;
