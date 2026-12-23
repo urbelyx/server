@@ -36,9 +36,12 @@ async function runForOrg(db: PoolClient, orgId: string, now: Date): Promise<numb
   return due.length;
 }
 
+/** Раздача одной организации. */
+export const runDispatchFor = (pool: pg.Pool, orgId: string, now = new Date()): Promise<number> => withOrg(pool, orgId, (db) => runForOrg(db, orgId, now));
+
 /** Разобрать заявки, к которым пора вернуться. Безопасно запускать с нескольких серверов сразу. */
 export async function runDispatch(pool: pg.Pool, now = new Date()): Promise<number> {
   let done = 0;
-  for (const orgId of await organizationIds(pool)) done += await withOrg(pool, orgId, (db) => runForOrg(db, orgId, now));
+  for (const orgId of await organizationIds(pool)) done += await runDispatchFor(pool, orgId, now);
   return done;
 }

@@ -8,6 +8,8 @@ import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
+import { newDanger, raiseDanger } from './danger.ts';
+import { joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { resolveService } from './insert.ts';
 import { deliveryOf } from './deliver.ts';
 import { restartDispatch } from './dispatch.ts';
@@ -44,6 +46,8 @@ async function serviceAfterMove(db: PoolClient, task: repo.Task, houseId: string
 
 export async function edit(db: PoolClient, me: Principal, id: string, input: EditInput): Promise<repo.Task> {
   if (input.address === undefined && input.description === undefined) throw badRequest('Нечего менять: нужен адрес или описание');
+  // Описание может назвать опасность: дом занимается раньше задачи — в том же порядке, что у нового обращения.
+  if (input.description !== undefined) await lockHousesForRecheck(db, [(await repo.getTask(db, id))?.address.houseId ?? null]);
   const task = await lockVisible(db, me, id, input.expectedVersion);
   ensure(me, 'tasks.assign', task);
   if (!OPEN.includes(task.status)) throw conflict(`Задача ${statusRu(task.status)} — исправить нельзя`, 'task_closed');
@@ -62,19 +66,22 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
   if (!changes.length) return task;
   const moved = (address.houseId ?? null) !== (task.address.houseId ?? null);
   const serviceId = moved ? await serviceAfterMove(db, task, address.houseId ?? null) : null;
+  const danger = newDanger(task, { description });
   await repo.setTextFields(db, id, address, description);
+  if (danger) await raiseDanger(db, task, danger);
   let assigneeId: string | null = null;
   if (serviceId) {
     const service = await resolveService(db, null, serviceId, null);
     const d = await deliveryOf(db, service);
     await repo.setService(db, id, serviceId, d);
     assigneeId = d.assigneeId;
-    await restartDispatch(db, me.orgId, me.userId, id, d.dispatch && !isUrgent(task));
-  } else if (task.dispatch && (moved || address.text !== task.address.text)) {
+    await restartDispatch(db, me.orgId, me.userId, id, d.dispatch && !danger && !isUrgent(task));
+  } else if (task.dispatch && !danger && (moved || address.text !== task.address.text)) {
     // Другой дом — другая работа: согласившийся на прежний адрес должен решить заново. Квартира и текст подбор не меняют.
     await restartDispatch(db, me.orgId, me.userId, id, true);
   }
-  const details = { changes, ...(serviceId ? { fromServiceId: task.serviceId, serviceId, assigneeId } : {}) };
+  const details = { changes, ...(danger ? { hazard: danger } : {}), ...(serviceId ? { fromServiceId: task.serviceId, serviceId, assigneeId } : {}) };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });
+  if (danger && !moved && task.address.houseId) await joinAfterClassify(db, me.orgId, me.userId, id, task.address.houseId);
   return (await repo.getTask(db, id))!;
 }

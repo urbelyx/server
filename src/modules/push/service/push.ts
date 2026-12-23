@@ -98,13 +98,16 @@ async function runForOrg(pool: pg.Pool, orgId: string, sender: Sender, log: Push
   });
 }
 
+/** Свежие события одной организации. */
+export const runPushFor = async (pool: pg.Pool, orgId: string, sender: Sender, log: PushLog = console, now = new Date()): Promise<number> =>
+  (await runForOrg(pool, orgId, sender, log, now)) + (await runAuthPush(pool, orgId, sender, log, now));
+
 /** Разобрать свежие события всех организаций. Без отправителя (уведомления выключены) ничего не делает. */
 export async function runPush(pool: pg.Pool, sender: Sender | null, log: PushLog = console, now = new Date()): Promise<number> {
   if (!sender) return 0;
   let sent = 0;
   for (const orgId of await organizationIds(pool)) {
-    sent += await runForOrg(pool, orgId, sender, log, now);
-    sent += await runAuthPush(pool, orgId, sender, log, now);
+    sent += await runPushFor(pool, orgId, sender, log, now);
   }
   return sent;
 }

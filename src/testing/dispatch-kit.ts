@@ -1,7 +1,7 @@
 // Общая подготовка проверок подбора: служба, люди, смены. Данные выдуманные.
 import { withOrg } from '../db/pool.ts';
 import { seedOrg, setupDb, type Reply, type TestDb } from './db.ts';
-import { runDispatch } from '../modules/tasks/index.ts';
+import { runDispatchFor } from '../modules/tasks/index.ts';
 
 const H = 3_600_000;
 
@@ -16,8 +16,8 @@ export class Kit {
 
   call = (who: string, method: string, path: string, body?: unknown): Promise<Reply> => this.t.api.call(who, method, path, body);
   inOrg = <T>(fn: Parameters<typeof withOrg<T>>[2]) => withOrg(this.t.appPool, this.orgId, fn);
-  /** Прогон фоновой раздачи, minutes — на сколько минут позже настоящего времени. */
-  run = (minutes = 0) => runDispatch(this.t.appPool, new Date(Date.now() + minutes * 60_000));
+  /** Прогон фоновой раздачи только своей организации, minutes — на сколько минут позже настоящего времени. */
+  run = (minutes = 0) => runDispatchFor(this.t.appPool, this.orgId, new Date(Date.now() + minutes * 60_000));
 
   async person(name: string, roles: string[], position?: string, specialties: string[] = []) {
     const memberships = position ? [{ serviceId: this.ids.svc, position }] : [];
