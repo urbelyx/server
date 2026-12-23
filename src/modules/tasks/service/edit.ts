@@ -23,7 +23,8 @@ const OPEN = ['new', 'assigned', 'in_progress'];
 /** Адрес одной строкой для истории: «Ленина, 12, кв. 5». */
 export function addressLine(a: repo.TaskAddress): string {
   const flat = a.premise?.trim();
-  return `${a.text}${flat ? (/^кв/i.test(flat) ? `, ${flat}` : `, кв. ${flat}`) : ''}`;
+  const entrance = a.entrance?.trim();
+  return `${a.text}${entrance ? `, подъезд ${entrance}` : ''}${flat ? (/^кв/i.test(flat) ? `, ${flat}` : `, кв. ${flat}`) : ''}`;
 }
 
 /**
@@ -60,11 +61,14 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
   const moved = (address.houseId ?? null) !== (task.address.houseId ?? null);
   const serviceId = moved ? await serviceAfterMove(db, task, address.houseId ?? null) : null;
   await repo.setTextFields(db, id, address, description);
+  let assigneeId: string | null = null;
   if (serviceId) {
     const service = await resolveService(db, null, serviceId, null);
-    await repo.setService(db, id, serviceId, decideDelivery(service.deliveryMode, await onDutyNow(db, serviceId)));
+    const d = decideDelivery(service.deliveryMode, await onDutyNow(db, serviceId));
+    await repo.setService(db, id, serviceId, d);
+    assigneeId = d.assigneeId;
   }
-  const details = { changes, ...(serviceId ? { fromServiceId: task.serviceId, serviceId } : {}) };
+  const details = { changes, ...(serviceId ? { fromServiceId: task.serviceId, serviceId, assigneeId } : {}) };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });
   return (await repo.getTask(db, id))!;
 }

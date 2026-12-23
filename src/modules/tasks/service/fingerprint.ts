@@ -3,9 +3,9 @@ import { createHash } from 'node:crypto';
 
 /**
  * Версия задачи, которую видел человек, — условие, а не содержимое: телефон при повторе после обрыва связи
- * присылает уже новую версию. Из-за неё принятый отчёт нельзя объявлять «другим».
+ * присылает уже новую версию. Время отправки у повтора тоже своё. Из-за них принятый отчёт нельзя объявлять «другим».
  */
-const NOT_CONTENT = 'expectedVersion';
+const NOT_CONTENT = ['expectedVersion', 'sentAt'];
 
 /** Одинаковая запись для одинаковых данных: порядок полей не важен, поле без значения — то же, что его нет. */
 function canonical(value: unknown): string {
@@ -21,6 +21,6 @@ export function fingerprint(body: unknown): string {
   const hash = createHash('sha256');
   if (Buffer.isBuffer(body)) return hash.update(body).digest('hex');
   const content = { ...(body as Record<string, unknown> | null | undefined) };
-  delete content[NOT_CONTENT];
+  for (const field of NOT_CONTENT) delete content[field];
   return hash.update(canonical(content)).digest('hex');
 }

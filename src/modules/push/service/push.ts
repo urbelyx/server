@@ -10,7 +10,8 @@ import { recentEntries, type RecentEntry } from '../../journal/index.ts';
 import { organizationIds, pushBriefs, type PushBrief } from '../../tasks/index.ts';
 import { devicesOf, removeDevices } from '../repo/devices.ts';
 import { claim, forgetOld, handledOf, setResult } from '../repo/handled.ts';
-import { ACTIONS, deliveryFor } from './audience.ts';
+import { ACTIONS, deliveryFor, type Delivery } from './audience.ts';
+import { REPORT_ACTIONS, reportDeliveries } from './audience-reports.ts';
 import { KINDS, pushData } from './kinds.ts';
 import type { Sender } from './fcm.ts';
 import { runAuthPush } from './auth-push.ts';
@@ -44,19 +45,27 @@ export async function sendTo(db: PoolClient, sender: Sender, people: string[], d
 
 async function handle(db: PoolClient, orgId: string, e: RecentEntry, task: PushBrief | undefined, sender: Sender, log: PushLog) {
   if (!(await claim(db, orgId, e.id))) return 0;
-  if (!task || task.quiet || SILENT.has(task.status)) return 0;
-  const delivery = await deliveryFor(db, e, task);
-  const to = [...new Set(delivery?.to ?? [])].filter((p) => p !== e.actorId);
-  if (!delivery || to.length === 0) return 0;
-  const sent = await sendTo(db, sender, to, pushData(delivery.kind, task, delivery.level), delivery.kind, log);
-  await setResult(db, e.id, to.length, sent);
+  // Отчёт важен и по закрытой, и по отменённой заявке: он как раз пришёл после этого.
+  const report = REPORT_ACTIONS.includes(e.action);
+  if (!task || task.quiet || (!report && SILENT.has(task.status))) return 0;
+  const deliveries = report ? await reportDeliveries(db, e, task) : [await deliveryFor(db, e, task)].filter((d): d is Delivery => !!d);
+  const reportId = report ? String(e.details.reportId) : undefined;
+  let sent = 0;
+  let people = 0;
+  for (const d of deliveries) {
+    const to = [...new Set(d.to)].filter((p) => p !== e.actorId);
+    if (to.length === 0) continue;
+    people += to.length;
+    sent += await sendTo(db, sender, to, pushData(d.kind, task, d.level, undefined, reportId), d.kind, log);
+  }
+  if (people) await setResult(db, e.id, people, sent);
   return sent;
 }
 
 async function runForOrg(pool: pg.Pool, orgId: string, sender: Sender, log: PushLog, now: Date): Promise<number> {
   return withOrg(pool, orgId, async (db) => {
     const since = new Date(now.getTime() - WINDOW_MS).toISOString();
-    const entries = (await recentEntries(db, ACTIONS, since, BATCH * 5)).filter((e) => e.objectId);
+    const entries = (await recentEntries(db, [...ACTIONS, ...REPORT_ACTIONS], since, BATCH * 5)).filter((e) => e.objectId);
     const done = await handledOf(db, entries.map((e) => e.id));
     const todo = entries.filter((e) => !done.has(e.id)).slice(0, BATCH);
     const tasks = await pushBriefs(db, [...new Set(todo.map((e) => e.objectId!))]);

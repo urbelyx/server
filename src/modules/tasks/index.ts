@@ -1,5 +1,8 @@
 export { tasksRoutes } from './routes/tasks.ts';
 export { runEscalation } from './service/escalation.ts';
+export { runReportSweep } from './service/report-sweep.ts';
+export { connectSignals, type ReportSignal, type SignalPort } from './service/report-signals.ts';
+export { reportAuthor } from './repo/reports.ts';
 export { taskFromCall, type CallTaskInput, type CallOutcome, type CallState } from './service/from-call.ts';
 export { classifyByDictionary } from './service/classify.ts';
 export { taskFromMessenger, taskBriefs, type MessengerTaskInput, type TaskBrief } from './service/from-messenger.ts';
