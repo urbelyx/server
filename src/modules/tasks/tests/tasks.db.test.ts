@@ -22,6 +22,8 @@ async function seed() {
   await person('admin', 'dispatcher', ['dispatcher'], []);
   await person('admin', 'director', ['director'], []);
   await person('admin', 'chief-e', ['chief'], [{ serviceId: ids.emergency, position: 'chief' }]);
+  await person('admin', 'chief-z', ['chief'], [{ serviceId: ids.zheu, position: 'chief' }]);
+  ids.both = await person('admin', 'worker-chief', ['worker', 'chief'], [{ serviceId: ids.zheu, position: 'chief' }]);
   const hour = 3600_000;
   const shift = { personId: ids.a, startsAt: new Date(Date.now() - hour).toISOString(), endsAt: new Date(Date.now() + hour).toISOString() };
   expect((await call('admin', 'POST', `/services/${ids.emergency}/duty`, shift)).status).toBe(201);
@@ -42,7 +44,7 @@ beforeAll(async () => {
 afterAll(async () => t?.close());
 
 describe.skipIf(!url)('задачи на настоящей базе', () => {
-  it('аварийная: сразу дежурному, он выполняет, директор закрывает', async () => {
+  it('аварийная: сразу дежурному, он выполняет, начальник закрывает, директор только видит', async () => {
     const created = await call('dispatcher', 'POST', '/tasks', newTask(ids.leak));
     expect(created.status).toBe(201);
     expect(created.body).toMatchObject({ serviceId: ids.emergency, status: 'assigned', assigneeId: ids.a });
@@ -50,7 +52,10 @@ describe.skipIf(!url)('задачи на настоящей базе', () => {
     expect((await call('worker-a', 'POST', `/tasks/${id}/start`)).body.status).toBe('in_progress');
     expect((await call('worker-a', 'POST', `/tasks/${id}/complete`, { note: 'Заменил' })).body.status).toBe('done');
     expect((await call('worker-a', 'POST', `/tasks/${id}/confirm`)).status).toBe(403);
-    const closed = await call('director', 'POST', `/tasks/${id}/confirm`);
+    expect((await call('director', 'GET', `/tasks/${id}`)).body.status).toBe('done');
+    expect((await call('director', 'POST', `/tasks/${id}/confirm`)).status).toBe(403);
+    expect((await call('director', 'POST', `/tasks/${id}/return`, { reason: 'Проверить' })).status).toBe(403);
+    const closed = await call('chief-e', 'POST', `/tasks/${id}/confirm`);
     expect(closed.body).toMatchObject({ status: 'closed', resultNote: 'Заменил' });
     expect(closed.body.closedAt).toBeTruthy();
   });
@@ -104,5 +109,31 @@ describe.skipIf(!url)('задачи: списки, чужая организац
   it('неверные данные — 400 по форме из договора', async () => {
     expect((await call('dispatcher', 'POST', '/tasks', { title: 'без вида работ' })).status).toBe(400);
     expect((await call('dispatcher', 'GET', '/tasks/not-a-uuid')).status).toBe(400);
+  });
+});
+
+describe.skipIf(!url)('приёмка: директор только смотрит, свою работу не принимает никто', () => {
+  it('директор не отменяет задачу', async () => {
+    const { body } = await call('dispatcher', 'POST', '/tasks', newTask(ids.lamp));
+    expect((await call('director', 'POST', `/tasks/${body.id}/cancel`, { reason: 'Не нужно' })).status).toBe(403);
+    expect((await call('dispatcher', 'GET', `/tasks/${body.id}`)).body.status).toBe('new');
+  });
+
+  it('свою работу принять нельзя: ни исполнителю, ни тому, кто отметил её за исполнителя', async () => {
+    const make = async (assigneeId: string, by: string) => {
+      const { body } = await call('dispatcher', 'POST', '/tasks', newTask(ids.lamp));
+      await call('master', 'POST', `/tasks/${body.id}/assign`, { assigneeId });
+      expect((await call(by, 'POST', `/tasks/${body.id}/complete`, { note: 'Готово' })).body.status).toBe('done');
+      return body.id as string;
+    };
+    const own = await make(ids.both!, 'worker-chief');
+    const mine = await call('worker-chief', 'POST', `/tasks/${own}/confirm`);
+    expect(mine).toMatchObject({ status: 403, body: { code: 'own_work' } });
+    expect((await call('worker-chief', 'GET', `/tasks/${own}`)).body.status).toBe('done');
+    expect((await call('chief-z', 'POST', `/tasks/${own}/confirm`)).body.status).toBe('closed');
+
+    const forOther = await make(ids.b!, 'master');
+    expect(await call('master', 'POST', `/tasks/${forOther}/confirm`)).toMatchObject({ status: 403, body: { code: 'own_work' } });
+    expect((await call('chief-z', 'POST', `/tasks/${forOther}/confirm`)).body.status).toBe('closed');
   });
 });

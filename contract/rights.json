@@ -1,5 +1,5 @@
 {
-  "contract": "0.34.0",
+  "contract": "0.35.0",
   "permissions": [
     {
       "code": "self.view",
@@ -357,14 +357,6 @@
         },
         {
           "permission": "tasks.view",
-          "scope": "org"
-        },
-        {
-          "permission": "tasks.confirm",
-          "scope": "org"
-        },
-        {
-          "permission": "tasks.cancel",
           "scope": "org"
         },
         {

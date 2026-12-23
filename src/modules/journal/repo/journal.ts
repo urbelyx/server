@@ -36,6 +36,16 @@ export async function entriesFor(db: Queryable, objectType: string, objectId: st
   return rows;
 }
 
+/** Кто последним сделал это действие с объектом. */
+export async function lastActorOf(db: Queryable, objectType: string, objectId: string, action: string): Promise<string | null> {
+  const { rows } = await db.query<{ actorId: string | null }>(
+    `select actor_id as "actorId" from audit.journal
+     where object_type = $1 and object_id = $2 and action = $3 order by created_at desc, id desc limit 1`,
+    [objectType, objectId, action],
+  );
+  return rows[0]?.actorId ?? null;
+}
+
 export interface RecentEntry extends JournalRow {
   id: string;
   objectId: string | null;
