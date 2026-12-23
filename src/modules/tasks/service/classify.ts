@@ -34,7 +34,7 @@ async function apply(
   const d = extra?.quiet ? QUIET : await deliveryOf(db, service);
   // Заголовок — по новому виду работ (уточнение от прежнего вида работ к новому не относится).
   const title = titleWithHint(wt.title, extra?.hint);
-  const danger = extra?.byPerson && !extra.quiet ? newDanger(task, { title }) : null;
+  const danger = extra?.byPerson && !extra.quiet ? await newDanger(db, task, { title }) : null;
   await repo.setClassification(db, task.id, {
     workTypeId: wt.id, serviceId: service.id, dueAt: dueAt(new Date(task.receivedAt), wt.dueMinutes), ...d,
     title, quiet: extra?.quiet ?? false,

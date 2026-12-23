@@ -4,6 +4,7 @@ import { lastActorOf, record } from '../../journal/index.ts';
 import { membershipOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { acceptedAs } from '../../services/index.ts';
+import { emergencyActive } from '../repo/emergency.ts';
 import * as repo from '../repo/tasks.ts';
 import { canAccept, canView, ensure, inQueue } from './access.ts';
 import { closeDispatch } from './dispatch.ts';
@@ -119,9 +120,17 @@ async function ensureNotOwnWork(db: PoolClient, me: Principal, task: repo.Task):
   }
 }
 
+/** Приёмка закрывает заявку, а с ней кончился бы и сигнал. Есть ли ещё опасность, человек решает отдельно. */
+export async function ensureNoEmergency(db: PoolClient, taskId: string): Promise<void> {
+  if (await emergencyActive(db, taskId)) {
+    throw conflict('По заявке идёт авария. Сначала отметьте в сигнале «Авария устранена», потом принимайте работу', 'emergency_active');
+  }
+}
+
 export const confirm = (db: PoolClient, me: Principal, id: string, v?: V) =>
   act(db, me, id, 'confirm', v, async (task) => {
     await ensureNotOwnWork(db, me, task);
+    await ensureNoEmergency(db, id);
     return { closed: true };
   });
 
