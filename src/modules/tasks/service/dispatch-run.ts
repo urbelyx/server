@@ -3,10 +3,10 @@ import type pg from 'pg';
 import type { PoolClient } from 'pg';
 import { withOrg } from '../../../db/pool.ts';
 import { getOrgSettings } from '../../settings/index.ts';
-import { lockDue, lockOpen, tryLockDispatch, urgentOpen } from '../repo/dispatch.ts';
+import { enterOfferGate, lockDue, lockOpen, tryLockDispatch, urgentOpen } from '../repo/dispatch.ts';
 import { organizationIds } from '../repo/escalation.ts';
 import { openOffers } from '../repo/offers.ts';
-import { closeDispatch, dropUnfit, Round, step, switchOff } from './dispatch.ts';
+import { closeDispatch, dropUnfit, over, Round, step, switchOff } from './dispatch.ts';
 import { whyUnfit } from './dispatch-rules.ts';
 
 const BATCH = 200;
@@ -25,14 +25,15 @@ async function sweepUnfit(round: Round): Promise<void> {
 }
 
 async function runForOrg(db: PoolClient, orgId: string, now: Date): Promise<number> {
-  const on = (await getOrgSettings(db)).taskOffers;
   if (!(await tryLockDispatch(db, orgId))) return 0;
+  await enterOfferGate(db, orgId);
+  const on = (await getOrgSettings(db)).taskOffers;
   const round = new Round(db, orgId, now);
   for (const id of await urgentOpen(db)) if (await lockOpen(db, id)) await closeDispatch(db, orgId, null, id, 'emergency');
   if (on) await sweepUnfit(round);
   const due = await lockDue(db, now, BATCH, !on);
   // По очереди и в порядке срочности: загрузка каждого меняется с каждым предложением.
-  for (const d of due) await (on && d.onDuty ? step(round, d) : switchOff(round, d));
+  for (const d of due) await ((on && d.onDuty) || over(d) ? step(round, d) : switchOff(round, d));
   return due.length;
 }
 

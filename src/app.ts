@@ -28,6 +28,7 @@ import { referenceRoutes } from './modules/reference/index.ts';
 import { noticesRoutes } from './modules/notices/index.ts';
 import { servicesRoutes } from './modules/services/index.ts';
 import { signalsRoutes } from './modules/signals/index.ts';
+import { connectOfferSwitches } from './jobs/offers-off.ts';
 import { connectReportSignals } from './jobs/report-signals.ts';
 import { tasksRoutes } from './modules/tasks/index.ts';
 import { workTypesRoutes } from './modules/worktypes/index.ts';
@@ -127,6 +128,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(workTypesRoutes, ctx);
   app.register(tasksRoutes, ctx);
   connectReportSignals();
+  connectOfferSwitches();
   app.register(signalsRoutes, ctx);
   app.register(integrationRoutes, ctx);
   app.register(settingsRoutes, ctx);

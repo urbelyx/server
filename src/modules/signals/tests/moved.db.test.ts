@@ -77,6 +77,32 @@ describe.skipIf(!url)('аварию передали в другую служб�
   });
 });
 
+describe.skipIf(!url)('аварию передали, потом устранили', () => {
+  it('устраняет новая служба, не прежняя; до этого работу не принять, срок прежний', async () => {
+    const { task, signal } = await gas();
+    const due = (await k.call('duty', 'GET', `/tasks/${task}`)).body.dueAt;
+    await transfer(task, other);
+    await emergencies();
+    await k.call('duty', 'POST', `/tasks/${task}/assign`, { assigneeId: k.ids.masterb });
+    expect((await k.call('masterb', 'POST', `/tasks/${task}/complete`, {})).status).toBe(200);
+    expect((await k.call('chiefb', 'POST', `/tasks/${task}/confirm`, {})).body.code).toBe('emergency_active');
+    expect([403, 404]).toContain((await k.call('chief', 'POST', `/signals/${signal}/resolve`, {})).status);
+    expect((await k.signal('emergency', task)).ended_at).toBeNull();
+    expect((await k.call('chiefb', 'POST', `/signals/${signal}/resolve`, {})).status).toBe(200);
+    const closed = await k.call('chiefb', 'POST', `/tasks/${task}/confirm`, {});
+    expect([closed.status, closed.body.status, closed.body.dueAt]).toEqual([200, 'closed', due]);
+  });
+
+  it('устранили до передачи: новой службе аварию не поднимают заново', async () => {
+    const { task, signal } = await gas();
+    expect((await k.call('chief', 'POST', `/signals/${signal}/resolve`, {})).status).toBe(200);
+    await transfer(task, other);
+    expect(await emergencies()).toEqual([]);
+    expect(await emergencies(30)).toEqual([]);
+    await end(task);
+  });
+});
+
 describe.skipIf(!url)('служба сменилась у части аварии или вместе с темой', () => {
   it('передали одну заявку из группы: новая служба узнаёт, приём начальника остальных остаётся', async () => {
     const { task, signal } = await gas();
