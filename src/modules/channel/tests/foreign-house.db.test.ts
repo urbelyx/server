@@ -97,7 +97,11 @@ describe.skipIf(!url)('бот и дом другой организации', ()
     const d = (await admin('POST', '/people', { name: 'Тест Диспетчер', roles: ['dispatcher'], memberships: [] })).body.id;
     await t.api.enroll('admin', d, 'disp');
     const task = await last();
-    expect((await t.api.call('disp', 'POST', `/tasks/${task.id}/referral`, { kind: 'contacts', partnerId })).status).toBe(200);
+    const give = () => t.api.call('disp', 'POST', `/tasks/${task.id}/referral`, { kind: 'contacts', partnerId });
+    // Пока признак опасности не снят, контактами обращение не закрыть.
+    expect((await give()).body.code).toBe('emergency_task');
+    await t.admin.query(`update core.tasks set hazard = null where id = $1`, [task.id]);
+    expect((await give()).status).toBe(200);
     await withOrg(t.appPool, orgId, (db) => notifyStatuses(db, orgId));
     const text = (await replies()).join();
     expect(text).toContain('0-00-02');
