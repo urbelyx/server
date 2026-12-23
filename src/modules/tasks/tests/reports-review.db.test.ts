@@ -185,3 +185,32 @@ describe.skipIf(!url)('работник не подтвердил', () => {
     expect((await s.act('w1', body.id, 'confirm', { contentStamp: held.contentStamp })).body).toMatchObject({ state: 'awaiting_review', holdReason: 'cancelled' });
   });
 });
+
+describe.skipIf(!url)('список ждущих отчётов: кому что видно', () => {
+  it('рабочий двух служб, замещающий в одной, видит отчёты только её', async () => {
+    const listed = async (who: string) => (await s.call(who, 'GET', '/task-reports?limit=100')).body.items.map((r: { id: string }) => r.id);
+    // От прежних проверок остались другие отчёты — смотрим только на эти два.
+    const seen = async (who: string) => (await listed(who)).filter((id: string) => id === here.id || id === there.id);
+    const held = async () => {
+      const task = await s.assigned();
+      await s.call('disp', 'POST', `/tasks/${task.id}/cancel`, { reason: 'Отбой' });
+      const body = s.input(task);
+      await s.send('w1', task.id, body);
+      return { task, id: body.id };
+    };
+    const position = 'worker';
+    const both = await s.person('both', ['worker'], [{ serviceId: s.world.s1, position }, { serviceId: s.world.s2, position }]);
+    const here = await held();
+    const moved = await s.assigned();
+    await s.call('disp', 'POST', `/tasks/${moved.id}/transfer`, { serviceId: s.world.s2, reason: 'Не наша' });
+    const there = s.input(moved);
+    await s.send('w1', moved.id, there);
+    expect(await seen('both')).toEqual([]);
+    const endsAt = new Date(Date.now() + 86_400_000).toISOString();
+    const given = await s.call('admin', 'POST', `/services/${s.world.s2}/stand-ins`, { personId: both, kind: 'deputy', reason: 'Приказ (проверка)', endsAt });
+    expect(given.body).toMatchObject({ state: 'active' });
+    expect(await seen('both')).toEqual([there.id]);
+    expect(await seen('chief')).toEqual([here.id, there.id]);
+    expect((await s.act('both', there.id, 'accept', {})).body.state).toBe('accepted');
+  });
+});

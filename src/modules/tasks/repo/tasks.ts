@@ -144,6 +144,12 @@ export async function getTask(db: Queryable, id: string): Promise<Task | null> {
   return rows[0] ?? null;
 }
 
+export async function getTasks(db: Queryable, ids: string[]): Promise<Map<string, Task>> {
+  if (!ids.length) return new Map();
+  const { rows } = await db.query<Task>(`${SELECT} where id = any($1)`, [ids]);
+  return new Map(rows.map((t) => [t.id, t]));
+}
+
 export interface TaskChange {
   status: TaskStatus;
   assigneeId?: string | null;
