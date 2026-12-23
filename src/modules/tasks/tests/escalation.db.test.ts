@@ -89,11 +89,13 @@ describe.skipIf(!url)('подъём: порции и время новых лю�
     const roles = ['worker', 'master'];
     const w = (await call('admin', 'POST', '/people', { name: 'Тест Работник', roles, memberships: [{ serviceId: ids.s, position: 'worker' }] })).body.id;
     await t.api.enroll('admin', w, 'worker');
+    const c = (await call('admin', 'POST', '/people', { name: 'Тест Начальник', roles: ['chief'], memberships: [{ serviceId: ids.s, position: 'chief' }] })).body.id;
+    await t.api.enroll('admin', c, 'chief');
     const id = await make();
     await call('dispatcher', 'POST', `/tasks/${id}/assign`, { assigneeId: w });
     await call('worker', 'POST', `/tasks/${id}/complete`, {});
     await age(id, 45);
-    expect((await call('director', 'POST', `/tasks/${id}/return`, { reason: 'Тест' })).status).toBe(200);
+    expect((await call('chief', 'POST', `/tasks/${id}/return`, { reason: 'Тест' })).status).toBe(200);
     await runEscalation(t.appPool, later(10));
     expect(await levelOf(id)).toBe(0);
     await runEscalation(t.appPool, later(31));
