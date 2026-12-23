@@ -10,6 +10,7 @@ import { flowRoutes } from './flow.ts';
 import { handoverRoutes } from './handovers.ts';
 import { offerRoutes } from './offers.ts';
 import { photoRoutes } from './photos.ts';
+import { reportRoutes } from './reports.ts';
 import { suggestionRoutes } from './suggestions.ts';
 
 type Tid = { taskId: string };
@@ -33,6 +34,7 @@ export async function tasksRoutes(app: FastifyInstance, ctx: ModuleContext): Pro
   handoverRoutes(app, ctx);
   offerRoutes(app, ctx);
   photoRoutes(app, ctx);
+  reportRoutes(app, ctx);
   suggestionRoutes(app, ctx);
 }
 

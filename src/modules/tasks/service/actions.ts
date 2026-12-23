@@ -10,7 +10,7 @@ import { closeOpen } from './handover-note.ts';
 import { closeDispatch } from './dispatch.ts';
 import { isRunning } from './dispatch-rules.ts';
 import { notVisible } from './moved.ts';
-import { keepNote } from './notes.ts';
+import { keepNote, keepReportNote, type ReportNote } from './notes.ts';
 import { fieldWorkOf, saveResult } from '../repo/field-work.ts';
 import { checkResult, type FieldResult } from './field-rules.ts';
 import { nextStatus, type Action } from './rules.ts';
@@ -107,11 +107,12 @@ export const start = (db: PoolClient, me: Principal, id: string, v?: V) =>
   act(db, me, id, 'start', v, async () => ({ started: true }));
 
 /** Выполнено. У задачи по электроэнергии обязателен результат электромонтёра (показание, пломба). */
-export const complete = (db: PoolClient, me: Principal, id: string, note?: string, v?: V, field?: FieldResult) =>
+export const complete = (db: PoolClient, me: Principal, id: string, note?: string, v?: V, field?: FieldResult, report?: ReportNote) =>
   act(db, me, id, 'complete', v, async () => {
     const work = await fieldWorkOf(db, id);
     if (work) await saveResult(db, id, checkResult(work.kind, field));
-    await keepNote(db, me, id, 'complete', note);
+    if (report) await keepReportNote(db, me.orgId, id, report);
+    else await keepNote(db, me, id, 'complete', note);
     return { resultNote: note ?? null };
   });
 

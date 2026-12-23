@@ -21,6 +21,7 @@ export interface Todo {
   personId: string;
   kind: SignalKind;
   taskId: string | null;
+  subjectId: string;
   step: number;
   reports: number;
   handover: boolean;
@@ -43,7 +44,7 @@ export async function claimTodo(db: Queryable, now: Date, limit: number): Promis
      update core.signal_recipients r set attempts = r.attempts + 1,
        try_at = $1::timestamptz + make_interval(secs => least(300, 10 * power(2, least(r.attempts, 5))::int))
      from todo, core.signals s where r.id = todo.id and s.id = r.signal_id
-     returning r.id, r.signal_id as "signalId", r.person_id as "personId", s.kind, s.task_id as "taskId", r.step, s.reports,
+     returning r.id, r.signal_id as "signalId", r.person_id as "personId", s.kind, s.task_id as "taskId", s.subject_id as "subjectId", r.step, s.reports,
        s.handover_from is not null as handover`,
     [now.toISOString(), limit]);
   return rows;

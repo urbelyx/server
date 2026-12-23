@@ -81,7 +81,7 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   (select s.title from core.services s where s.id = core.tasks.service_id) as "serviceName",
   (select s.phone from core.services s where s.id = core.tasks.service_id) as "servicePhone",
   (select p.name from core.people p where p.id = core.tasks.assignee_id) as "assigneeName",
-  (select count(*)::int from core.task_photos f where f.task_id = core.tasks.id and f.deleted_at is null) as "photoCount",
+  (select count(*)::int from core.task_photos f where f.task_id = core.tasks.id and f.deleted_at is null and (f.report_id is null or f.note_id is not null)) as "photoCount",
   ai_created as "aiCreated", reports, title, description, address,
   applicant_phone as "applicantPhone", service_id as "serviceId", status,
   json_build_object('kind', source_kind, 'externalId', source_external_id) as source,

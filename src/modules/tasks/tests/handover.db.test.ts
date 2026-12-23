@@ -1,4 +1,5 @@
 // Передача задачи между службами с подтверждением (решения владельца 23.12). Данные выдуманные.
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 import { runPush, type Sender } from '../../push/index.ts';
@@ -12,13 +13,13 @@ const sent: { token: string; data: Record<string, string> }[] = [];
 const sender: Sender = { send: async (m) => (sent.push(m), { ok: true }) };
 const quiet = { warn: () => undefined };
 /** Всё, что ушло на телефоны: разовые события и сигналы. */
-const push = async () => { sent.length = 0; await runPush(t.appPool, sender, quiet); await runSignals(t.appPool, sender, quiet); return sent.map((s) => `${s.token.split('-')[0]}:${s.data.type}`); };
+const push = async () => { sent.length = 0; await runPush(t.appPool, sender, quiet); await runSignals(t.appPool, sender, quiet); return sent.filter((s) => s.token.startsWith('ho.')).map((s) => `${s.token.slice(3).split('-')[0]}:${s.data.type}`); };
 const reason = 'Кабель, это электрики';
 
 async function person(name: string, roles: string[], memberships: object[]) {
   ids[name] = (await call('admin', 'POST', '/people', { name: `Тест ${name}`, roles, memberships })).body.id;
   await t.api.enroll('admin', ids[name], name);
-  await call(name, 'PUT', '/me/device', { provider: 'fcm', token: `${name}-token-aaaaaaaaaaaaaaaaaaaa` });
+  await call(name, 'PUT', '/me/device', { provider: 'fcm', token: `ho.${name}-token-aaaaaaaaaaaaaaaaaaaa` });
 }
 
 beforeAll(async () => {
@@ -240,6 +241,26 @@ describe.skipIf(!url)('закрытие и одновременность', () =
     expect((await call('workera', 'POST', `/tasks/${x.id}/complete`, { note: 'Готово' })).body).toMatchObject({ status: 'done', handover: null });
     expect((await answer('chiefb', h.id, 'accept')).body.code).toBe('handover_closed');
     expect((await ask('chiefa', x.id)).body.code).toBe('bad_status');
+  });
+
+  it('отчёт прежнего исполнителя ждёт решения новой службы; приняли — просьба дальше закрыта вместе с заявкой', async () => {
+    const x = await create();
+    await call('dispatcher', 'POST', `/tasks/${x.id}/assign`, { assigneeId: ids.workera });
+    await call('dispatcher', 'POST', `/tasks/${x.id}/assign`, { assigneeId: ids.mastera });
+    const now = new Date().toISOString();
+    const report = { id: randomUUID(), text: 'Сделал до передачи', photoIds: [], performedAt: now, composedAt: now, sentAt: now };
+    expect((await call('workera', 'POST', `/tasks/${x.id}/reports`, report)).body.state).toBe('awaiting_review');
+    const reviewAt = async () => (await t.admin.query(`select service_id from core.signals where kind = 'report_review' and subject_id = $1 and ended_at is null`, [report.id])).rows;
+    expect(await reviewAt()).toEqual([{ service_id: ids.a }]);
+    const h = (await ask('chiefa', x.id)).body;
+    await answer('chiefb', h.id, 'accept');
+    await push();
+    expect(await reviewAt()).toEqual([{ service_id: ids.b }]);
+    const again = (await ask('chiefb', x.id, 'c')).body;
+    expect(await signals(again.id)).toEqual(['transfer_dispute']);
+    expect((await call('chiefb', 'POST', `/task-reports/${report.id}/accept`, {})).status).toBe(200);
+    expect(await task(x.id)).toMatchObject({ status: 'closed', handover: null, dispatch: null });
+    expect(await signals(again.id)).toEqual([]);
   });
 
   it('одновременно: согласие и сдача работы — проходит одно; две просьбы — остаётся одна', async () => {
