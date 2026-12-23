@@ -52,6 +52,11 @@ export async function dueDialogs(db: Queryable, limit: number): Promise<DialogRo
   return rows;
 }
 
+/** Отложить разбор, ничего не меняя в словах жителя. */
+export async function postpone(db: Queryable, id: string, ms: number): Promise<void> {
+  await db.query(`update channel.dialogs set process_after = clock_timestamp() + make_interval(secs => $2::float / 1000) where id = $1`, [id, ms]);
+}
+
 export async function saveDialog(db: Queryable, id: string, state: DialogState, clearPending: boolean): Promise<void> {
   await db.query(
     `update channel.dialogs set state = $2, pending = case when $3 then '{}' else pending end,

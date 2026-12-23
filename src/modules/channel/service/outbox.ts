@@ -1,5 +1,6 @@
 // Очередь исходящих для бота: длинный опрос. Пока бот ждёт, ядро разбирает диалоги после паузы и пишет о ходе заявок.
 import type pg from 'pg';
+import { apart } from '../../../db/apart.ts';
 import { withOrg } from '../../../db/pool.ts';
 import { lease, type OutgoingRow } from '../repo/outbox.ts';
 import { notifyStatuses } from './notify.ts';
@@ -15,7 +16,7 @@ async function step(pool: pg.Pool, orgId: string, actorId: string, limit: number
     await processDue(db, orgId, actorId);
     if (Date.now() - (lastNotify.get(orgId) ?? 0) >= NOTIFY_EVERY_MS) {
       lastNotify.set(orgId, Date.now());
-      await notifyStatuses(db, orgId);
+      await apart(db, 'новости о заявках', () => notifyStatuses(db, orgId));
     }
     return lease(db, limit);
   });

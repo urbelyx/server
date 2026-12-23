@@ -3,7 +3,8 @@
 import type { PoolClient } from 'pg';
 import { staffStart } from '../../auth/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
-import { addPending, dueDialogs, lockDialog, saveDialog, seenEvent, type DialogRow } from '../repo/dialogs.ts';
+import { apart } from '../../../db/apart.ts';
+import { addPending, dueDialogs, lockDialog, postpone, saveDialog, seenEvent, type DialogRow } from '../repo/dialogs.ts';
 import { enqueue } from '../repo/outbox.ts';
 import { photosOfEvent } from '../repo/photos.ts';
 import { getResident, updateResident, upsertResident } from '../repo/residents.ts';
@@ -18,6 +19,8 @@ import { emptyState, type DialogState, type Input } from './types.ts';
 
 export const PAUSE_MS = 6000;
 const WARN_EVERY_MS = 10 * 60_000;
+/** Через сколько пробовать снова диалог, на котором разбор сломался. */
+const RETRY_MS = 60_000;
 
 export interface ChannelEvent {
   eventId: string;
@@ -83,7 +86,14 @@ function immediateInput(e: ChannelEvent, photos: boolean): Input | null {
   return null;
 }
 
-export async function acceptEvent(db: PoolClient, orgId: string, actorId: string, e: ChannelEvent) {
+/** Нулевой символ и половинки эмодзи база не хранит: из-за одного такого сообщения бот встал бы на нём для всех жителей. */
+const storable = <T extends string | null | undefined>(v: T): T => (typeof v === 'string' ? (Buffer.from(v.replaceAll('\u0000', '')).toString() as T) : v);
+
+export async function acceptEvent(db: PoolClient, orgId: string, actorId: string, raw: ChannelEvent) {
+  const e: ChannelEvent = {
+    ...raw, eventId: storable(raw.eventId), text: storable(raw.text), button: storable(raw.button),
+    chat: { ...raw.chat, id: storable(raw.chat.id), title: storable(raw.chat.title) }, sender: { id: storable(raw.sender.id), name: storable(raw.sender.name) },
+  };
   if (await seenEvent(db, orgId, e.channel, e.eventId)) return { accepted: true, duplicate: true };
   // Групповые чаты: бот в них молчит; привязанные к дому разбирает помощник (галочка houseChats).
   if (e.chat.kind === 'group') {
@@ -113,12 +123,20 @@ export async function acceptEvent(db: PoolClient, orgId: string, actorId: string
   return { accepted: true, duplicate: false };
 }
 
-/** Разобрать диалоги, где пауза прошла. Возвращает, сколько разобрано. */
+/**
+ * Разобрать диалоги, где пауза прошла. Возвращает, сколько разобрано. Каждый — в своей точке отката: сбой на одном
+ * не отменяет ответы остальным. Слова этого жителя остаются на месте, следующая попытка через минуту.
+ */
 export async function processDue(db: PoolClient, orgId: string, actorId: string, limit = 20): Promise<number> {
   const rows = await dueDialogs(db, limit);
+  let done = 0;
   for (const row of rows) {
-    if (row.pending.length > 0 || row.pendingPhotos.length > 0) await flush(db, orgId, actorId, row, true);
-    else await saveDialog(db, row.id, stateOf(row), true);
+    const ok = await apart(db, `разбор диалога ${row.id}`, async () => {
+      if (row.pending.length > 0 || row.pendingPhotos.length > 0) await flush(db, orgId, actorId, row, true);
+      else await saveDialog(db, row.id, stateOf(row), true);
+    });
+    if (ok) done++;
+    else await postpone(db, row.id, RETRY_MS);
   }
-  return rows.length;
+  return done;
 }
