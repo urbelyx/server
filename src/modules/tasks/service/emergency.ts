@@ -41,7 +41,8 @@ export async function checkEmergency(
   const group = await markEmergency(db, list.map((x) => x.id), existing);
   if (!group) return;
   // Авария идёт своим порядком: предложения отзываются, заявка остаётся в очереди службы.
-  for (const x of list) await closeDispatch(db, orgId, actorId, x.id, 'emergency');
+  // Кто уже был в группе, у тех подбор закрыт: иначе пачка звонков одного дома обходила бы весь дом на каждом звонке.
+  for (const x of list) if (x.group === null) await closeDispatch(db, orgId, actorId, x.id, 'emergency');
   const details = { group, count, houseId: t.houseId };
   // Сигнал — по открытой задаче: само обращение могло прийти уже закрытым, а о закрытых уведомления не идут.
   const open = list.filter((x) => x.open);

@@ -86,18 +86,25 @@ export async function setDanger(db: Queryable, taskId: string, danger: HazardKin
      where t.id = $1`, [taskId, danger, stored]);
 }
 
-/** Пометить задачи одной группой; открытые поднять не ниже начальника службы (уровень 2). */
+/**
+ * Пометить задачи одной группой; открытые поднять не ниже начальника службы (уровень 2). Уже помеченные не трогаем:
+ * иначе каждый новый звонок из пачки переписывал бы все заявки дома (и менял бы их версию у тех, кто смотрит карточку).
+ */
 export async function markEmergency(db: Queryable, ids: string[], group: string | null): Promise<string | null> {
   const { rows } = await db.query<{ group: string }>(
-    `with g as (select coalesce($2::uuid, gen_random_uuid()) as id)
-     update core.tasks t set emergency_group = g.id,
-       escalated_at = case when t.status in ('new', 'assigned', 'in_progress') and t.escalation_level < 2
-                           then now() else t.escalated_at end,
-       escalation_level = case when t.status in ('new', 'assigned', 'in_progress')
-                               then greatest(t.escalation_level, 2) else t.escalation_level end,
-       updated_at = now()
-     from g where t.id = any($1::uuid[]) and not t.quiet
-     returning g.id as "group"`,
+    `with g as (select coalesce($2::uuid, gen_random_uuid()) as id),
+     marked as (
+       update core.tasks t set emergency_group = g.id,
+         escalated_at = case when t.status in ('new', 'assigned', 'in_progress') and t.escalation_level < 2
+                             then now() else t.escalated_at end,
+         escalation_level = case when t.status in ('new', 'assigned', 'in_progress')
+                                 then greatest(t.escalation_level, 2) else t.escalation_level end,
+         updated_at = now()
+       from g where t.id = any($1::uuid[]) and not t.quiet
+         and (t.emergency_group is distinct from g.id or (t.escalation_level < 2 and t.status in ('new', 'assigned', 'in_progress')))
+       returning t.id)
+     select g.id as "group" from g
+     where exists (select 1 from marked) or exists (select 1 from core.tasks t where t.id = any($1::uuid[]) and not t.quiet and t.emergency_group = g.id)`,
     [ids, group],
   );
   // Задачи могли стать тихими после того, как их отобрали (переразбор в другой транзакции).

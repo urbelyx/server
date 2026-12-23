@@ -139,6 +139,14 @@ describe.skipIf(!url)('когда задача из звонка сразу за
     expect(list.sort()).toEqual(tasks.map((x) => x.id).sort());
   });
 
+  it('пачка новых звонков по аварийному дому входит в ту же группу и не меняет прежние заявки', async () => {
+    const before = await taskOf('c1');
+    await pushCalls(Array.from({ length: 20 }, (_, i) => call(`many${i}`, { receivedAt: at(20) })));
+    expect(await taskOf('many19')).toMatchObject({ emergencyGroup: before.emergencyGroup, escalationLevel: 2 });
+    // Прежняя версия карточки годится: каждый звонок не переписывает все заявки дома.
+    expect((await taskOf('c1')).version).toBe(before.version);
+  });
+
   it('в копии звонков нет телефона и текста', async () => {
     const cols = await t.admin.query(
       `select column_name from information_schema.columns where table_schema = 'integration' and table_name = 'calls'`);
