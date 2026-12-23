@@ -15,6 +15,8 @@ export interface CallTaskInput {
   workTypeId: string | null;
   /** Служба из словаря служб внешней системы, если код известен. */
   serviceId: string | null;
+  /** Дом другой организации или неясно чей (foreign_house, house_unclear) — задача у диспетчера. */
+  houseAttention?: string;
   topicLabel: string;
   /** Уточнение по ручной теме оператора («Течь трубы отопления») — к заголовку; текст оператора не меняется. */
   hint?: string | null;
@@ -47,14 +49,14 @@ async function createFromCall(
   wt: WorkType | null,
   closed: boolean,
 ): Promise<string> {
-  const service = await resolveService(db, wt, c.serviceId);
+  const service = await resolveService(db, c.serviceId ?? wt?.serviceId);
   const received = new Date(c.receivedAt);
   return insertPlanned(db, orgId, actorId, {
     workTypeId: wt?.id ?? null, service, title: titleWithHint(wt?.title ?? c.topicLabel, c.hint), description: c.text, address: c.address,
     applicantPhone: c.applicantPhone, source: { kind: 'call', externalId: c.sourceId },
     dueAt: wt ? dueAt(received, wt.dueMinutes) : (c.externalDueAt ?? dueAt(received, DAY_MIN)), receivedAt: c.receivedAt,
     externalDueAt: c.externalDueAt, externalState: c.state, finalStatus: closed ? 'closed' : undefined,
-    attention: !wt ? 'unknown_topic' : !c.serviceId && service.isDefault ? 'no_area' : undefined,
+    attention: c.houseAttention ?? (!wt ? 'unknown_topic' : !c.serviceId && service.isDefault ? 'no_area' : undefined),
   });
 }
 

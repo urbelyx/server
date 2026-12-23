@@ -3,14 +3,13 @@ import type { PoolClient } from 'pg';
 import { badRequest, conflict } from '../../../http/errors.ts';
 import { canonicalHouseId, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
-import { onDutyNow } from '../../services/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
-import { resolveService } from './insert.ts';
-import { decideDelivery, statusRu } from './rules.ts';
+import { deliver, placeFor, type Place } from './insert.ts';
+import { statusRu } from './rules.ts';
 
 export interface EditInput {
   address?: repo.TaskAddress;
@@ -27,16 +26,17 @@ export function addressLine(a: repo.TaskAddress): string {
 }
 
 /**
- * Новая служба после смены дома — только пока задачу никто не трогал: новая, без исполнителя,
+ * Новое место (служба и причина «нужен человек») после смены дома — только пока задачу никто не трогал: новая, без исполнителя,
  * а служба та, что ядро само выбрало для прежнего дома. Иначе служба остаётся (её выбрал человек).
  */
-async function serviceAfterMove(db: PoolClient, task: repo.Task, houseId: string | null): Promise<string | null> {
+async function serviceAfterMove(db: PoolClient, task: repo.Task, houseId: string | null): Promise<Place | null> {
   if (task.status !== 'new' || task.assigneeId || task.quiet) return null;
   const wt = task.workTypeId ? await getWorkType(db, task.workTypeId) : null;
-  const before = await resolveService(db, wt, null, task.address.houseId ?? null);
-  if (before.id !== task.serviceId) return null;
-  const after = await resolveService(db, wt, null, houseId);
-  return after.id === task.serviceId ? null : after.id;
+  const before = await placeFor(db, wt, null, task.address.houseId ?? null);
+  if (before.service.id !== task.serviceId) return null;
+  const after = await placeFor(db, wt, null, houseId);
+  if (after.service.id === before.service.id && after.attention === before.attention) return null;
+  return { service: after.service, attention: after.attention ?? (wt ? undefined : 'unknown_topic') };
 }
 
 export async function edit(db: PoolClient, me: Principal, id: string, input: EditInput): Promise<repo.Task> {
@@ -58,13 +58,10 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
   if (description !== task.description) changes.push({ field: 'description', from: null, to: null });
   if (!changes.length) return task;
   const moved = (address.houseId ?? null) !== (task.address.houseId ?? null);
-  const serviceId = moved ? await serviceAfterMove(db, task, address.houseId ?? null) : null;
+  const place = moved ? await serviceAfterMove(db, task, address.houseId ?? null) : null;
   await repo.setTextFields(db, id, address, description);
-  if (serviceId) {
-    const service = await resolveService(db, null, serviceId, null);
-    await repo.setService(db, id, serviceId, decideDelivery(service.deliveryMode, await onDutyNow(db, serviceId)));
-  }
-  const details = { changes, ...(serviceId ? { fromServiceId: task.serviceId, serviceId } : {}) };
+  if (place) await repo.setService(db, id, place.service.id, await deliver(db, place.service, place.attention));
+  const details = { changes, ...(place && place.service.id !== task.serviceId ? { fromServiceId: task.serviceId, serviceId: place.service.id } : {}) };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });
   return (await repo.getTask(db, id))!;
 }

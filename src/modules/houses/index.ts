@@ -4,7 +4,7 @@ export { syncHousesFrom } from './service/registry.ts';
 export { houseBrief, houseExists } from './repo/houses.ts';
 export { houseByExternal } from './repo/registry.ts';
 export { houseTokens, normalizeAddress } from './service/address.ts';
-export { serviceOfHouse } from './repo/services.ts';
+export { houseStanding, HOUSE_ATTENTION, type HouseAttention, type HouseStanding } from './service/standing.ts';
 export { previewMerges, applyMerges, undoMerges } from './service/merge.ts';
 export { planMerges, summarize, type MergeCandidate, type MergeGroup } from './service/merge-plan.ts';
 export { canonicalHouseId } from './repo/merge.ts';

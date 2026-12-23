@@ -1,7 +1,7 @@
 // Общее создание задачи для всех источников: ручная, из звонка внешней системы, позже из MAX.
 import type { PoolClient } from 'pg';
 import { badRequest, fromDbError } from '../../../http/errors.ts';
-import { canonicalHouseId, resolveHouse, serviceOfHouse } from '../../houses/index.ts';
+import { canonicalHouseId, HOUSE_ATTENTION, houseStanding, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { getDefaultService, getService, onDutyNow, type Service } from '../../services/index.ts';
 import type { WorkType } from '../../worktypes/index.ts';
@@ -9,14 +9,27 @@ import * as repo from '../repo/tasks.ts';
 import { checkEmergency } from './emergency.ts';
 import { decideDelivery, type Delivery } from './rules.ts';
 
+export interface Place {
+  service: Service;
+  /** Дом другой организации или неясно чей — задача ждёт диспетчера с этой причиной. */
+  attention?: string;
+}
+
 /**
- * Служба задачи: указанная → служба вида работ с галочкой «важнее участка» → участок дома (как у звонков)
- * → служба вида работ → служба по умолчанию.
+ * Служба задачи: указанная → служба вида работ с галочкой «важнее участка» → дом не свой: диспетчер
+ * → участок дома (как у звонков) → служба вида работ → служба по умолчанию.
  */
-export async function resolveService(db: PoolClient, wt: WorkType | null, serviceId?: string | null, houseId?: string | null): Promise<Service> {
-  const strong = wt?.overHouse ? wt.serviceId : null;
-  const house = !serviceId && !strong && houseId ? await serviceOfHouse(db, houseId) : null;
-  const id = serviceId ?? strong ?? house ?? wt?.serviceId ?? null;
+export async function placeFor(db: PoolClient, wt: WorkType | null, serviceId?: string | null, houseId?: string | null): Promise<Place> {
+  const strong = serviceId ?? (wt?.overHouse ? wt.serviceId : null);
+  if (strong || !houseId) return { service: await resolveService(db, strong ?? wt?.serviceId) };
+  const house = await houseStanding(db, houseId);
+  const attention = HOUSE_ATTENTION[house.kind];
+  if (attention) return { service: await resolveService(db, null), attention };
+  return { service: await resolveService(db, house.serviceId ?? wt?.serviceId) };
+}
+
+/** Служба по номеру; не указана — служба по умолчанию. */
+export async function resolveService(db: PoolClient, id: string | null | undefined): Promise<Service> {
   const service = id ? await getService(db, id) : await getDefaultService(db);
   if (!service) throw badRequest(id ? 'Служба не найдена' : 'Не указана служба и нет службы по умолчанию');
   return service;
@@ -44,11 +57,16 @@ export interface Planned {
   reports?: number;
 }
 
+/** Доставка по настройке службы; с причиной «нужен человек» — без доставки, в очередь. */
+export async function deliver(db: PoolClient, service: Service, attention?: string): Promise<Delivery> {
+  if (attention) return { status: 'new', assigneeId: null, needsAttention: true, attentionReason: attention };
+  return decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
+}
+
 async function delivery(db: PoolClient, p: Planned): Promise<Delivery> {
   const none = { assigneeId: null, needsAttention: false, attentionReason: null };
   if (p.finalStatus) return { status: p.finalStatus, ...none };
-  if (p.attention) return { status: 'new', ...none, needsAttention: true, attentionReason: p.attention };
-  return decideDelivery(p.service.deliveryMode, await onDutyNow(db, p.service.id));
+  return deliver(db, p.service, p.attention);
 }
 
 export async function insertPlanned(db: PoolClient, orgId: string, actorId: string | null, planned: Planned): Promise<string> {

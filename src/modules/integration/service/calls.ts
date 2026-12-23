@@ -51,9 +51,10 @@ async function toNotice(db: PoolClient, w: Who, c: Call, title: string, houseId:
 async function toTask(db: PoolClient, w: Who, c: Call, wt: WorkType | null, houseId: string | null, taskId: string | null): Promise<Target> {
   // Дом нужен до выбора службы: участок дома — одно из правил распределения.
   const house = houseId ?? (taskId ? null : await resolveHouse(db, c.address.text));
+  const route = taskId ? null : await serviceFor(db, w.connector, c.routedTo, house, wt);
   const t = await taskFromCall(db, w.orgId, w.actorId, {
     sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, workTypeId: wt?.id ?? null,
-    serviceId: taskId ? null : await serviceFor(db, w.connector, c.routedTo, house, wt),
+    serviceId: route?.serviceId ?? null, houseAttention: route?.attention,
     topicLabel: c.topicText ?? c.topicCode, hint: w.hints.get(c) ?? null, text: c.text ?? null,
     address: { houseId: house, text: c.address.text, premise: c.address.premise ?? null, entrance: c.address.entrance ?? null },
     applicantPhone: c.applicantPhone ?? null, externalDueAt: c.externalDueAt ?? null, state: c.state,
@@ -92,7 +93,7 @@ async function batchHints(db: PoolClient, orgId: string, connector: string, item
 }
 
 /**
- * Правила (README модуля): вид работ — по словарю тем; служба — передача с приоритетом, иначе участок дома,
+ * Правила (README модуля): вид работ — по словарю тем; служба — передача с приоритетом, дом не свой — диспетчер, иначе участок дома,
  * иначе передача внешней системы, иначе служба вида работ или по умолчанию; тема неизвестна — задача в очереди
  * с пометкой unknown_topic. Уточнение темы оператора — в заголовке, текст оператора не меняется.
  */

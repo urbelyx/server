@@ -1,20 +1,22 @@
 import type { PoolClient } from 'pg';
 import { badRequest, conflict } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
-import { onDutyNow, type Service } from '../../services/index.ts';
+import type { Service } from '../../services/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, ensure } from './access.ts';
 import { notVisible } from './moved.ts';
-import { resolveService } from './insert.ts';
-import { decideDelivery, dueAt, titleWithHint, type Delivery } from './rules.ts';
+import { deliver, placeFor, resolveService } from './insert.ts';
+import { dueAt, titleWithHint, type Delivery } from './rules.ts';
 
 export interface DictionaryExtra {
   /** Уточнение темы оператора — заголовок станет «вид работ: уточнение». */
   hint?: string | null;
   /** Задача из прошлого: только учёт, без доставки, подъёма и «возможной аварии». */
   quiet?: boolean;
+  /** Дом другой организации или неясно чей: задача остаётся у диспетчера с этой причиной. */
+  attention?: string;
 }
 
 const QUIET: Delivery = { status: 'new', assigneeId: null, needsAttention: false, attentionReason: null };
@@ -23,7 +25,7 @@ const QUIET: Delivery = { status: 'new', assigneeId: null, needsAttention: false
 async function apply(
   db: PoolClient, orgId: string, actorId: string | null, task: repo.Task, wt: WorkType, service: Service, extra?: DictionaryExtra,
 ) {
-  const d = extra?.quiet ? QUIET : decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
+  const d = extra?.quiet ? QUIET : await deliver(db, service, extra?.attention);
   // Заголовок — по новому виду работ (уточнение от прежнего вида работ к новому не относится).
   const title = titleWithHint(wt.title, extra?.hint);
   await repo.setClassification(db, task.id, {
@@ -53,10 +55,10 @@ export async function classify(
   if (task.status !== 'new') throw conflict('Вид работ меняется только у задачи в очереди', 'bad_status');
   const wt = await getWorkType(db, input.workTypeId);
   if (!wt) throw badRequest('Вид работ не найден');
-  const service = await resolveService(db, wt, input.serviceId, task.address.houseId);
+  const { service, attention } = await placeFor(db, wt, input.serviceId, task.address.houseId);
   ensure(me, 'tasks.assign', { serviceId: service.id, assigneeId: null });
   // «Тихая» задача из прошлого остаётся тихой: иначе срок от старой даты сразу поднял бы её к начальству.
-  await apply(db, me.orgId, me.userId, task, wt, service, task.quiet ? { quiet: true } : undefined);
+  await apply(db, me.orgId, me.userId, task, wt, service, task.quiet ? { quiet: true } : { attention });
   return (await repo.getTask(db, id))!;
 }
 
@@ -87,6 +89,6 @@ export async function classifyByDictionary(
   if (!task || task.status !== 'new' || task.workTypeId !== null) return none;
   const wt = await getWorkType(db, workTypeId);
   if (!wt) return none;
-  await apply(db, orgId, actorId, task, wt, await resolveService(db, wt, serviceId), extra);
+  await apply(db, orgId, actorId, task, wt, await resolveService(db, serviceId ?? wt.serviceId), extra);
   return { applied: true, leftGroup: extra.quiet ? task.emergencyGroup : null };
 }
