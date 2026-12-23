@@ -28,7 +28,7 @@ export function allowedActions(me: Principal, task: Pick<Task, 'serviceId' | 'as
   if (r.authorId === me.userId) {
     if (r.state === 'uploading') list.push('upload');
     if (r.state === 'awaiting_worker') list.push('confirm');
-    if (r.state === 'rejected') list.push('correct');
+    if (r.state === 'rejected' && !r.superseded) list.push('correct');
   }
   if (!repo.WAITING.includes(r.state) || isInterested(me, { ...task, authorId: r.authorId })) return list;
   if (mayReview(me, task.serviceId)) {
@@ -112,7 +112,7 @@ export async function listWaiting(db: PoolClient, me: Principal, q: WaitingQuery
   const scope = scopeOf(me, 'tasks.view');
   if (!scope) throw forbidden();
   const { items, total } = await repo.listReports(db, {
-    states: q.state ?? repo.WAITING, limit: q.limit ?? 50,
+    states: q.state ?? repo.WAITING, limit: q.limit ?? 50, currentOnly: true,
     ...(q.mine ? { authorId: me.userId } : {}),
     ...(!q.mine && scope === 'service' ? { serviceIds: me.memberships.map((m) => m.serviceId) } : {}),
     ...(!q.mine && scope === 'own' ? { ownerId: me.userId } : {}),

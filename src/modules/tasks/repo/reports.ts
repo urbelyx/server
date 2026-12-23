@@ -41,10 +41,12 @@ export interface ReportRow extends NewReport {
   decidedBy: string | null;
   decidedAt: string | null;
   decisionNote: string | null;
+  /** Есть более новая версия этого же отчёта. */
+  superseded: boolean;
 }
 
 /** Поле в коде → колонка: из этого списка собираются и чтение, и правка. */
-const COLUMNS: Record<keyof ReportRow, string> = {
+const COLUMNS: Record<keyof Omit<ReportRow, 'superseded'>, string> = {
   id: 'id', orgId: 'org_id', taskId: 'task_id', authorId: 'author_id', serviceId: 'service_id', assignmentId: 'assignment_id',
   chainId: 'chain_id', revision: 'revision', contentHash: 'content_hash', text: 'text', fieldResult: 'field_result',
   photoIds: 'photo_ids', seen: 'seen', changes: 'changes', state: 'state', holdReason: 'hold_reason', otherWork: 'other_work',
@@ -53,7 +55,8 @@ const COLUMNS: Record<keyof ReportRow, string> = {
   opinion: 'opinion', opinionBy: 'opinion_by', opinionAt: 'opinion_at', decidedBy: 'decided_by', decidedAt: 'decided_at',
   decisionNote: 'decision_note',
 };
-const SELECT = `select ${Object.entries(COLUMNS).map(([k, c]) => `r.${c} as "${k}"`).join(', ')} from core.task_reports r`;
+const NEWER = 'exists (select 1 from core.task_reports n where n.chain_id = r.chain_id and n.revision > r.revision)';
+const SELECT = `select ${Object.entries(COLUMNS).map(([k, c]) => `r.${c} as "${k}"`).join(', ')}, ${NEWER} as "superseded" from core.task_reports r`;
 
 export async function insertReport(db: Queryable, r: NewReport): Promise<void> {
   await db.query(
@@ -100,6 +103,8 @@ export interface ReportFilter {
   /** Только свои задачи и свои отчёты (охват own). */
   ownerId?: string;
   newestFirst?: boolean;
+  /** Без отклонённых версий, у которых уже есть исправление. */
+  currentOnly?: boolean;
   limit: number;
 }
 
@@ -107,10 +112,11 @@ export async function listReports(db: Queryable, f: ReportFilter): Promise<{ ite
   const where = `($1::uuid is null or r.task_id = $1) and ($2::text[] is null or r.state = any($2))
     and ($3::uuid is null or r.author_id = $3)
     and ($4::uuid[] is null or r.service_id = any($4) or exists (select 1 from core.tasks t where t.id = r.task_id and t.service_id = any($4)))
-    and ($5::uuid is null or r.author_id = $5 or exists (select 1 from core.tasks t where t.id = r.task_id and t.assignee_id = $5))`;
-  const args = [f.taskId ?? null, f.states ?? null, f.authorId ?? null, f.serviceIds ?? null, f.ownerId ?? null];
+    and ($5::uuid is null or r.author_id = $5 or exists (select 1 from core.tasks t where t.id = r.task_id and t.assignee_id = $5))
+    and (not $6::boolean or r.state <> 'rejected' or not ${NEWER})`;
+  const args = [f.taskId ?? null, f.states ?? null, f.authorId ?? null, f.serviceIds ?? null, f.ownerId ?? null, f.currentOnly ?? false];
   const { rows } = await db.query<ReportRow>(
-    `${SELECT} where ${where} order by r.received_at ${f.newestFirst ? 'desc' : 'asc'}, r.revision ${f.newestFirst ? 'desc' : 'asc'} limit $6`,
+    `${SELECT} where ${where} order by r.received_at ${f.newestFirst ? 'desc' : 'asc'}, r.revision ${f.newestFirst ? 'desc' : 'asc'} limit $7`,
     [...args, f.limit],
   );
   if (rows.length < f.limit) return { items: rows, total: rows.length };

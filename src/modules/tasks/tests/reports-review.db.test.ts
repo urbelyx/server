@@ -116,6 +116,9 @@ describe.skipIf(!url)('неполный и отклонённый отчёт', (
     expect(mine).toMatchObject({ state: 'rejected', decisionNote: 'Непонятно, что сделано', allowed: ['correct'] });
     const fixed = s.input(task, { text: 'Заменил кран и прокладку', photoIds: [p] });
     expect((await s.send('w1', task.id, fixed)).body).toMatchObject({ state: 'awaiting_review', revision: 2, chainId: first.id, photosUploaded: 1 });
+    expect((await s.call('w1', 'GET', `/task-reports/${first.id}`)).body.allowed).toEqual([]);
+    const refused = (await s.call('w1', 'GET', '/task-reports?mine=true&state=rejected')).body.items;
+    expect(refused.map((r: { id: string }) => r.id)).not.toContain(first.id);
     const all = (await s.call('chief', 'GET', `/tasks/${task.id}/reports`)).body.items;
     expect(all.map((r: { revision: number; state: string; text: string }) => [r.revision, r.state, r.text])).toEqual([
       [2, 'awaiting_review', 'Заменил кран и прокладку'], [1, 'rejected', 'Заменил кран'],

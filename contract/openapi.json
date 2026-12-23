@@ -4559,7 +4559,7 @@
           {
             "name": "state",
             "in": "query",
-            "description": "Состояния; не указано — uploading, awaiting_worker, awaiting_review",
+            "description": "Состояния; не указано — uploading, awaiting_worker, awaiting_review. Отклонённые версии, у которых уже есть исправление, не отдаются",
             "schema": {
               "type": "array",
               "maxItems": 7,
@@ -12608,7 +12608,7 @@
           },
           "allowed": {
             "type": "array",
-            "description": "Что сейчас может сделать вошедший",
+            "description": "Что сейчас может сделать вошедший. `correct` — только у последней версии отклонённого отчёта",
             "items": {
               "type": "string",
               "enum": [
