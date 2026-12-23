@@ -7,6 +7,8 @@ import { SELECT, type ResolutionKind, type Task } from './tasks.ts';
 export interface ListScope {
   serviceIds: string[] | null;
   assigneeId: string | null;
+  /** Или службы, или свои: заместитель видит задачи службы и свои задачи в остальных. */
+  either?: boolean;
 }
 
 export interface TaskFilters {
@@ -27,6 +29,8 @@ export interface TaskFilters {
   residentWaiting?: boolean;
   /** Как закрыта без выезда; repair — закрыта обычным порядком, то есть работа выполнена. */
   resolution?: ResolutionKind | 'repair';
+  /** Идёт ли подбор исполнителя (такие нельзя «взять себе»). */
+  offering?: boolean;
 }
 
 export interface TaskListQuery extends TaskFilters {
@@ -76,6 +80,10 @@ function search(w: Where, raw: string): void {
 }
 
 function scope(w: Where, s: ListScope): void {
+  if (s.either && s.serviceIds && s.assigneeId) {
+    w.add((n) => `(service_id = any(${n(s.serviceIds)}::uuid[]) or assignee_id = ${n(s.assigneeId)})`);
+    return;
+  }
   if (s.serviceIds) w.add((n) => `service_id = any(${n(s.serviceIds)}::uuid[])`);
   if (s.assigneeId) w.add((n) => `assignee_id = ${n(s.assigneeId)}`);
 }
@@ -96,6 +104,8 @@ export function filters(w: Where, f: TaskFilters): void {
   if (f.residentWaiting !== undefined) w.add((n) => `resident_waiting = ${n(f.residentWaiting)}`);
   if (f.resolution === 'repair') w.add(() => `status = 'closed' and resolution_kind is null`);
   else if (f.resolution) w.add((n) => `resolution_kind = ${n(f.resolution)}`);
+  if (f.offering !== undefined) w.add(() => `${f.offering ? '' : 'not '}exists (select 1 from core.task_dispatch d
+    where d.task_id = core.tasks.id and d.state in ('queued', 'waiting_shift', 'offering'))`);
   if (f.overdue !== undefined) w.add(() => `${f.overdue ? '' : 'not '}(${OPEN} and due_at < now())`);
   if (f.escalated !== undefined) w.add(() => `${f.escalated ? '' : 'not '}(escalation_level > 0 and ${OPEN})`);
   if (f.emergency !== undefined) w.add(() => `${f.emergency ? '' : 'not '}(emergency_group is not null and not quiet and ${OPEN})`);

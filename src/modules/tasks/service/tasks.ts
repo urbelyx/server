@@ -54,7 +54,7 @@ export async function list(db: PoolClient, me: Principal, q: ListInput) {
   if (!available) return listTasks(db, { ...rest, scope: listScope(me) });
   const scope = queueScope(me);
   if (!scope) throw forbidden();
-  return listTasks(db, { ...rest, status: ['new'], unassigned: true, quiet: false, scope });
+  return listTasks(db, { ...rest, status: ['new'], unassigned: true, quiet: false, offering: false, scope });
 }
 
 export async function counts(db: PoolClient, me: Principal, serviceId?: string) {

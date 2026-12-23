@@ -1,13 +1,16 @@
 // Общее создание задачи для всех источников: ручная, из звонка внешней системы, позже из MAX.
 import type { PoolClient } from 'pg';
 import { badRequest, conflict, fromDbError } from '../../../http/errors.ts';
+import { detectHazard, normalize, type HazardKind } from '../../hazard/index.ts';
 import { canonicalHouseId, isAreaService, placeOfHouse, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
-import { getDefaultService, getService, onDutyNow, type Service } from '../../services/index.ts';
+import { getDefaultService, getService, type Service } from '../../services/index.ts';
 import type { WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { checkEmergency } from './emergency.ts';
-import { decideDelivery, type Delivery } from './rules.ts';
+import { deliveryOf } from './deliver.ts';
+import { restartDispatch } from './dispatch.ts';
+import type { Delivery } from './rules.ts';
 
 export interface Place {
   service: Service;
@@ -35,7 +38,8 @@ export async function refuseArea(db: PoolClient, service: Service, houseId: stri
   if (!houseId || service.isDefault || !(await isAreaService(db, service.id))) return;
   const { attention } = await placeOfHouse(db, houseId, workTypeId);
   if (attention === 'foreign_house') throw conflict('Дом другой организации: дайте жителю её контакты или передайте обращение ей', attention);
-  if (attention) throw conflict('Неясно, чей это дом. Сначала укажите это в карточке дома', attention);
+  // Наш дом без участка: выбрать ЖЭУ — это и есть решение диспетчера.
+  if (attention === 'house_unclear') throw conflict('Неясно, чей это дом. Сначала укажите это в карточке дома', attention);
 }
 
 /** Служба по номеру; не указана — служба по умолчанию. */
@@ -65,18 +69,25 @@ export interface Planned {
   /** Создал помощник (ИИ) по домовому чату; сколько обращений за задачей стоит. */
   aiCreated?: boolean;
   reports?: number;
+  /** Работа, которую организация выдала сама, а не обращение: в «возможную аварию» не считается. */
+  ownWork?: boolean;
+  /** Опасность, о которой сообщил сам житель; признаки в тексте ядро находит само. */
+  hazard?: HazardKind | null;
+  /** Обращение, каким оно пришло; не указано — описание и заголовок. */
+  originalText?: string | null;
+  originalTopic?: string | null;
 }
 
-/** Доставка по настройке службы; с причиной «нужен человек» — без доставки, в очередь. */
-export async function deliver(db: PoolClient, service: Service, attention?: string): Promise<Delivery> {
-  if (attention) return { status: 'new', assigneeId: null, needsAttention: true, attentionReason: attention };
-  return decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
+/** Признак опасности в тексте обращения. Работа, которую организация выдала сама, обращением не считается. */
+function hazardOf(p: Planned): HazardKind | null {
+  if (p.ownWork || p.finalStatus) return null;
+  return detectHazard(normalize(p.originalText ?? p.description)) ?? detectHazard(normalize(p.originalTopic ?? p.title)) ?? p.hazard ?? null;
 }
 
 async function delivery(db: PoolClient, p: Planned): Promise<Delivery> {
-  const none = { assigneeId: null, needsAttention: false, attentionReason: null };
+  const none = { assigneeId: null, needsAttention: false, attentionReason: null, dispatch: false };
   if (p.finalStatus) return { status: p.finalStatus, ...none };
-  return deliver(db, p.service, p.attention);
+  return deliveryOf(db, p.service, p.attention);
 }
 
 export async function insertPlanned(db: PoolClient, orgId: string, actorId: string | null, planned: Planned): Promise<string> {
@@ -86,19 +97,24 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   const houseId = given ? await canonicalHouseId(db, given) : await resolveHouse(db, planned.address.text);
   const p = { ...planned, address: { ...planned.address, houseId } };
   const d = await delivery(db, p);
+  const hazard = hazardOf(p);
+  // Признак опасности — аварийный порядок: заявка в очереди службы, людей зовёт сигнал, подбора нет.
+  const dispatch = d.dispatch && !hazard;
   const id = await repo
     .insertTask(db, orgId, {
       workTypeId: p.workTypeId, title: p.title, description: p.description, address: p.address,
       applicantPhone: p.applicantPhone, serviceId: p.service.id, source: p.source, ...d, dueAt: p.dueAt,
       externalDueAt: p.externalDueAt, externalState: p.externalState ?? null, receivedAt: p.receivedAt, createdAt: new Date().toISOString(), closed: Boolean(p.finalStatus),
-      aiCreated: p.aiCreated, reports: p.reports,
+      aiCreated: p.aiCreated, reports: p.reports, hazard,
+      originalText: p.originalText ?? p.description, originalTopic: p.originalTopic ?? p.title,
     })
     .catch((e) => Promise.reject(fromDbError(e) ?? e));
   const details = {
     serviceId: p.service.id, delivery: p.service.deliveryMode, assigneeId: d.assigneeId, source: p.source.kind,
-    status: d.status, attentionReason: d.attentionReason, ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
+    status: d.status, attentionReason: d.attentionReason, ...(dispatch ? { dispatch } : {}), ...(hazard ? { hazard } : {}), ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
-  if (houseId) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
+  if (dispatch) await restartDispatch(db, orgId, actorId, id, true);
+  if (houseId && !p.ownWork) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
   return id;
 }

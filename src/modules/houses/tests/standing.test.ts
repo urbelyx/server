@@ -51,9 +51,12 @@ describe('чей дом по всем записям адреса', () => {
     expect(standingOf([rec('Район 1, Выдуманная ул, д.5', { self: true, active: false })], OWN).kind).toBe('unclear');
   });
 
-  it('две свои записи с разными участками и нет записей — неясно', () => {
+  it('две свои записи с разными участками — дом наш, участок не подтверждён; нет записей — неясно', () => {
     const two = [rec('Район 1, Выдуманная ул, д.5', { serviceId: 'z1' }), rec('Район 4, Выдуманная ул, д.5', { serviceId: 'z2' })];
-    expect(standingOf(two, OWN).kind).toBe('unclear');
+    expect(standingOf(two, OWN)).toMatchObject({ kind: 'own', serviceId: null });
+    expect(standingOf([own, two[1]!], OWN)).toMatchObject(mine);
+    expect(standingOf([{ ...own, serviceId: null }, two[0]!], OWN)).toMatchObject(mine);
+    expect(standingOf([{ ...own, serviceId: null }], OWN)).toMatchObject({ kind: 'own', serviceId: null });
     expect(standingOf([], OWN).kind).toBe('unclear');
   });
 

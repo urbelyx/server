@@ -46,16 +46,21 @@ export async function servingAt(db: Queryable, s: HouseStanding, workTypeId?: st
   return bySpecific((await listAgreements(db, { current: true })).filter((a) => covers(a, s, workTypeId)));
 }
 
-export type HouseAttention = 'foreign_house' | 'house_unclear';
+/** Известно ли, чей дом: заданы свои разделы или решил диспетчер. */
+const isKnown = (s: HouseStanding) => s.scope !== null || s.source === 'decision';
+
+export type HouseAttention = 'foreign_house' | 'house_unclear' | 'no_area';
 
 export interface HousePlace {
   serviceId: string | null;
-  /** Дом не свой или неясно чей — задача ждёт диспетчера с этой причиной. */
+  /** Дом не свой, неясно чей либо наш без участка (no_area) — задача ждёт диспетчера с этой причиной. */
   attention?: HouseAttention;
 }
 
 /**
- * Куда идёт обычная заявка по дому. Свой дом: наша служба по записи на этот вид работ, иначе участок из карточки. Своя и чужая действующие записи сразу — всегда диспетчеру. Чужой дом: договорённость «работаем мы»,
+ * Куда идёт обычная заявка по дому. Свой дом: наша служба по записи на этот вид работ, иначе участок из карточки;
+ * участок не подтверждён — диспетчеру, чтобы он определил ЖЭУ (владелец 23.12.2026), подсказка внешней системы не в счёт.
+ * Своя и чужая действующие записи сразу — всегда диспетчеру. Чужой дом: договорённость «работаем мы»,
  * иначе при включённом запрете (foreign_to_dispatcher) — диспетчеру, при выключенном — участок из карточки, как раньше.
  */
 export async function placeOfHouse(db: Queryable, houseId: string | null, workTypeId: string | null): Promise<HousePlace> {
@@ -63,7 +68,11 @@ export async function placeOfHouse(db: Queryable, houseId: string | null, workTy
   const s = await houseStanding(db, houseId);
   const card = async () => s.serviceId ?? (await serviceOfHouse(db, houseId));
   const ours = async () => (await servingAt(db, s, workTypeId)).find((a) => a.performer === 'us' && !a.emergencyOnly);
-  if (s.kind === 'own') return { serviceId: (await ours())?.serviceId ?? (await card()) };
+  if (s.kind === 'own') {
+    const serviceId = (await ours())?.serviceId ?? s.serviceId;
+    // Свои дома не заданы и никто не решал — «наш» только по умолчанию: дальше решают передача и вид работ, как раньше.
+    return serviceId || !isKnown(s) ? { serviceId } : { serviceId: null, attention: 'no_area' };
+  }
   if (s.conflict) return { serviceId: null, attention: 'house_unclear' };
   if (s.kind === 'foreign') {
     const agreed = await ours();
@@ -84,4 +93,11 @@ export async function contactsForHouse(db: Queryable, houseId: string, workTypeI
   const id = theirs?.partnerId ?? s.partnerId;
   const partner = id ? await getPartner(db, id) : null;
   return partner && contactReady(partner) ? partner : null;
+}
+
+/** Можно ли дать жителю контакты этой организации: по нашему дому — только если она по записи делает этот вид работ. */
+export async function mayGiveContacts(db: Queryable, houseId: string, workTypeId: string | null, partnerId: string): Promise<boolean> {
+  const s = await houseStanding(db, houseId);
+  if (s.kind !== 'own' || !isKnown(s)) return true;
+  return (await servingAt(db, s, workTypeId)).some((a) => a.performer === 'partner' && a.partnerId === partnerId);
 }

@@ -49,6 +49,7 @@ async function submit(db: PoolClient, ref: DialogRef, d: Draft, seq: number) {
   const taskId = await taskFromMessenger(db, ref.orgId, ref.actorId, {
     sourceId: `${ref.channel}:${ref.dialogId}:${seq}`, receivedAt: new Date().toISOString(), workTypeId,
     fallbackTitle: kindTitle(d.kind), text: description(d),
+    originalText: d.problem ?? undefined, hazard: d.hazard === 'yes' ? 'reported' : null,
     address: { houseId: d.house!.houseId, text: d.house!.text, premise: d.flat }, applicantPhone: d.phone,
   });
   const number = await addLink(db, ref.orgId, { taskId, channel: ref.channel, chatId: ref.chatId, residentId: ref.residentId });

@@ -2,7 +2,7 @@
 // Два разных результата; выполненным ремонтом не считается ни один.
 import type { PoolClient } from 'pg';
 import { badRequest, conflict } from '../../../http/errors.ts';
-import { contactsForHouse, houseStanding, servingAt } from '../../houses/index.ts';
+import { contactsForHouse, houseStanding, mayGiveContacts, servingAt } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { contactReady, getPartner, type Partner } from '../../partners/index.ts';
 import type { Principal } from '../../rights/index.ts';
@@ -10,6 +10,7 @@ import { insertReferral } from '../repo/referrals.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
+import { closeDispatch, isUrgent } from './dispatch.ts';
 import { nextStatus } from './rules.ts';
 
 export interface ReferralInput {
@@ -52,6 +53,7 @@ async function close(db: PoolClient, w: { orgId: string; actorId: string | null;
   // Кто принял — в карточке; в журнал имя чужого сотрудника не пишется.
   const details = { from: task.status, to: status, assigneeId: task.assigneeId, resolution: RESOLUTION[i.kind], partnerId: partner.id };
   await record(db, { orgId: w.orgId, actorId: w.actorId, action: 'tasks.referral', objectType: 'task', objectId: task.id, details });
+  if (task.status === 'new') await closeDispatch(db, w.orgId, w.actorId, task.id, 'referral');
 }
 
 export async function refer(db: PoolClient, me: Principal, id: string, i: ReferralInput): Promise<repo.Task> {
@@ -59,10 +61,14 @@ export async function refer(db: PoolClient, me: Principal, id: string, i: Referr
   ensure(me, 'tasks.resolve', task);
   if (task.quiet) throw conflict('Задача из прошлого — только учёт: её можно отменить, но не передать', 'quiet_task');
   nextStatus('resolve', task.status);
-  if (task.emergencyGroup) throw conflict('Возможная авария: её ведут по аварийному порядку, закрыть передачей нельзя', 'emergency_task');
+  if (isUrgent(task)) throw conflict('Возможная авария: её ведут по аварийному порядку, закрыть передачей нельзя', 'emergency_task');
   const partner = await getPartner(db, i.partnerId);
   if (!partner?.active) throw badRequest('Организация не найдена или в архиве');
   if (i.kind === 'contacts' && !contactReady(partner)) throw conflict('Телефон организации не заполнен или не проверен', 'contact_not_checked');
+  const houseId = task.address.houseId;
+  if (i.kind === 'contacts' && houseId && !(await mayGiveContacts(db, houseId, task.workTypeId, partner.id))) {
+    throw conflict('Дом наш: заявку выполняет наш участок. Определите ЖЭУ и передайте заявку туда', 'own_house');
+  }
   if (i.kind === 'passed') {
     if (!i.acceptedBy?.trim()) throw badRequest('Укажите, кто принял обращение');
     await ensureAgreement(db, task, partner.id);
@@ -80,7 +86,7 @@ export interface GivenContacts {
 /** Бот сам дал жителю контакты. null — давать нечего или нельзя (авария, телефон не проверен): заявка остаётся у диспетчера. */
 export async function giveContacts(db: PoolClient, orgId: string, actorId: string, taskId: string): Promise<GivenContacts | null> {
   const task = await repo.getTaskForUpdate(db, taskId);
-  if (!task || task.status !== 'new' || task.emergencyGroup || !task.address.houseId) return null;
+  if (!task || task.status !== 'new' || isUrgent(task) || !task.address.houseId) return null;
   const partner = await contactsForHouse(db, task.address.houseId, task.workTypeId);
   if (!partner) return null;
   await close(db, { orgId, actorId, by: null }, task, partner, { kind: 'contacts', partnerId: partner.id });

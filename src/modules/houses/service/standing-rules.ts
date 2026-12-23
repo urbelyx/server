@@ -48,11 +48,11 @@ export function standingOf(all: AddressRecord[], rules: SectionRules): RecordSta
   const mineHere = mine.filter((r) => used(r) && here(r));
   if (mineHere.length > 0) {
     const self = mineHere.find((r) => r.self);
-    const services = new Set(mineHere.map((r) => r.serviceId));
-    const known = Boolean(self) || services.size === 1;
-    const ownServiceId = known ? (self ?? mineHere[0]!).serviceId : null;
+    const areas = [...new Set(mineHere.flatMap((r) => r.serviceId ?? []))];
+    // Участок самой записи, иначе единственный у своих записей адреса; разные — участок не подтверждён, но дом всё равно наш.
+    const ownServiceId = self?.serviceId ?? (areas.length === 1 ? areas[0]! : null);
     if (others.some(live)) return { ...CONFLICT, ownServiceId };
-    return known ? { ...none, kind: 'own', serviceId: ownServiceId, ownServiceId } : UNCLEAR;
+    return { ...none, kind: 'own', serviceId: ownServiceId, ownServiceId };
   }
   // Своя запись есть, но не используется либо населённый пункт указан только у одной из записей — решает человек.
   const doubtful = mine.some((r) => {

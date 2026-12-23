@@ -30,7 +30,7 @@ async function seed() {
   id.avar = await svc('Аварийная');
   id.heat = (await call('admin', 'POST', '/work-types', { code: 'heat', title: 'Отопление', dueMinutes: 4320 })).body.id;
   id.door = (await call('admin', 'POST', '/work-types', { code: 'door', title: 'Домофон', dueMinutes: 4320 })).body.id;
-  const items = [h('own', 'Район 1', '1'), h('dup', 'Район 6', '1'), h('uk', 'Район 8', '3'), h('uk2', 'Район 8', '4'), h('own2', 'Район 4', '7')];
+  const items = [h('own', 'Район 1', '1'), h('dup', 'Район 6', '1'), h('uk', 'Район 8', '3'), h('uk2', 'Район 8', '4'), h('own2', 'Район 4', '7'), h('own3', 'Район 4', '8')];
   await t.api.raw('POST', '/integration/houses', { connector: 'accounting', readAt: new Date().toISOString(), items }, token);
   const { rows } = await t.admin.query(`select external_id e, house_id h from core.house_links where org_id = $1`, [orgId]);
   for (const r of rows) house[r.e] = r.h;
@@ -155,6 +155,37 @@ describe.skipIf(!url)('контакты и передача', () => {
     expect((await call('disp', 'POST', `/tasks/${task.id}/resolve`, { kind: 'contacts_given', note: 'x' })).status).toBe(400);
     await t.admin.query(`update core.tasks set emergency_group = gen_random_uuid() where id = $1`, [task.id]);
     expect(code(await referral(task.id, { kind: 'contacts' }))).toEqual([409, 'emergency_task']);
+  });
+});
+
+describe.skipIf(!url)('наш дом без участка', () => {
+  const noArea = { serviceId: '', needsAttention: true, attentionReason: 'no_area', status: 'new' };
+
+  it('заявка у диспетчера, чтобы он определил ЖЭУ; дом наш; контакты другой организации дать нельзя', async () => {
+    noArea.serviceId = id.disp!;
+    // У вида работ своя служба без «важнее участка» — участок всё равно определяет диспетчер.
+    await call('admin', 'PATCH', `/work-types/${id.door}`, { serviceId: id.avar });
+    const task = await create(house.own3!, id.door);
+    expect(task).toMatchObject(noArea);
+    expect((await call('disp', 'GET', `/houses/${house.own3}/standing`)).body).toMatchObject({ kind: 'own', serviceId: null });
+    expect(code(await referral(task.id, { kind: 'contacts' }))).toEqual([409, 'own_house']);
+    const moved = await call('disp', 'POST', `/tasks/${task.id}/transfer`, { serviceId: id.z1, reason: 'Дом ведёт ЖЭУ-1' });
+    expect(moved.body).toMatchObject({ serviceId: id.z1, attentionReason: null, needsAttention: false });
+    await call('admin', 'PATCH', `/work-types/${id.door}`, { serviceId: null });
+  });
+
+  it('звонок: участок из СТЭК — не подтверждение; авария и неизвестная тема — по своим правилам', async () => {
+    const token = (await issueAgentKey(t.appPool, orgId, 'звонки')).token;
+    await call('admin', 'PUT', '/integration/topic-codes', { items: [{ connector: 'accounting', topicCode: 'ЦО', workTypeId: id.heat }] });
+    await call('admin', 'PUT', '/integration/route-codes', { items: [
+      { connector: 'accounting', routedTo: 'ЖЭУ-1', serviceId: id.z1 }, { connector: 'accounting', routedTo: 'Аварийная', serviceId: id.avar, priority: true }] });
+    const c = (externalId: string, topicCode: string, routedTo: string) => ({ externalId, topicCode, routedTo, text: 'проверка', state: 'transferred',
+      receivedAt: new Date().toISOString(), address: { text: 'Выдуманная, 8', houseExternalId: 'own3' } });
+    const items = [c('n1', 'ЦО', 'ЖЭУ-1'), c('n2', 'ЦО', 'Аварийная'), c('n3', 'НЕТ', 'ЖЭУ-1')];
+    await t.api.raw('POST', '/integration/calls', { connector: 'accounting', readAt: new Date().toISOString(), items }, token);
+    const { rows } = await t.admin.query(
+      `select c.external_id e, t.service_id s, t.attention_reason r from integration.calls c join core.tasks t on t.id = c.task_id where c.org_id = $1 order by 1`, [orgId]);
+    expect(rows).toEqual([{ e: 'n1', s: id.disp, r: 'no_area' }, { e: 'n2', s: id.avar, r: null }, { e: 'n3', s: id.disp, r: 'unknown_topic' }]);
   });
 });
 

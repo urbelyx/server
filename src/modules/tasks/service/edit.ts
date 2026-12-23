@@ -8,7 +8,9 @@ import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
-import { deliver, placeFor, type Place } from './insert.ts';
+import { placeFor, type Place } from './insert.ts';
+import { deliveryOf } from './deliver.ts';
+import { isUrgent, restartDispatch } from './dispatch.ts';
 import { statusRu } from './rules.ts';
 
 export interface EditInput {
@@ -60,7 +62,14 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
   const moved = (address.houseId ?? null) !== (task.address.houseId ?? null);
   const place = moved ? await serviceAfterMove(db, task, address.houseId ?? null) : null;
   await repo.setTextFields(db, id, address, description);
-  if (place) await repo.setService(db, id, place.service.id, await deliver(db, place.service, place.attention));
+  if (place) {
+    const d = await deliveryOf(db, place.service, place.attention);
+    await repo.setService(db, id, place.service.id, d);
+    await restartDispatch(db, me.orgId, me.userId, id, d.dispatch && !isUrgent(task));
+  } else if (task.dispatch && (moved || address.text !== task.address.text)) {
+    // Другой дом — другая работа: согласившийся на прежний адрес должен решить заново. Квартира и текст подбор не меняют.
+    await restartDispatch(db, me.orgId, me.userId, id, true);
+  }
   const details = { changes, ...(place && place.service.id !== task.serviceId ? { fromServiceId: task.serviceId, serviceId: place.service.id } : {}) };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });
   return (await repo.getTask(db, id))!;

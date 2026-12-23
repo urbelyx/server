@@ -1,5 +1,6 @@
 // Заявка жителя из мессенджера. Вид работ — по словарю тем (подключение messenger, код вида неисправности).
 import type { PoolClient } from 'pg';
+import type { HazardKind } from '../../hazard/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { insertPlanned, placeFor } from './insert.ts';
@@ -19,6 +20,9 @@ export interface MessengerTaskInput {
   applicantPhone: string | null;
   /** Создал помощник (ИИ) по домовому чату; сколько разных жителей за задачей (для «возможной аварии»). */
   aiCreated?: boolean;
+  /** Слова жителя без строк, которые добавила программа. */
+  originalText?: string;
+  hazard?: HazardKind | null;
   reports?: number;
 }
 
@@ -32,7 +36,7 @@ export async function taskFromMessenger(db: PoolClient, orgId: string, actorId: 
     workTypeId: wt?.id ?? null, service, title: wt?.title ?? m.fallbackTitle, description: m.text, address: m.address,
     applicantPhone: m.applicantPhone, source: { kind: 'messenger', externalId: m.sourceId },
     dueAt: dueAt(received, wt?.dueMinutes ?? DAY_MIN), receivedAt: m.receivedAt, externalDueAt: null,
-    aiCreated: m.aiCreated, reports: m.reports, attention: wt ? attention : 'unknown_topic',
+    aiCreated: m.aiCreated, reports: m.reports, originalText: m.originalText, hazard: m.hazard, attention: wt ? attention : 'unknown_topic',
   });
 }
 

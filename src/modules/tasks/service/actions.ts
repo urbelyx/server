@@ -1,10 +1,13 @@
 import type { PoolClient } from 'pg';
-import { conflict, forbidden } from '../../../http/errors.ts';
-import { record } from '../../journal/index.ts';
+import { conflict, forbidden, HttpError } from '../../../http/errors.ts';
+import { lastActorOf, record } from '../../journal/index.ts';
 import { membershipOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
+import { acceptedAs } from '../../services/index.ts';
 import * as repo from '../repo/tasks.ts';
-import { canTake, canView, ensure } from './access.ts';
+import { canAccept, canTake, canView, ensure } from './access.ts';
+import { closeDispatch } from './dispatch.ts';
+import { isRunning } from './dispatch-rules.ts';
 import { notVisible } from './moved.ts';
 import { keepNote } from './notes.ts';
 import { fieldWorkOf, saveResult } from '../repo/field-work.ts';
@@ -44,12 +47,14 @@ async function lockForTake(db: PoolClient, me: Principal, id: string, expected?:
   const task = await repo.getTaskForUpdate(db, id);
   if (!task || !me.memberships.some((m) => m.serviceId === task.serviceId)) throw await notVisible(db, me, task);
   if (task.assigneeId && task.assigneeId !== me.userId) throw conflict('Задачу уже взял или назначили другому', 'already_taken');
+  if (isRunning(task.dispatch)) throw conflict('Заявку сейчас предлагают исполнителям — примите своё предложение', 'offers_active');
   checkVersion(task, expected);
   if (!canTake(me, task) && task.assigneeId !== me.userId) throw forbidden();
   return task;
 }
 
 function ensureAction(me: Principal, action: Action, task: repo.Task): void {
+  if ((action === 'confirm' || action === 'return') && !canAccept(me, task)) throw forbidden();
   if (action !== 'take') ensure(me, PERMISSION[action], task);
 }
 
@@ -70,8 +75,11 @@ async function act(
   const status = nextStatus(action, task.status);
   const extra = await change(task);
   await repo.updateTask(db, id, { status, ...extra });
-  const details = { from: task.status, to: status, assigneeId: extra.assigneeId ?? task.assigneeId, resolution: extra.resolution ?? null };
+  const basis = action === 'confirm' || action === 'return' ? { as: await acceptedAs(db, me, task.serviceId) } : {};
+  const details = { ...basis, from: task.status, to: status, assigneeId: extra.assigneeId ?? task.assigneeId, resolution: extra.resolution ?? null };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: `tasks.${action}`, objectType: 'task', objectId: id, details });
+  // Назначили вручную, взяли или закрыли — предложения остальных исчезают в той же транзакции.
+  if (task.status === 'new') await closeDispatch(db, me.orgId, me.userId, id, action);
   return (await repo.getTask(db, id))!;
 }
 
@@ -102,8 +110,18 @@ export const complete = (db: PoolClient, me: Principal, id: string, note?: strin
     return { resultNote: note ?? null };
   });
 
+/** Свою работу не принимает никто: ни исполнитель, ни тот, кто сам отметил её выполненной. */
+async function ensureNotOwnWork(db: PoolClient, me: Principal, task: repo.Task): Promise<void> {
+  if (task.assigneeId === me.userId || (await lastActorOf(db, 'task', task.id, 'tasks.complete')) === me.userId) {
+    throw new HttpError(403, 'own_work', 'Свою работу принять нельзя: её должен принять другой ответственный');
+  }
+}
+
 export const confirm = (db: PoolClient, me: Principal, id: string, v?: V) =>
-  act(db, me, id, 'confirm', v, async () => ({ closed: true }));
+  act(db, me, id, 'confirm', v, async (task) => {
+    await ensureNotOwnWork(db, me, task);
+    return { closed: true };
+  });
 
 /** Вернуть выполненную задачу тому же исполнителю с причиной. */
 export const returnTask = (db: PoolClient, me: Principal, id: string, reason: string, v?: V) =>
