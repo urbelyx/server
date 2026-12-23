@@ -2,6 +2,7 @@
 import type { Queryable } from '../../../db/pool.ts';
 import type { Change, Seen } from '../service/report-content.ts';
 import type { FieldResult } from '../service/field-rules.ts';
+import type { ListScope } from './list.ts';
 
 export type ReportState = 'uploading' | 'awaiting_worker' | 'awaiting_review' | 'accepted' | 'rejected' | 'submitted' | 'replaced';
 export type HoldReason = 'content_changed' | 'other_work' | 'reassigned' | 'transferred' | 'cancelled' | 'closed' | 'already_done';
@@ -98,10 +99,8 @@ export interface ReportFilter {
   taskId?: string;
   states?: ReportState[];
   authorId?: string;
-  /** Службы, чьи отчёты видны: где задача сейчас или где она была у автора; null — все. */
-  serviceIds?: string[] | null;
-  /** Только свои задачи и свои отчёты (охват own). */
-  ownerId?: string;
+  /** Чьи отчёты видны: службы, где задача сейчас или была у автора, и (или) свои задачи и отчёты; оба null — все. */
+  scope?: Pick<ListScope, 'serviceIds' | 'assigneeId'>;
   newestFirst?: boolean;
   /** Без отклонённых версий, у которых уже есть исправление. */
   currentOnly?: boolean;
@@ -111,10 +110,10 @@ export interface ReportFilter {
 export async function listReports(db: Queryable, f: ReportFilter): Promise<{ items: ReportRow[]; total: number }> {
   const where = `($1::uuid is null or r.task_id = $1) and ($2::text[] is null or r.state = any($2))
     and ($3::uuid is null or r.author_id = $3)
-    and ($4::uuid[] is null or r.service_id = any($4) or exists (select 1 from core.tasks t where t.id = r.task_id and t.service_id = any($4)))
-    and ($5::uuid is null or r.author_id = $5 or exists (select 1 from core.tasks t where t.id = r.task_id and t.assignee_id = $5))
+    and (($4::uuid[] is null and $5::uuid is null) or r.service_id = any($4) or r.author_id = $5
+      or exists (select 1 from core.tasks t where t.id = r.task_id and (t.service_id = any($4) or t.assignee_id = $5)))
     and (not $6::boolean or r.state <> 'rejected' or not ${NEWER})`;
-  const args = [f.taskId ?? null, f.states ?? null, f.authorId ?? null, f.serviceIds ?? null, f.ownerId ?? null, f.currentOnly ?? false];
+  const args = [f.taskId ?? null, f.states ?? null, f.authorId ?? null, f.scope?.serviceIds ?? null, f.scope?.assigneeId ?? null, f.currentOnly ?? false];
   const { rows } = await db.query<ReportRow>(
     `${SELECT} where ${where} order by r.received_at ${f.newestFirst ? 'desc' : 'asc'}, r.revision ${f.newestFirst ? 'desc' : 'asc'} limit $7`,
     [...args, f.limit],
