@@ -9,7 +9,7 @@ import { uploadedOf } from '../repo/photos.ts';
 import * as repo from '../repo/reports.ts';
 import { getTask, getTasks, type Task } from '../repo/tasks.ts';
 import { allows, listScope } from './access.ts';
-import { isInterested, mayAccept, mayReview } from './acceptors.ts';
+import { isInterested, mayAccept, mayRecheck, mayReview } from './acceptors.ts';
 import { notVisible } from './moved.ts';
 import { hasStarted, timeline } from './report-assignment.ts';
 import { changesSince, contentStamp } from './report-content.ts';
@@ -29,10 +29,10 @@ function mayRead(me: Principal, task: Task, r: repo.ReportRow): boolean {
   return r.authorId === me.userId || seesTask(me, task) || allowsService(me, 'tasks.view', r.serviceId);
 }
 
-export function allowedActions(me: Principal, task: Pick<Task, 'serviceId' | 'assigneeId'>, r: repo.ReportRow, complete: boolean): string[] {
+export function allowedActions(me: Principal, task: Pick<Task, 'serviceId' | 'assigneeId' | 'status'>, r: repo.ReportRow, complete: boolean): string[] {
   const list: string[] = [];
   if (r.authorId === me.userId) {
-    if (r.state === 'uploading') list.push('upload');
+    if (r.state === 'uploading' || (r.state === 'awaiting_review' && r.authorOffAt && !complete)) list.push('upload');
     if (r.state === 'awaiting_worker') list.push('confirm');
     if (r.state === 'rejected' && !r.superseded) list.push('correct');
   }
@@ -42,9 +42,10 @@ export function allowedActions(me: Principal, task: Pick<Task, 'serviceId' | 'as
     list.push('opinion');
   }
   if (mayAccept(me, task.serviceId)) {
-    if (r.state === 'awaiting_review' && complete) list.push('accept');
+    if (r.state === 'awaiting_review' && (complete || r.authorOffAt)) list.push('accept');
     list.push('reject');
   }
+  if (r.authorOffAt && mayRecheck(me, task.serviceId) && ['new', 'assigned', 'in_progress'].includes(task.status)) list.push('recheck');
   return list;
 }
 
@@ -80,7 +81,7 @@ function toView(me: Principal, task: Task, r: repo.ReportRow, n: Names, journal?
     authorId: r.authorId, authorName: name(r.authorId), serviceId: r.serviceId, serviceName: n.services.get(r.serviceId) ?? null,
     chainId: r.chainId, revision: r.revision, text: r.text, fieldResult: r.fieldResult, state: r.state, holdReason: r.holdReason,
     changes: open ? changes : [], contentStamp: open ? contentStamp(task) : null, otherWork: r.otherWork,
-    photos: r.photoIds.map((id) => ({ id, uploaded: here.has(id) })), photosExpected: r.photoIds.length, photosUploaded: here.size,
+    photos: r.photoIds.map((id) => ({ id, uploaded: here.has(id) })), photosExpected: r.photoIds.length, photosUploaded: here.size, authorOffAt: isoOrNull(r.authorOffAt),
     performedAt: iso(r.performedAt), composedAt: iso(r.composedAt), sentAt: iso(r.sentAt), receivedAt: iso(r.receivedAt),
     clockSkewSeconds: Math.round((Date.parse(iso(r.receivedAt)) - Date.parse(iso(r.sentAt))) / 1000),
     ...(journal ? { timeline: timeline(journal, r), currentWorkStarted: currentWorkStarted(task, r.authorId, journal) } : {}),

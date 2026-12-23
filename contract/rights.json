@@ -1,5 +1,5 @@
 {
-  "contract": "0.42.0",
+  "contract": "0.43.0",
   "permissions": [
     {
       "code": "self.view",
@@ -1614,6 +1614,13 @@
       "method": "POST",
       "path": "/task-reports/{reportId}/reject",
       "permission": "tasks.confirm",
+      "public": false
+    },
+    {
+      "operationId": "recheckReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/recheck",
+      "permission": "tasks.assign",
       "public": false
     },
     {

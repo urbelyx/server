@@ -11,6 +11,7 @@ import { ensure } from './access.ts';
 import { afterAnswer, closeDispatch, dropUnfit, Round } from './dispatch.ts';
 import { mine, UnfitError, unfitNow } from './open-tasks.ts';
 import { statusRu } from './rules.ts';
+import { ensureStillWorking } from './still-working.ts';
 
 interface Offered { task: Task; dispatch: DispatchRow; offer: repo.OfferRow }
 
@@ -18,8 +19,10 @@ interface Offered { task: Task; dispatch: DispatchRow; offer: repo.OfferRow }
  * Заявка под блокировкой и предложение, на которое отвечают. Чужое предложение — «не найдено», как любая чужая заявка.
  * Предложение прежнего подбора находится, но ответить на него нельзя (ensureOpen).
  */
-async function lockOffer(db: PoolClient, me: Principal, id: string, offerId: string): Promise<Offered> {
+async function lockOffer(db: PoolClient, me: Principal, id: string, offerId: string, taking = false): Promise<Offered> {
   const task = await getTaskForUpdate(db, id);
+  // До чтения предложения: отключение отзывает его в своей транзакции.
+  if (taking) await ensureStillWorking(db, me);
   const dispatch = task ? await getDispatchForUpdate(db, id) : null;
   const offer = dispatch ? await repo.offerOf(db, { id: offerId, taskId: id, personId: me.userId }) : null;
   if (!task || !dispatch || !offer) throw notFound();
@@ -46,7 +49,7 @@ export async function dropMine(db: PoolClient, me: Principal, id: string): Promi
 
 /** Кто первым принял — за тем заявка: второй ждёт блокировку строки и получает «уже взял другой». */
 export async function accept(db: PoolClient, me: Principal, id: string, offerId: string): Promise<Task> {
-  const o = await lockOffer(db, me, id, offerId);
+  const o = await lockOffer(db, me, id, offerId, true);
   // Повтор своего принятия или заявку тем временем назначили мне же.
   if (o.task.assigneeId === me.userId) return o.task;
   ensureOpen(o, me);

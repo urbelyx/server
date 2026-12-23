@@ -1,6 +1,6 @@
 // Кому можно решать по отчёту.
 import { forbidden, HttpError } from '../../../http/errors.ts';
-import { allowsService, type Principal } from '../../rights/index.ts';
+import { allowsService, roleScopeOf, type Principal } from '../../rights/index.ts';
 import { canAccept } from './access.ts';
 
 const positionIn = (me: Principal, serviceId: string) => me.memberships.find((m) => m.serviceId === serviceId)?.position;
@@ -11,6 +11,10 @@ export const mayAccept = (me: Principal, serviceId: string): boolean => canAccep
 /** Разобрать отчёт (забрать у молчащего работника, написать заключение) может и мастер: права приёмки для этого не нужно. */
 export const mayReview = (me: Principal, serviceId: string): boolean =>
   mayAccept(me, serviceId) || (allowsService(me, 'tasks.assign', serviceId) && ['chief', 'master'].includes(positionIn(me, serviceId) ?? ''));
+
+/** Назначает тот, кто принимает работу; принимать некому — проверку организует диспетчер, сам он ничего не принимает. */
+export const mayRecheck = (me: Principal, serviceId: string): boolean =>
+  mayAccept(me, serviceId) || roleScopeOf(me, 'tasks.assign') === 'org';
 
 interface Parties {
   authorId: string;

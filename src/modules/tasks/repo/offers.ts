@@ -35,7 +35,7 @@ export async function answerOffer(
   db: Queryable, o: { id: string; status: 'accepted' | 'declined'; reason?: DeclineReason; comment?: string },
 ): Promise<void> {
   await db.query(
-    `update core.task_offers set status = $2, reason = $3, comment = $4, answered_at = now() where id = $1`,
+    `update core.task_offers set status = $2, reason = $3, comment = $4, answered_at = now() where id = $1 and status = 'offered'`,
     [o.id, o.status, o.reason ?? null, o.comment?.trim() || null],
   );
 }
@@ -46,6 +46,27 @@ export async function withdrawOffers(db: Queryable, taskId: string, only: string
     `update core.task_offers set status = 'withdrawn', answered_at = now()
      where task_id = $1 and status = 'offered' and ($2::uuid[] is null or person_id = any($2)) returning person_id as "personId"`, [taskId, only]);
   return rows.map((r) => r.personId);
+}
+
+/** Отозвать всё, на что этот человек ещё не ответил; возвращает заявки. */
+export async function withdrawAllOf(db: Queryable, personId: string): Promise<string[]> {
+  const { rows } = await db.query<{ taskId: string }>(
+    `update core.task_offers set status = 'withdrawn', answered_at = now()
+     where person_id = $1 and status = 'offered' returning task_id as "taskId"`, [personId]);
+  return rows.map((r) => r.taskId);
+}
+
+/**
+ * Заявки, у которых недавно отозвали предложение, а следующему ещё не предложили: отзыв при отключении сотрудника
+ * заявку не трогает, продолжает подбор фоновая проверка. Дальше десяти минут подбор ведёт обычный таймер.
+ */
+export async function withoutReplacement(db: Queryable): Promise<string[]> {
+  const { rows } = await db.query<{ taskId: string }>(
+    `select distinct o.task_id as "taskId" from core.task_offers o
+     join core.task_dispatch d on d.task_id = o.task_id and d.cycle = o.cycle and d.state in ('offering', 'alerted')
+     where o.status = 'withdrawn' and o.answered_at > now() - interval '10 minutes'
+       and not exists (select 1 from core.task_offers n where n.task_id = o.task_id and n.cycle = o.cycle and n.offered_at >= o.answered_at)`);
+  return rows.map((r) => r.taskId);
 }
 
 /** Время ответа вышло у всех сразу: людей позвали, предложения больше не в загрузке. Принять ещё можно. Возвращает, у кого освободилось место. */

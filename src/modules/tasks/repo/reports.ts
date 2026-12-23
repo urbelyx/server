@@ -1,11 +1,12 @@
 // Отчёты с телефона (core.task_reports): каждая версия — своя строка.
 import type { Queryable } from '../../../db/pool.ts';
+import { TURNED_OFF } from '../../people/index.ts';
 import type { Change, Seen } from '../service/report-content.ts';
 import type { FieldResult } from '../service/field-rules.ts';
 import type { ListScope } from './list.ts';
 
-export type ReportState = 'uploading' | 'awaiting_worker' | 'awaiting_review' | 'accepted' | 'rejected' | 'submitted' | 'replaced';
-export type HoldReason = 'content_changed' | 'other_work' | 'reassigned' | 'transferred' | 'cancelled' | 'closed' | 'already_done';
+export type ReportState = 'uploading' | 'awaiting_worker' | 'awaiting_review' | 'accepted' | 'rejected' | 'submitted' | 'replaced' | 'recheck';
+export type HoldReason = 'content_changed' | 'other_work' | 'reassigned' | 'transferred' | 'cancelled' | 'closed' | 'already_done' | 'author_off';
 export const WAITING: ReportState[] = ['uploading', 'awaiting_worker', 'awaiting_review'];
 
 export interface NewReport {
@@ -44,10 +45,12 @@ export interface ReportRow extends NewReport {
   decisionNote: string | null;
   /** Есть более новая версия этого же отчёта. */
   superseded: boolean;
+  /** Когда автора отключили после получения отчёта и до решения; потом его могли включить снова. */
+  authorOffAt: string | null;
 }
 
 /** Поле в коде → колонка: из этого списка собираются и чтение, и правка. */
-const COLUMNS: Record<keyof Omit<ReportRow, 'superseded'>, string> = {
+const COLUMNS: Record<keyof Omit<ReportRow, 'superseded' | 'authorOffAt'>, string> = {
   id: 'id', orgId: 'org_id', taskId: 'task_id', authorId: 'author_id', serviceId: 'service_id', assignmentId: 'assignment_id',
   chainId: 'chain_id', revision: 'revision', contentHash: 'content_hash', text: 'text', fieldResult: 'field_result',
   photoIds: 'photo_ids', seen: 'seen', changes: 'changes', state: 'state', holdReason: 'hold_reason', otherWork: 'other_work',
@@ -57,7 +60,12 @@ const COLUMNS: Record<keyof Omit<ReportRow, 'superseded'>, string> = {
   decisionNote: 'decision_note',
 };
 const NEWER = 'exists (select 1 from core.task_reports n where n.chain_id = r.chain_id and n.revision > r.revision)';
-const SELECT = `select ${Object.entries(COLUMNS).map(([k, c]) => `r.${c} as "${k}"`).join(', ')}, ${NEWER} as "superseded" from core.task_reports r`;
+const OFF = `select 1 from audit.journal j where j.object_id = r.author_id::text and ${TURNED_OFF} and j.created_at >= r.received_at`;
+const OFF_AT = `case when r.state <> 'submitted' then (select coalesce(
+    min(j.created_at) filter (where j.created_at >= r.received_at and j.created_at <= coalesce(r.decided_at, 'infinity')),
+    case when not p.active and r.decided_at is null then coalesce(max(j.created_at), r.received_at) end)
+  from core.people p left join audit.journal j on j.object_id = p.id::text and ${TURNED_OFF} where p.id = r.author_id group by p.active) end`;
+const SELECT = `select ${Object.entries(COLUMNS).map(([k, c]) => `r.${c} as "${k}"`).join(', ')}, ${NEWER} as "superseded", ${OFF_AT} as "authorOffAt" from core.task_reports r`;
 
 export async function insertReport(db: Queryable, r: NewReport): Promise<void> {
   await db.query(
@@ -125,12 +133,14 @@ export async function listReports(db: Queryable, f: ReportFilter): Promise<{ ite
 
 /**
  * Отчёты, которым пора к другому человеку: неподтверждённый, а автор заявку уже не ведёт (подтверждать нечего),
- * или ждущий разбора, а заявку передали в другую службу. Автора отключили — подтвердить он тоже не сможет.
+ * или ждущий разбора, а заявку передали в другую службу. Автора отключали после получения отчёта — ждать его больше нечего,
+ * даже если его уже включили снова.
  */
 export async function misplacedReports(db: Queryable, limit: number): Promise<{ id: string; taskId: string }[]> {
   const { rows } = await db.query<{ id: string; taskId: string }>(
     `select r.id, r.task_id as "taskId" from core.task_reports r join core.tasks t on t.id = r.task_id join core.people p on p.id = r.author_id
-     where (r.state = 'awaiting_worker' and (t.assignee_id is distinct from r.author_id or t.status not in ('assigned', 'in_progress') or not p.active))
+     where (r.state = 'awaiting_worker' and (t.assignee_id is distinct from r.author_id or t.status not in ('assigned', 'in_progress')))
+        or (r.state in ('uploading', 'awaiting_worker') and (not p.active or exists (${OFF})))
         or (r.state = 'awaiting_review' and t.service_id is distinct from r.review_service_id)
      order by r.received_at limit $1`,
     [limit],

@@ -15,6 +15,7 @@ import { ensurePerformer } from './performers.ts';
 import { fieldWorkOf, saveResult } from '../repo/field-work.ts';
 import { checkResult, type FieldResult } from './field-rules.ts';
 import { nextStatus, type Action } from './rules.ts';
+import { ensureStillWorking } from './still-working.ts';
 
 const PERMISSION: Record<Exclude<Action, 'take'>, string> = {
   assign: 'tasks.assign',
@@ -41,10 +42,17 @@ export function checkVersion(task: repo.Task, expected: number | undefined): voi
   }
 }
 
-/** Найти задачу под блокировкой: не видна — «не найдено»; версия не та — отказ. */
-export async function lockVisible(db: PoolClient, me: Principal, id: string, expected?: number): Promise<repo.Task> {
+/** Задача под блокировкой; не видна — «не найдено». */
+export async function lockSeen(db: PoolClient, me: Principal, id: string): Promise<repo.Task> {
   const task = await repo.getTaskForUpdate(db, id);
   if (!task || !canView(me, task)) throw await notVisible(db, me, task);
+  return task;
+}
+
+/** То же для действия: человека тем временем отключили или версия не та — отказ. */
+export async function lockVisible(db: PoolClient, me: Principal, id: string, expected?: number): Promise<repo.Task> {
+  const task = await lockSeen(db, me, id);
+  await ensureStillWorking(db, me);
   checkVersion(task, expected);
   return task;
 }
@@ -52,6 +60,7 @@ export async function lockVisible(db: PoolClient, me: Principal, id: string, exp
 /** «Взять себе»: задача своей службы. Если её уже взяли — понятный отказ, а не «не найдено». */
 async function lockForTake(db: PoolClient, me: Principal, id: string, expected?: number): Promise<repo.Task> {
   const task = await repo.getTaskForUpdate(db, id);
+  await ensureStillWorking(db, me);
   if (!task || !me.memberships.some((m) => m.serviceId === task.serviceId)) throw await notVisible(db, me, task);
   if (task.assigneeId && task.assigneeId !== me.userId) throw conflict('Задачу уже взял или назначили другому', 'already_taken');
   checkVersion(task, expected);

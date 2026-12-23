@@ -3,6 +3,7 @@ import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { HttpError } from '../../../http/errors.ts';
 import { PHOTO_MAX_BYTES } from '../service/photos.ts';
 import * as photos from '../service/report-photos.ts';
+import { recheck, type RecheckInput } from '../service/report-recheck.ts';
 import * as review from '../service/report-review.ts';
 import * as view from '../service/report-view.ts';
 import { confirm, create, type ConfirmInput, type ReportInput } from '../service/reports.ts';
@@ -69,6 +70,9 @@ function decisionRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   );
   app.post<{ Params: Rid; Body?: { currentWork?: review.CurrentWork } }>(at('accept'), opts('acceptReport'), async (req) =>
     acting(ctx, req, `report-accept:${req.params.reportId}`, (db, me) => review.accept(db, me, req.params.reportId, req.body?.currentWork)),
+  );
+  app.post<{ Params: Rid; Body: RecheckInput }>(at('recheck'), opts('recheckReport'), async (req) =>
+    acting(ctx, req, `report-recheck:${req.params.reportId}`, (db, me) => recheck(db, me, req.params.reportId, req.body)),
   );
   app.post<{ Params: Rid; Body: { reason: string } }>(at('reject'), opts('rejectReport'), async (req) =>
     acting(ctx, req, `report-reject:${req.params.reportId}`, (db, me) => review.reject(db, me, req.params.reportId, req.body.reason)),

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import * as actions from '../service/actions.ts';
+import { finish } from '../service/finish.ts';
 import type { FieldResult } from '../service/field-rules.ts';
 import { classify } from '../service/classify.ts';
 import { edit, type EditInput } from '../service/edit.ts';
@@ -49,7 +50,7 @@ function actionRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   );
   app.post<{ Params: Tid; Body: { note?: string; fieldResult?: FieldResult } & V }>('/tasks/:taskId/complete', opts('completeTask'), async (req) =>
     acting(ctx, req, op('complete', req.params.taskId), (db, me) =>
-      actions.complete(db, me, req.params.taskId, req.body?.note, req.body?.expectedVersion, req.body?.fieldResult)),
+      finish(db, me, req.params.taskId, req.body ?? {})),
   );
   app.post<{ Params: Tid; Body?: V }>('/tasks/:taskId/confirm', opts('confirmTask'), async (req) =>
     acting(ctx, req, op('confirm', req.params.taskId), (db, me) => actions.confirm(db, me, req.params.taskId, req.body?.expectedVersion)),

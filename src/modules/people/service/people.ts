@@ -8,6 +8,7 @@ import { record } from '../../journal/index.ts';
 import { allowsService, serviceFilter, type Principal } from '../../rights/index.ts';
 import * as repo from '../repo/people.ts';
 import { changesOf, checkAppointment, checkKnownRoles, ensureMayAppoint, ensureMayManage } from './appoint.ts';
+import { leaving } from './leaving.ts';
 
 export interface PersonInput extends repo.PersonFields {
   memberships?: repo.Membership[];
@@ -146,13 +147,17 @@ export async function create(db: PoolClient, me: Principal, input: PersonInput):
 export async function update(db: PoolClient, me: Principal, id: string, input: PersonInput): Promise<Person> {
   const { memberships, roles, active, reason, ...fields } = input;
   checkKnownRoles(roles ?? []);
+  if (active === false) await leaving()?.lock(db, me.orgId);
   await repo.lockPerson(db, id);
   const p = await manageable(db, me, id);
   const change = changesOf(p, { roles, memberships, active });
   if (change) checkAppointment(me, p, change, reason);
   await repo.updatePerson(db, id, { ...fields, roles: change?.roles, active: change?.active }).catch((e) => Promise.reject(fromDbError(e) ?? e));
   if (change?.memberships) await saveMemberships(db, me, id, change.memberships);
-  if (change?.active === false) await revokeAllFor(db, id);
+  if (change?.active === false) {
+    await revokeAllFor(db, id);
+    await leaving()?.withdraw(db, { orgId: me.orgId, actorId: me.userId, personId: id });
+  }
   const before = change && { roles: p.roles, memberships: p.memberships, active: p.active };
   const details = { changed: [...Object.keys(fields), ...Object.keys(change ?? {})], ...(change ? { before, after: { ...before, ...change }, reason } : {}) };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'people.updated', objectType: 'person', objectId: id, details });
