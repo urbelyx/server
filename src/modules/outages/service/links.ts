@@ -18,10 +18,12 @@ export interface LinkResult {
  * Неподходящие пропускаются, у каждого — код и причина. note — почему диспетчер считает неоднозначное обращение вызванным
  * отключением: только для одного обращения, хранится в истории отключения (в общий журнал текст не пишется).
  */
-export async function linkTasks(db: PoolClient, me: Principal, id: string, taskIds: string[], given?: string): Promise<{ items: LinkResult[] }> {
+export async function linkTasks(db: PoolClient, me: Principal, id: string, taskIds: string[], given?: string, version?: number): Promise<{ items: LinkResult[] }> {
   const note = given?.trim() || null;
   const ids = [...new Set(taskIds)].sort();
-  if (note && ids.length > 1) throw badRequest('Причину указывают для каждого обращения отдельно');
+  if ((note || version !== undefined) && ids.length > 1) throw badRequest('Причину указывают для каждого обращения отдельно');
+  // Причину пишут о том, что видели: без версии новое сообщение жителя осталось бы незамеченным.
+  if (note && version === undefined) throw badRequest('Вместе с причиной нужна версия заявки');
   const o = await lockOutage(db, me, id);
   if (o.state !== 'confirmed' && o.state !== 'finished') throw badState(o);
   const results = new Map<string, LinkResult>();
@@ -30,7 +32,7 @@ export async function linkTasks(db: PoolClient, me: Principal, id: string, taskI
   // Один порядок блокировок: два диспетчера с пересекающимися списками не ждут друг друга.
   for (const taskId of ids) {
     try {
-      const done = await linkToOutage(db, me, taskId, id, async (task) => {
+      const done = await linkToOutage(db, me, taskId, { outageId: id, version }, async (task) => {
         const refusal = await verify(db, o, await claimOf(db, task));
         if (refusal && !(refusal.code === 'reason_needed' && note)) throw conflict(refusal.message, refusal.code);
         if (note) reasons.push(`№${task.number}: ${note}`);

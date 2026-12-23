@@ -58,6 +58,44 @@ export function complaintOf(c: { topics: (string | null | undefined)[]; text: st
   return { own, lack, resources: list, anyWater, otherwise };
 }
 
+/** Что житель дописал к заявке, глазами отключения. Пусто — ничего не меняет. Хранится в журнале вместо самих слов. */
+export interface Addition {
+  own?: boolean;
+  resources?: Resource[];
+  /** Просто «вода»: холодная или горячая, не сказано. */
+  water?: boolean;
+  /** Из слов не понять, в чём дело, или прислано фото либо просьба позвонить: читает человек. */
+  unclear?: boolean;
+}
+
+const POLITE = new Set(('большое огромное спасибо спс благодарю благодарим вам вас понятно понял поняла поняли ясно ок окей хорошо '
+  + 'жду ждем буду будем ждать здравствуйте добрый день вечер утро').split(' '));
+/** Одни вежливые слова или знаки одобрения. */
+function courtesy(text: string): boolean {
+  const words = plain(text).trim();
+  return words ? words.split(' ').every((w) => POLITE.has(w)) : /^(?:👍|🙏|👌|🤝|😊|[\s\u{1F3FB}-\u{1F3FF}])+$/u.test(text);
+}
+
+/** Вежливость и повтор той же жалобы связь с отключением не меняют; всё непонятное — в сторону решения человека. */
+export function additionOf(text: string, more: boolean): Addition {
+  const said = text.trim();
+  if (!said || courtesy(said)) return more ? { unclear: true } : {};
+  const c = complaintOf({ topics: [], text: said });
+  const resources = c.anyWater ? c.resources.filter((r) => r !== 'cold_water') : c.resources;
+  return {
+    ...(c.own ? { own: true } : {}), ...(resources.length ? { resources } : {}), ...(c.anyWater ? { water: true } : {}),
+    ...(more || !c.lack || !c.resources.length ? { unclear: true } : {}),
+  };
+}
+
+/** Всё дописанное вместе. */
+export function sumOf(list: Addition[]): Addition {
+  return {
+    own: list.some((a) => a.own), resources: [...new Set(list.flatMap((a) => a.resources ?? []))],
+    water: list.some((a) => a.water), unclear: list.some((a) => a.unclear),
+  };
+}
+
 /** Жалоба «нет ресурса» в звонке внешней системы: какие ресурсы названы. null — не жалоба на отсутствие, своя неисправность или ресурс неясен. */
 export function callComplaint(c: { topic: string; workType?: string | null; hint?: string | null; text: string | null }): Resource[] | null {
   const r = complaintOf({ topics: [c.workType, c.topic], text: [c.hint, c.text].filter(Boolean).join(' ') });

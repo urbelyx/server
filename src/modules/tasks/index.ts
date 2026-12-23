@@ -25,6 +25,7 @@ export { FIELD_WORK_JSON } from './repo/field-work.ts';
 export { giveContacts, type GivenContacts } from './service/referral.ts';
 export { taskForAction, taskToView } from './service/lookup.ts';
 export { dangerFromResident } from './service/danger.ts';
+export { lockForResident, recheckAddition } from './service/addition.ts';
 export { setResidentWaiting } from './repo/tasks.ts';
 export { photosDir, readPhotoFile, removeFile, saveFile } from './service/storage.ts';
 export { smallOf, smallPath } from './service/small.ts';

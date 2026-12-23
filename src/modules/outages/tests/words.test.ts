@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { callComplaint, complaintOf, isPlannedNotice, ownFault, saysWholeHouse } from '../service/words.ts';
+import { additionOf, callComplaint, complaintOf, isPlannedNotice, ownFault, saysWholeHouse } from '../service/words.ts';
 
 const call = (text: string, topic = 'Прочее') => callComplaint({ topic, text });
 
@@ -51,4 +51,23 @@ describe('что сказано о ресурсе', () => {
     expect(of('нет отопления', 'Нет воды').resources).toEqual(['heating']);
   });
   it('слабый напор — не отсутствие', () => expect(of('слабый напор холодной воды')).toMatchObject({ resources: ['cold_water'], lack: false, own: false }));
+});
+
+describe('житель дописал к заявке', () => {
+  it.each(['Спасибо', 'Хорошо, жду', 'Спасибо большое!!', 'ок', '👍', '🙏🏻', ''])('«%s» — ничего не меняет', (t) => expect(additionOf(t, false)).toEqual({}));
+  it.each([
+    ['Течёт кран только у меня', { own: true, unclear: true }],
+    ['Света тоже нет', { resources: ['electricity'] }],
+    ['Нет горячей воды', { resources: ['hot_water'] }],
+    ['Воды до сих пор нет', { water: true }],
+    ['Когда починят?', { unclear: true }],
+    ['Воду уже дали, спасибо', { water: true, unclear: true }],
+    ['да', { unclear: true }],
+    ['😡', { unclear: true }],
+  ])('«%s»', (t, expected) => expect(additionOf(t, false)).toEqual(expected));
+  it('фото или просьба позвонить — читает человек, даже со «спасибо»', () => {
+    expect(additionOf('', true)).toEqual({ unclear: true });
+    expect(additionOf('Спасибо', true)).toEqual({ unclear: true });
+    expect(additionOf('Воды нет', true)).toEqual({ water: true, unclear: true });
+  });
 });
