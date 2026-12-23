@@ -42,6 +42,8 @@ export interface Planned {
   /** Создал помощник (ИИ) по домовому чату; сколько обращений за задачей стоит. */
   aiCreated?: boolean;
   reports?: number;
+  /** Работа, которую организация выдала сама, а не обращение: в «возможную аварию» не считается. */
+  ownWork?: boolean;
 }
 
 async function delivery(db: PoolClient, p: Planned): Promise<Delivery> {
@@ -71,6 +73,6 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
     status: d.status, attentionReason: d.attentionReason, ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
-  if (houseId) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
+  if (houseId && !p.ownWork) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
   return id;
 }

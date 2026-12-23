@@ -1,6 +1,16 @@
 // «Возможная авария»: много обращений по одному дому за короткое время.
 import type { Queryable } from '../../../db/pool.ts';
 
+export interface HouseRequest {
+  id: string;
+  group: string | null;
+  reports: number;
+  open: boolean;
+}
+
+/** Обращение людей, а не работа, которую организация выдала сама (отключение и подключение электроэнергии). */
+const IS_REQUEST = `not exists (select 1 from core.task_field_work f where f.task_id = core.tasks.id)`;
+
 /**
  * Обращения (задачи) по дому в окне времени вокруг момента, кроме отменённых и тихих — под блокировкой строк.
  * Блокировка нужна, чтобы считать по свежему состоянию: если переразбор в другой транзакции как раз делает
@@ -11,10 +21,10 @@ export async function houseRequests(
   houseId: string,
   from: string,
   to: string,
-): Promise<{ id: string; group: string | null; reports: number }[]> {
-  const { rows } = await db.query<{ id: string; group: string | null; reports: number }>(
-    `select id, emergency_group as "group", reports from core.tasks
-     where house_id = $1::uuid and received_at between $2 and $3 and status <> 'cancelled' and not quiet
+): Promise<HouseRequest[]> {
+  const { rows } = await db.query<HouseRequest>(
+    `select id, emergency_group as "group", reports, status in ('new', 'assigned', 'in_progress') as open from core.tasks
+     where house_id = $1::uuid and received_at between $2 and $3 and status <> 'cancelled' and not quiet and ${IS_REQUEST}
      order by received_at, id for update`,
     [houseId, from, to],
   );

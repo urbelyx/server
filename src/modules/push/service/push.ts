@@ -9,7 +9,7 @@ import { liveSessionIds } from '../../auth/index.ts';
 import { recentEntries, type RecentEntry } from '../../journal/index.ts';
 import { organizationIds, pushBriefs, type PushBrief } from '../../tasks/index.ts';
 import { devicesOf, removeDevices } from '../repo/devices.ts';
-import { claim, forgetOld, handledOf, setResult } from '../repo/handled.ts';
+import { claim, forgetOld, handledSince, setResult } from '../repo/handled.ts';
 import { ACTIONS, deliveryFor } from './audience.ts';
 import { KINDS, pushData } from './kinds.ts';
 import type { Sender } from './fcm.ts';
@@ -56,9 +56,8 @@ async function handle(db: PoolClient, orgId: string, e: RecentEntry, task: PushB
 async function runForOrg(pool: pg.Pool, orgId: string, sender: Sender, log: PushLog, now: Date): Promise<number> {
   return withOrg(pool, orgId, async (db) => {
     const since = new Date(now.getTime() - WINDOW_MS).toISOString();
-    const entries = (await recentEntries(db, ACTIONS, since, BATCH * 5)).filter((e) => e.objectId);
-    const done = await handledOf(db, entries.map((e) => e.id));
-    const todo = entries.filter((e) => !done.has(e.id)).slice(0, BATCH);
+    // Разобранные исключает сама выборка: иначе после тысячи событий за полчаса новые в неё не попадали бы.
+    const todo = (await recentEntries(db, ACTIONS, since, BATCH, await handledSince(db, since))).filter((e) => e.objectId);
     const tasks = await pushBriefs(db, [...new Set(todo.map((e) => e.objectId!))]);
     let sent = 0;
     for (const e of todo) sent += await handle(db, orgId, e, tasks.get(e.objectId!), sender, log);

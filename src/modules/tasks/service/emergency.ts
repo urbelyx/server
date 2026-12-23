@@ -26,7 +26,10 @@ export async function checkEmergency(
   const group = await markEmergency(db, list.map((x) => x.id), existing);
   if (!group) return;
   const details = { group, count, houseId: t.houseId };
-  await record(db, { orgId, actorId, action: 'tasks.possible_emergency', objectType: 'task', objectId: t.id, details });
+  // Сигнал — по открытой задаче: само обращение могло прийти уже закрытым, а о закрытых уведомления не идут.
+  const open = list.filter((x) => x.open);
+  const about = open.find((x) => x.id === t.id) ?? open.at(-1);
+  await record(db, { orgId, actorId, action: 'tasks.possible_emergency', objectType: 'task', objectId: about?.id ?? t.id, details });
 }
 
 /** По задаче из домового чата написали ещё жители: пересчитать «возможную аварию». Дом блокируется первым, как у новых обращений. */
