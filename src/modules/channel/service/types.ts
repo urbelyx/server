@@ -14,9 +14,18 @@ export interface Reply {
   buttons: Button[][];
 }
 
+/** Организация, которая обслуживает чужой дом: что сказать жителю. */
+export interface PartnerContacts {
+  title: string;
+  phone: string | null;
+  hours: string | null;
+}
+
 export interface HouseRef {
   houseId: string;
   text: string;
+  /** Дом другой организации, и её телефон проверен: житель получает контакты вместо заявки. */
+  partner?: PartnerContacts;
 }
 
 export type HazardAnswer = 'yes' | 'no' | 'unknown';
@@ -119,12 +128,15 @@ export interface MyRequest {
   withoutVisit?: boolean;
   /** Связана с известным отключением. */
   outage?: boolean;
+  /** Дом обслуживает другая организация: дали её контакты или передали ей. */
+  partnerTitle?: string | null;
 }
 
 export interface FoundHouse {
   houseId: string;
   text: string;
   tokens: string[];
+  partner?: PartnerContacts;
 }
 
 export interface HouseService {
@@ -156,7 +168,8 @@ export interface Ports extends AccountPorts, TalkPorts {
   reference(normalized: string): Promise<{ code: string; answer: Answer } | null>;
   topic(code: string): Promise<Answer | null>;
   topics(): Promise<{ code: string; title: string }[]>;
-  submit(draft: Draft, seq: number): Promise<{ number: number }>;
+  /** contacts — обращение записано, но ремонт ведёт другая организация: жителю дали её контакты. */
+  submit(draft: Draft, seq: number): Promise<{ number: number; contacts?: PartnerContacts | null }>;
   /** Действующее отключение того, на что жалуется житель, по его дому. */
   outage(kind: ProblemKind, houseId: string): Promise<OutageInfo | null>;
   /** Сохранить обращение и связать с отключением, без заявки на ремонт. null — отключение уже завершили. */

@@ -1,6 +1,8 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { FIELD_WORK_JSON } from './field-work.ts';
+import { EXTERNAL_ROUTE, REFERRAL_JSON } from './referrals.ts';
 import type { HazardKind } from '../../hazard/index.ts';
+import type { DispatchReason, DispatchState } from '../service/dispatch-rules.ts';
 import type { TaskStatus } from '../service/rules.ts';
 import { SIGNAL_FIELDS, type ReviewState } from './signal-fields.ts';
 
@@ -11,7 +13,7 @@ export interface TaskAddress {
   entrance?: string | null;
 }
 
-export type ResolutionKind = 'consultation' | 'solved_by_phone' | 'outage';
+export type ResolutionKind = 'consultation' | 'solved_by_phone' | 'outage' | 'contacts_given' | 'passed_to_partner';
 /** check — ждёт проверки диспетчером, linked — связь с отключением подтверждена. */
 export interface TaskOutage {
   id: string;
@@ -63,6 +65,14 @@ export interface Task {
   createdAt: string;
   closedAt: string | null;
   fieldWork: unknown;
+  referral: unknown;
+  /** Кому звонок передала внешняя система: факт, а не признак аварии. */
+  externalRoute: string | null;
+  /** Подбор исполнителя, пока он идёт или ждёт человека. */
+  dispatch: { state: DispatchState; waitingUntil: string | null; reason: DispatchReason | null; pending: number } | null;
+  complexity: number;
+  /** Сложность поправил человек. */
+  complexityManual: boolean;
   /** Признак опасности в тексте обращения. */
   hazard: HazardKind | null;
   emergencyConfirmed: boolean;
@@ -79,7 +89,7 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   (select s.title from core.services s where s.id = core.tasks.service_id) as "serviceName",
   (select s.phone from core.services s where s.id = core.tasks.service_id) as "servicePhone",
   (select p.name from core.people p where p.id = core.tasks.assignee_id) as "assigneeName",
-  (select count(*)::int from core.task_photos f where f.task_id = core.tasks.id and f.deleted_at is null) as "photoCount",
+  (select count(*)::int from core.task_photos f where f.task_id = core.tasks.id and f.deleted_at is null and (f.report_id is null or f.note_id is not null)) as "photoCount",
   ai_created as "aiCreated", reports, title, description, address,
   applicant_phone as "applicantPhone", service_id as "serviceId", status,
   json_build_object('kind', source_kind, 'externalId', source_external_id) as source,
@@ -90,14 +100,20 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   external_state as "externalState", result_note as "resultNote", resolution_kind as resolution,
   case when outage_id is not null then json_build_object('id', outage_id, 'link', outage_link) end as outage,
   cancel_reason as "cancelReason", return_reason as "returnReason", transfer_reason as "transferReason",
-  created_at as "createdAt", closed_at as "closedAt", ${FIELD_WORK_JSON} as "fieldWork", ${SIGNAL_FIELDS}
+  created_at as "createdAt", closed_at as "closedAt", ${FIELD_WORK_JSON} as "fieldWork", ${SIGNAL_FIELDS},
+  ${REFERRAL_JSON} as referral, ${EXTERNAL_ROUTE} as "externalRoute",
+  coalesce(complexity, (select w.complexity from core.work_types w where w.id = core.tasks.work_type_id), 2)::int as complexity,
+  complexity is not null as "complexityManual",
+  (select json_build_object('state', d.state, 'waitingUntil', d.waiting_until, 'reason', d.reason, 'pending',
+     (select count(*)::int from core.task_offers o where o.task_id = d.task_id and o.status = 'offered'))
+   from core.task_dispatch d where d.task_id = core.tasks.id and d.state <> 'closed') as dispatch
   from core.tasks`;
 
 export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
   | 'emergencyGroup' | 'quiet' | 'residentWaiting' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'outage' | 'cancelReason'
-  | 'returnReason' | 'transferReason' | 'fieldWork' | 'hazard' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
+  | 'returnReason' | 'transferReason' | 'fieldWork' | 'referral' | 'externalRoute' | 'dispatch' | 'complexity' | 'complexityManual' | 'hazard' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
 > & {
   createdAt: string;
   aiCreated?: boolean;
@@ -233,6 +249,11 @@ export async function setTransfer(db: Queryable, id: string, t: Transfer): Promi
      where id = $1`,
     [id, t.serviceId, t.workTypeId, t.title, t.dueAt, t.status, t.assigneeId, t.needsAttention, t.attentionReason, t.reason],
   );
+}
+
+/** Сложность одной заявки; null — вернуть по виду работ. Версию не меняет: чужое открытое действие не сбивается. */
+export async function setComplexity(db: Queryable, id: string, value: number | null): Promise<void> {
+  await db.query(`update core.tasks set complexity = $2, updated_at = now() where id = $1`, [id, value]);
 }
 
 /** Отметка «житель написал»: версию задачи не меняет — чужое открытое действие не сбивается. */

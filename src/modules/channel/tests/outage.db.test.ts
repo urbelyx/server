@@ -126,3 +126,22 @@ describe.skipIf(!url)('отключение меняется по ходу ра�
     expect(await p.tasks()).toEqual([expect.objectContaining({ status: 'new', outage: null })]);
   });
 });
+
+describe.skipIf(!url)('дом другой организации', () => {
+  it('сначала причина отключения; «только у меня» — контакты; срок прошёл — диспетчеру, а не контакты', async () => {
+    await k.foreignHouse('h4');
+    const o = await k.outage('lead', [k.place('h4')]);
+    const [house, own, late] = [new Resident(), new Resident(), new Resident()];
+    expect(await house.text('Выдуманная 18 кв 1, нет воды')).toContain('Порыв на вводе');
+    expect(await house.press('out:house')).toContain('связал с этим отключением');
+    expect(await own.text('Выдуманная 18 кв 2, нет воды')).toContain('Порыв на вводе');
+    expect(`${await own.press('out:own')}${await own.press('hz:no')}`).toContain('0-00-02');
+    expect(await own.tasks()).toEqual([expect.objectContaining({ status: 'closed', resolution: 'contacts_given', outage: null })]);
+    await k.sql(`update core.outages set planned_end_at = now() - interval '5 minutes' where id = $1`, [o.id]);
+    expect(await late.text('Выдуманная 18 кв 3, нет воды')).toContain('срок восстановления уже прошёл');
+    await late.finish();
+    expect(await late.tasks()).toEqual([expect.objectContaining({
+      status: 'new', attentionReason: 'foreign_house', outage: expect.objectContaining({ link: 'check' }),
+    })]);
+  });
+});

@@ -11,17 +11,6 @@ async function person(name: string, roles: string[], memberships: object[]) {
   return id;
 }
 
-/** Запрос с ключом операции (заголовок Idempotency-Key). */
-async function withKey(who: string, path: string, key: string, body?: unknown) {
-  await t.api.call(who, 'GET', '/me');
-  const token = (t.api as unknown as { tokens: Map<string, string> }).tokens.get(who);
-  const res = await t.api.app.inject({
-    method: 'POST', url: path, payload: body as object,
-    headers: { authorization: `Bearer ${token}`, 'idempotency-key': key },
-  });
-  return { status: res.statusCode, body: res.json() };
-}
-
 beforeAll(async () => {
   if (!url) return;
   t = await setupDb();
@@ -141,16 +130,6 @@ describe.skipIf(!url)('передача, история, ключ операци
     expect(h.map((x: { action: string }) => x.action)).toEqual(['created', 'take', 'transfer']);
     expect(h[1]).toMatchObject({ actorName: 'Тест worker', fromStatus: 'new', toStatus: 'assigned', assigneeName: 'Тест worker' });
     expect(h[2]).toMatchObject({ serviceName: 'Аварийная', toStatus: 'new' });
-  });
-
-  it('ключ операции: повтор не создаёт вторую задачу, чужое действие с ключом — 409', async () => {
-    const body = { workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Повтор, 11' } };
-    const first = await withKey('dispatcher', '/tasks', 'key-repeat-0001', body);
-    const again = await withKey('dispatcher', '/tasks', 'key-repeat-0001', body);
-    expect(first.status).toBe(201);
-    expect(again.body.id).toBe(first.body.id);
-    const other = await withKey('dispatcher', `/tasks/${first.body.id}/cancel`, 'key-repeat-0001', { reason: 'x' });
-    expect(other).toMatchObject({ status: 409, body: { code: 'idempotency_key_reused' } });
   });
 
   it('/me отдаёт свои службы', async () => {

@@ -8,7 +8,7 @@ import { listTasks, type TaskFilters } from '../repo/list.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, canView, listScope, queueScope } from './access.ts';
 import { notVisible } from './moved.ts';
-import { insertPlanned, resolveService } from './insert.ts';
+import { insertPlanned, placeFor, refuseArea } from './insert.ts';
 import { dueAt } from './rules.ts';
 
 export interface TaskInput {
@@ -24,12 +24,13 @@ export async function create(db: PoolClient, me: Principal, input: TaskInput): P
   const wt = await getWorkType(db, input.workTypeId);
   if (!wt) throw badRequest('Вид работ не найден');
   if (input.address.houseId && !(await houseExists(db, input.address.houseId))) throw badRequest('Дом не найден');
-  const service = await resolveService(db, wt, input.serviceId, input.address.houseId);
+  const { service, attention } = await placeFor(db, wt, input.serviceId, input.address.houseId);
   if (!allows(me, 'tasks.create', { serviceId: service.id, assigneeId: null })) throw forbidden();
+  if (input.serviceId) await refuseArea(db, service, input.address.houseId, wt.id);
   const id = await insertPlanned(db, me.orgId, me.userId, {
     workTypeId: wt.id, service, title: input.title, description: input.description ?? null, address: input.address,
     applicantPhone: input.applicantPhone ?? null, source: { kind: 'manual', externalId: null },
-    dueAt: dueAt(new Date(), wt.dueMinutes), receivedAt: new Date().toISOString(), externalDueAt: null,
+    dueAt: dueAt(new Date(), wt.dueMinutes), receivedAt: new Date().toISOString(), externalDueAt: null, attention,
   });
   return (await repo.getTask(db, id))!;
 }
@@ -53,7 +54,7 @@ export async function list(db: PoolClient, me: Principal, q: ListInput) {
   if (!available) return listTasks(db, { ...rest, scope: listScope(me) });
   const scope = queueScope(me);
   if (!scope) throw forbidden();
-  return listTasks(db, { ...rest, status: ['new'], unassigned: true, quiet: false, noOutageCheck: true, scope });
+  return listTasks(db, { ...rest, status: ['new'], unassigned: true, quiet: false, offering: false, noOutageCheck: true, scope });
 }
 
 export async function counts(db: PoolClient, me: Principal, serviceId?: string) {

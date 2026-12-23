@@ -1,20 +1,21 @@
 // Порты движка на настоящей базе организации.
 import type { PoolClient } from 'pg';
-import { housesInText } from '../../houses/index.ts';
+import { contactsForHouse, foreignHousesInText, housesInText } from '../../houses/index.ts';
 import { workTypeForTopic } from '../../integration/index.ts';
 import { getOrgSettings, intakeAt } from '../../settings/index.ts';
 import { residentMeters, submitReading } from '../../readings/index.ts';
 import { agreedTopic, matchTopic, menuTopics } from '../../reference/index.ts';
 import { matchOutage, ownFault, type Resource } from '../../outages/index.ts';
-import { taskBriefs, taskFromMessenger, type TaskOutage } from '../../tasks/index.ts';
+import { giveContacts, taskBriefs, taskFromMessenger, type TaskOutage } from '../../tasks/index.ts';
 import { addLink, markNotified, residentLinks } from '../repo/links.ts';
 import { verifiedPhone } from '../repo/residents.ts';
 import { dbAccountPorts } from './account-check.ts';
 import { dbTalkPorts, photosWithRequest } from './requests.ts';
+import { isCalm } from './hours.ts';
 import { kindTitle, type ProblemKind } from './problem.ts';
 import { clip } from './text.ts';
 import { messengerTopic } from './topic-code.ts';
-import type { Draft, OutageAnswer, OutageInfo, Ports } from './types.ts';
+import type { Draft, FoundHouse, OutageAnswer, OutageInfo, Ports } from './types.ts';
 
 export interface DialogRef {
   orgId: string;
@@ -92,7 +93,10 @@ async function save(db: PoolClient, ref: DialogRef, d: Draft, seq: number, link:
   // О связи с отключением бот говорит сразу — отдельного сообщения «закрыта» не нужно.
   if (link?.outage.link === 'linked') await markNotified(db, taskId, 'outage');
   await photosWithRequest(db, ref, taskId, d.photos ?? []);
-  return { number };
+  // Чужой дом без признаков опасности: контакты сразу. Иначе заявка остаётся у диспетчера.
+  const contacts = isCalm(d) ? await giveContacts(db, ref.orgId, ref.actorId, taskId) : null;
+  if (contacts) await markNotified(db, taskId, 'closed');
+  return { number, contacts };
 }
 
 const submit = async (db: PoolClient, ref: DialogRef, d: Draft, seq: number) => save(db, ref, d, seq, await linkFor(db, d));
@@ -108,13 +112,25 @@ async function myRequests(db: PoolClient, residentId: string) {
   const briefs = new Map((await taskBriefs(db, links.map((l) => l.taskId))).map((b) => [b.id, b]));
   return links.flatMap((l) => {
     const b = briefs.get(l.taskId);
-    return b ? [{ number: l.number, title: b.title, status: b.status, addressText: b.addressText, withoutVisit: b.resolution !== null, outage: b.resolution === 'outage' }] : [];
+    return b ? [{ number: l.number, title: b.title, status: b.status, addressText: b.addressText, withoutVisit: b.resolution !== null, outage: b.resolution === 'outage', partnerTitle: b.partnerTitle }] : [];
   });
+}
+
+/** Дома из текста жителя: свои; если своих нет — чужие, с контактами обслуживающей организации, когда они проверены. */
+async function housesIn(db: PoolClient, text: string): Promise<FoundHouse[]> {
+  const own = await housesInText(db, text);
+  if (own.length > 0) return own.map((h) => ({ houseId: h.id, text: h.addressText, tokens: h.tokens }));
+  const out: FoundHouse[] = [];
+  for (const h of await foreignHousesInText(db, text)) {
+    const p = await contactsForHouse(db, h.id, null);
+    out.push({ houseId: h.id, text: h.addressText, tokens: h.tokens, ...(p ? { partner: { title: p.title, phone: p.phone, hours: p.hours } } : {}) });
+  }
+  return out;
 }
 
 export function dbPorts(db: PoolClient, ref: DialogRef): Ports {
   return {
-    housesIn: async (text) => (await housesInText(db, text)).map((h) => ({ houseId: h.id, text: h.addressText, tokens: h.tokens })),
+    housesIn: (text) => housesIn(db, text),
     reference: async (n) => {
       const a = await matchTopic(db, n);
       return a ? { code: a.code, answer: a } : null;

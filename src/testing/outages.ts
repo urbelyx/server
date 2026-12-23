@@ -1,7 +1,9 @@
 // Организация с двумя участками, службой без домов и людьми с разными полномочиями. Данные выдуманные.
 import { expect } from 'vitest';
 import { seedOrg, setupDb, type TestDb } from './db.ts';
+import { withOrg } from '../db/pool.ts';
 import { issueAgentKey } from '../modules/auth/index.ts';
+import { setOwnSections, setScopeRules } from '../modules/houses/index.ts';
 
 const MIN = 60_000;
 export const at = (min: number) => new Date(Date.now() + min * MIN).toISOString();
@@ -89,6 +91,16 @@ export class Kit {
     expect(r.body.rejected, JSON.stringify(r.body)).toEqual([]);
     const { rows } = await this.sql(`select task_id, notice_id from integration.calls where org_id = $1 and external_id = $2`, [this.orgId, externalId]);
     return { id: rows[0].task_id ?? rows[0].notice_id, reply: r.body };
+  }
+  /** Дом другой организации с проверенным телефоном; обычные заявки чужих домов — диспетчеру. Остальные дома перестают быть своими. */
+  async foreignHouse(h: HouseKey): Promise<void> {
+    await withOrg(this.t.appPool, this.orgId, async (db) => {
+      await setOwnSections(db, this.orgId, ['Район 1']);
+      await setScopeRules(db, this.orgId, { foreignToDispatcher: true });
+    });
+    const partner = await this.ok('admin', 'POST', '/partners', { title: 'УК «Пример»', kinds: ['house_service'], phone: '0-00-02' });
+    await this.ok('admin', 'PATCH', `/partners/${partner.id}`, { contactChecked: true });
+    await this.ok('disp', 'POST', `/houses/${this.ids[h]}/owner`, { kind: 'partner', partnerId: partner.id, basis: 'Проверка' });
   }
   task = (id: string, who = 'disp') => this.ok(who, 'GET', `/tasks/${id}`);
 }

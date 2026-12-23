@@ -4,7 +4,7 @@ import { conflict, forbidden, notFound } from '../../../http/errors.ts';
 import { namesOf } from '../../people/index.ts';
 import { allowsService, type Principal } from '../../rights/index.ts';
 import { getOrgSettings, ruleOf } from '../../settings/index.ts';
-import { releaseTriage as freeTask, takeTriage as claimTask } from '../../tasks/index.ts';
+import { releaseTriage as freeTask, resumeDispatch, takeTriage as claimTask } from '../../tasks/index.ts';
 import { isRecipient } from '../repo/recipients.ts';
 import { onShift } from '../repo/shifts.ts';
 import * as repo from '../repo/signals.ts';
@@ -78,6 +78,7 @@ export async function confirmEmergency(db: PoolClient, me: Principal, id: string
 export async function dismissEmergency(db: PoolClient, me: Principal, id: string) {
   const { s, tasks } = await lockEmergency(db, me, id);
   await clearEmergency(db, tasks.map((t) => t.id));
+  for (const t of tasks) await resumeDispatch(db, me.orgId, me.userId, t.id);
   await repo.endSignal(db, id, 'dismissed');
   await log(db, me.orgId, me.userId, s, 'emergency_dismissed', { tasks: tasks.length });
   return one(db, me, id);

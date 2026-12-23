@@ -99,4 +99,4 @@ create index tasks_outage on core.tasks (outage_id, outage_link) where outage_id
 -- Новый итог закрытия: обращение по известному отключению. Прежние значения остаются.
 alter table core.tasks drop constraint tasks_resolution_kind_check;
 alter table core.tasks add constraint tasks_resolution_kind_check
-  check (resolution_kind in ('consultation', 'solved_by_phone', 'outage'));
+  check (resolution_kind in ('consultation', 'solved_by_phone', 'contacts_given', 'passed_to_partner', 'outage'));

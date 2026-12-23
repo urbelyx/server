@@ -5,7 +5,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import sharp from 'sharp';
-import { resolveHouse, serviceOfHouse } from '../../houses/index.ts';
+import { placeOfHouse, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { getDefaultService } from '../../services/index.ts';
 import { cleanPhoto } from './image.ts';
@@ -121,7 +121,7 @@ export async function importLegacy(
     return { number: r.number, outcome: 'exists', taskNumber: existing.rows[0].number, status: existing.rows[0].status, notes: 0, photos: 0, photosSkipped: 0 };
   }
   const houseId = await resolveHouse(db, r.address);
-  const serviceId = (houseId ? await serviceOfHouse(db, houseId) : null) ?? (await getDefaultService(db))?.id;
+  const serviceId = (houseId ? (await placeOfHouse(db, houseId, null)).serviceId : null) ?? (await getDefaultService(db))?.id;
   if (!serviceId) throw new Error('Нет службы по умолчанию');
   const address = { houseId, text: (houseId ? await houseText(db, houseId) : null) ?? r.address, premise: premiseOf(r.address) };
   const status = r.test ? 'cancelled' : 'new';

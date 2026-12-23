@@ -41,6 +41,9 @@ beforeAll(async () => {
 });
 afterAll(async () => t?.close());
 
+/** Ответ без UUID: случайные цифры в них похожи на номера счетов. */
+const withoutIds = (v: unknown) => JSON.stringify(v).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '');
+
 describe.skipIf(!url)('сводка долгов', () => {
   it('должники без текущего месяца, переплата отдельно, по месяцам и участкам', async () => {
     const r = await dir('/debts/summary');
@@ -72,7 +75,7 @@ describe.skipIf(!url)('долги по домам', () => {
       houseId: ids.h1, address: 'ул. Выдуманная, 1', serviceId: ids.zheu, serviceName: 'ЖЭУ-1',
       debtors: 1, amount: 1000.5, maxMonths: 14, longDebtors: 1,
     });
-    expect(JSON.stringify(r.body)).not.toContain('00a1');
+    expect(withoutIds(r.body)).not.toContain('00a1');
     expect((await dir(`/debts/houses?serviceId=${ids.zheu}`)).body.items.map((x: { houseId: string }) => x.houseId)).toEqual([ids.h1]);
     expect((await dir('/debts/houses?noService=true')).body.items.map((x: { houseId: string }) => x.houseId)).toEqual([ids.h2]);
     expect((await dir('/debts/houses?q=придуман')).body.items).toHaveLength(1);
@@ -89,7 +92,7 @@ describe.skipIf(!url)('должники по квартирам', () => {
       amount: 1000.5, months: 14, powerOffSince: null, firstSeenAt: '2026-12-10T08:00:00.000Z',
     });
     expect(r.body.items).toContainEqual(expect.objectContaining({ houseId: null, address: '', amount: 70 }));
-    expect(JSON.stringify(r.body)).not.toMatch(/00a\d/);
+    expect(withoutIds(r.body)).not.toMatch(/00a\d/);
     expect((await dir(`/debts/premises?houseId=${ids.h2}`)).body.total).toBe(2);
     expect((await dir('/debts/premises?minMonths=3')).body.total).toBe(2);
     expect((await dir('/debts/premises?q=придуманная кв 1')).body.total).toBe(2);
@@ -116,7 +119,7 @@ describe.skipIf(!url)('должники как в старом приложен�
     const a7 = (await dir('/debts/premises?sort=seen&limit=1')).body.items[0];
     const card = (await dir(`/debts/premises/${a7.id}`)).body;
     expect(card).toMatchObject({ premise: '7', entrance: '2', floor: '3', period: '2026-12', amount: 900, months: 3 });
-    expect(JSON.stringify(card)).not.toContain('00a7');
+    expect(withoutIds(card)).not.toContain('00a7');
     expect((await dir('/debts/premises/00000000-0000-4000-8000-000000000000')).status).toBe(404);
     expect((await t.api.call('disp', 'GET', `/debts/premises/${a7.id}`)).status).toBe(403);
   });

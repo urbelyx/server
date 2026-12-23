@@ -1,23 +1,52 @@
 // Общее создание задачи для всех источников: ручная, из звонка внешней системы, позже из MAX.
 import type { PoolClient } from 'pg';
-import { badRequest, fromDbError } from '../../../http/errors.ts';
+import { badRequest, conflict, fromDbError } from '../../../http/errors.ts';
 import { detectHazard, normalize, type HazardKind } from '../../hazard/index.ts';
-import { canonicalHouseId, resolveHouse, serviceOfHouse } from '../../houses/index.ts';
+import { canonicalHouseId, isAreaService, placeOfHouse, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
-import { getDefaultService, getService, onDutyNow, type Service } from '../../services/index.ts';
+import { getDefaultService, getService, type Service } from '../../services/index.ts';
 import type { WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { checkEmergency } from './emergency.ts';
-import { decideDelivery, type Delivery } from './rules.ts';
+import { deliveryOf } from './deliver.ts';
+import { restartDispatch } from './dispatch.ts';
+import type { Delivery } from './rules.ts';
+
+export interface Place {
+  service: Service;
+  /** Дом другой организации или неясно чей — задача ждёт диспетчера с этой причиной. */
+  attention?: string;
+}
 
 /**
- * Служба задачи: указанная → служба вида работ с галочкой «важнее участка» → участок дома (как у звонков)
- * → служба вида работ → служба по умолчанию.
+ * Служба задачи: указанная → служба вида работ с галочкой «важнее участка» → дом спорный или чужой под запретом: диспетчер
+ * → участок дома (как у звонков) → служба вида работ → служба по умолчанию.
  */
-export async function resolveService(db: PoolClient, wt: WorkType | null, serviceId?: string | null, houseId?: string | null): Promise<Service> {
-  const strong = wt?.overHouse ? wt.serviceId : null;
-  const house = !serviceId && !strong && houseId ? await serviceOfHouse(db, houseId) : null;
-  const id = serviceId ?? strong ?? house ?? wt?.serviceId ?? null;
+export async function placeFor(db: PoolClient, wt: WorkType | null, serviceId?: string | null, houseId?: string | null): Promise<Place> {
+  const strong = serviceId ?? (wt?.overHouse ? wt.serviceId : null);
+  if (strong || !houseId) return { service: await resolveService(db, strong ?? wt?.serviceId) };
+  const house = await placeOfHouse(db, houseId, wt?.id ?? null);
+  if (house.attention) return { service: await resolveService(db, null), attention: house.attention };
+  return { service: await resolveService(db, house.serviceId ?? wt?.serviceId) };
+}
+
+/** Дом другой организации или неясно чей: решает только диспетчер, что бы ещё ни было известно. */
+export const notOurs = (attention?: string) => attention === 'foreign_house' || attention === 'house_unclear';
+
+/**
+ * Человек сам выбрал участок для дома, который туда идти не должен (чужой при включённом запрете либо спорный).
+ * Аварийную, Электрослужбу и другие службы без своих домов выбрать можно всегда.
+ */
+export async function refuseArea(db: PoolClient, service: Service, houseId: string | null | undefined, workTypeId: string | null): Promise<void> {
+  if (!houseId || service.isDefault || !(await isAreaService(db, service.id))) return;
+  const { attention } = await placeOfHouse(db, houseId, workTypeId);
+  if (attention === 'foreign_house') throw conflict('Дом другой организации: дайте жителю её контакты или передайте обращение ей', attention);
+  // Наш дом без участка: выбрать ЖЭУ — это и есть решение диспетчера.
+  if (attention === 'house_unclear') throw conflict('Неясно, чей это дом. Сначала укажите это в карточке дома', attention);
+}
+
+/** Служба по номеру; не указана — служба по умолчанию. */
+export async function resolveService(db: PoolClient, id: string | null | undefined): Promise<Service> {
   const service = id ? await getService(db, id) : await getDefaultService(db);
   if (!service) throw badRequest(id ? 'Служба не найдена' : 'Не указана служба и нет службы по умолчанию');
   return service;
@@ -61,10 +90,9 @@ function hazardOf(p: Planned): HazardKind | null {
 }
 
 async function delivery(db: PoolClient, p: Planned): Promise<Delivery> {
-  const none = { assigneeId: null, needsAttention: false, attentionReason: null };
+  const none = { assigneeId: null, needsAttention: false, attentionReason: null, dispatch: false };
   if (p.finalStatus) return { status: p.finalStatus, ...none };
-  if (p.attention) return { status: 'new', ...none, needsAttention: true, attentionReason: p.attention };
-  return decideDelivery(p.service.deliveryMode, await onDutyNow(db, p.service.id));
+  return deliveryOf(db, p.service, p.attention);
 }
 
 export async function insertPlanned(db: PoolClient, orgId: string, actorId: string | null, planned: Planned): Promise<string> {
@@ -76,6 +104,8 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   if (p.outage?.link === 'linked') p.finalStatus = 'closed';
   const d = await delivery(db, p);
   const hazard = hazardOf(p);
+  // Признак опасности — аварийный порядок: заявка в очереди службы, людей зовёт сигнал, подбора нет.
+  const dispatch = d.dispatch && !hazard;
   const id = await repo
     .insertTask(db, orgId, {
       workTypeId: p.workTypeId, title: p.title, description: p.description, address: p.address,
@@ -87,9 +117,10 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
     .catch((e) => Promise.reject(fromDbError(e) ?? e));
   const details = {
     serviceId: p.service.id, delivery: p.service.deliveryMode, assigneeId: d.assigneeId, source: p.source.kind,
-    status: d.status, attentionReason: d.attentionReason, ...(hazard ? { hazard } : {}), ...(p.outage ? { outageId: p.outage.id, outageLink: p.outage.link } : {}), ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
+    status: d.status, attentionReason: d.attentionReason, ...(dispatch ? { dispatch } : {}), ...(hazard ? { hazard } : {}), ...(p.outage ? { outageId: p.outage.id, outageLink: p.outage.link } : {}), ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
+  if (dispatch) await restartDispatch(db, orgId, actorId, id, true);
   // Обращения об известном отключении сами по себе «возможную аварию» не создают.
   if (houseId && !p.ownWork && !p.outage) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
   return id;

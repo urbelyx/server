@@ -1,7 +1,7 @@
 // Что житель делает с поданной заявкой: дописать, приложить фото, попросить связаться, оценить. Чужие номера не открываются.
 import type { PoolClient } from 'pg';
 import { getService } from '../../services/index.ts';
-import { serviceOfHouse } from '../../houses/index.ts';
+import { contactsForHouse, placeOfHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
 import * as repo from '../repo/messages.ts';
@@ -61,7 +61,9 @@ export function dbTalkPorts(db: PoolClient, ref: DialogRef): TalkPorts {
     rate: (number, score) => rate(db, ref, number, score),
     rateComment: (number, text) => rateComment(db, ref, number, text),
     houseService: async (houseId) => {
-      const id = await serviceOfHouse(db, houseId);
+      const partner = await contactsForHouse(db, houseId, null);
+      if (partner) return { title: partner.title, phone: partner.phone };
+      const id = (await placeOfHouse(db, houseId, null)).serviceId;
       const s = id ? await getService(db, id) : null;
       return s ? { title: s.title, phone: s.phone } : null;
     },

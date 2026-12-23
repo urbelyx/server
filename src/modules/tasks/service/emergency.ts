@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { record } from '../../journal/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
+import { closeDispatch } from './dispatch.ts';
 import { dissolveGroup, groupSize, houseRequests, joinConfirmed, lockHouse, markEmergency, raiseReports } from '../repo/emergency.ts';
 
 async function recordJoined(db: PoolClient, orgId: string, actorId: string | null, id: string, group: string): Promise<void> {
@@ -39,6 +40,8 @@ export async function checkEmergency(
   const existing = list.map((x) => x.group).find((g) => g !== null) ?? null;
   const group = await markEmergency(db, list.map((x) => x.id), existing);
   if (!group) return;
+  // Авария идёт своим порядком: предложения отзываются, заявка остаётся в очереди службы.
+  for (const x of list) await closeDispatch(db, orgId, actorId, x.id, 'emergency');
   const details = { group, count, houseId: t.houseId };
   // Сигнал — по открытой задаче: само обращение могло прийти уже закрытым, а о закрытых уведомления не идут.
   const open = list.filter((x) => x.open);

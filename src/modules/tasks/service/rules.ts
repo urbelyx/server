@@ -9,16 +9,19 @@ export interface Delivery {
   assigneeId: string | null;
   needsAttention: boolean;
   attentionReason: string | null;
+  /** Заявку раздаст подбор (service/dispatch.ts): предложит исполнителям на смене. */
+  dispatch: boolean;
 }
 
 /**
  * Как новая задача доходит до исполнителя — по настройке службы.
- * on_duty: сразу первому дежурному; нет дежурного — в очередь службы с пометкой «нужен человек».
+ * on_duty: с галочкой организации taskOffers (offers) — подбор предложит дежурным; без неё — сразу первому дежурному; нет дежурного — в очередь службы с пометкой «нужен человек».
  * via_master и manual: в очередь службы, исполнителя назначает человек.
  */
-export function decideDelivery(mode: DeliveryMode, onDuty: string[]): Delivery {
-  const queue: Delivery = { status: 'new', assigneeId: null, needsAttention: false, attentionReason: null };
+export function decideDelivery(mode: DeliveryMode, onDuty: string[], offers = false): Delivery {
+  const queue: Delivery = { status: 'new', assigneeId: null, needsAttention: false, attentionReason: null, dispatch: false };
   if (mode !== 'on_duty') return queue;
+  if (offers) return { ...queue, dispatch: true };
   const first = onDuty[0];
   if (!first) return { ...queue, needsAttention: true, attentionReason: 'no_one_on_duty' };
   return { ...queue, status: 'assigned', assigneeId: first };
