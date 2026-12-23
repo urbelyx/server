@@ -72,8 +72,8 @@ export class Kit {
       topicLabel: workTypeId ? 'Отопление' : 'Прочее', text, address: { text: 'ул. Выдуманная, 1', houseId }, applicantPhone: null, externalDueAt: null, state,
     }, null)).then((r) => r.taskId);
 
-  /** Проверка сигналов через столько минут от сейчас. Возвращает, кому что ушло на телефон. */
-  async run(afterMin = 0): Promise<string[]> {
+  /** Проверка сигналов через столько минут от сейчас ('as_scheduled' — время берёт само ядро, как в работе). Возвращает, кому что ушло на телефон. */
+  async run(afterMin: number | 'as_scheduled' = 0): Promise<string[]> {
     this.sent.length = 0;
     const sender: Sender = {
       send: async (m) => {
@@ -82,7 +82,7 @@ export class Kit {
         return { ok: true };
       },
     };
-    await runForOrg(this.t.appPool, this.orgId, sender, quiet, new Date(Date.now() + afterMin * MIN));
+    await runForOrg(this.t.appPool, this.orgId, sender, quiet, afterMin === 'as_scheduled' ? undefined : new Date(Date.now() + afterMin * MIN));
     return this.sent.filter((s) => s.data.type !== 'digest').map((s) => `${s.who}:${s.data.signalKind}`).sort();
   }
 

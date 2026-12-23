@@ -6,6 +6,15 @@ const OPEN = `t.status in ('new', 'assigned', 'in_progress') and not t.quiet`;
 const URGENT = `(t.emergency_group is not null or t.hazard is not null)`;
 /** Запись, пришедшая из внешней системы с опозданием больше суток, аварией «сейчас» не считается. */
 const FRESH = `t.received_at > $1::timestamptz - interval '24 hours'`;
+/** Опасность появилась после сдачи работы: задача ждёт приёмки, но авария идёт сейчас. */
+const LIVE = `(${OPEN} or (t.status = 'done' and not t.quiet and exists (select 1 from audit.journal j where j.object_type = 'task'
+  and j.object_id = t.id::text and j.details ? 'hazard' and j.created_at > t.done_at)))`;
+/** Опасность дописал человек в уже созданную заявку: она случилась сейчас, сколько бы дней ни было самой заявке. */
+const ADDED = `exists (select 1 from audit.journal j where j.object_type = 'task' and j.object_id = t.id::text and j.action <> 'tasks.created'
+  and j.details ? 'hazard' and j.created_at > $1::timestamptz - interval '24 hours')`;
+/** Об аварии уже зовёт свой сигнал — обычный о той же задаче не нужен. Своего сигнала нет — задача идёт обычным порядком, а не молчит. */
+const CALLED = `(${URGENT} and exists (select 1 from core.signals e where e.kind = 'emergency' and e.ended_at is null
+  and e.subject_id = coalesce(t.emergency_group, t.id)))`;
 
 interface Cause {
   /** Причина держится: пока верно, сигнал живёт. */
@@ -15,14 +24,14 @@ interface Cause {
 }
 
 export const CAUSES = {
-  overdue: { holds: `${OPEN} and t.due_at <= $1 and not ${URGENT}`, opens: `t.due_at >= o.signals_since` },
+  overdue: { holds: `${OPEN} and t.due_at <= $1 and not ${CALLED}`, opens: `t.due_at >= o.signals_since` },
   not_taken: {
-    holds: `${OPEN} and t.escalation_level = 1 and t.status <> 'in_progress' and t.due_at > $1 and not ${URGENT}
+    holds: `${OPEN} and t.escalation_level = 1 and t.status <> 'in_progress' and t.due_at > $1 and not ${CALLED}
       and coalesce(t.attention_reason, '') not in ('unknown_topic', 'no_area', 'foreign_house', 'house_unclear', 'work_conflict', 'outage_check', 'outage_overdue')`,
     opens: `t.escalated_at >= o.signals_since`,
   },
   unclassified: {
-    holds: `t.status = 'new' and not t.quiet and t.needs_attention and t.attention_reason in ('unknown_topic', 'no_area', 'foreign_house', 'house_unclear', 'work_conflict') and not ${URGENT}`,
+    holds: `t.status = 'new' and not t.quiet and t.needs_attention and t.attention_reason in ('unknown_topic', 'no_area', 'foreign_house', 'house_unclear', 'work_conflict') and not ${CALLED}`,
     opens: `t.created_at >= o.signals_since`,
   },
   review: { holds: `t.status = 'done' and not t.quiet`, opens: `t.done_at >= o.signals_since` },
@@ -54,7 +63,7 @@ async function openEmergencies(db: Queryable, at: string): Promise<void> {
      select t.org_id, 'emergency', coalesce(t.emergency_group, t.id), (array_agg(t.id order by t.received_at, t.id))[1],
        (array_agg(t.service_id order by t.received_at, t.id))[1], sum(t.reports), $1, $1
      from core.tasks t join core.organizations o on o.id = t.org_id
-     where ${OPEN} and ${URGENT} and t.created_at >= o.signals_since and ${FRESH}
+     where ${LIVE} and ${URGENT} and ((t.created_at >= o.signals_since and ${FRESH}) or ${ADDED})
        and not exists (select 1 from core.signals s where s.kind = 'emergency' and s.subject_id = coalesce(t.emergency_group, t.id) and s.ended_at is null)
      group by t.org_id, coalesce(t.emergency_group, t.id)
      on conflict do nothing`, [at]);
@@ -70,7 +79,7 @@ async function closeGone(db: Queryable, at: string): Promise<void> {
   await db.query(
     `update core.signals s set ended_at = $1::timestamptz, end_reason = 'cause_gone'
      where s.kind = 'emergency' and s.ended_at is null and not exists (
-       select 1 from core.tasks t where coalesce(t.emergency_group, t.id) = s.subject_id and ${OPEN} and ${URGENT})`, [at]);
+       select 1 from core.tasks t where coalesce(t.emergency_group, t.id) = s.subject_id and ${LIVE} and ${URGENT})`, [at]);
 }
 
 /** Задача перешла в другую службу: прежний ответственный уже ни при чём, порядок начинается заново. */
@@ -94,7 +103,7 @@ async function followGroups(db: Queryable): Promise<void> {
   await db.query(
     `with g as (
        select coalesce(t.emergency_group, t.id) as subject, sum(t.reports)::int as reports,
-         (array_agg(t.id order by t.received_at, t.id) filter (where ${OPEN})) as open
+         (array_agg(t.id order by t.received_at, t.id) filter (where ${LIVE})) as open
        from core.tasks t where ${URGENT} and not t.quiet and t.status <> 'cancelled'
          and coalesce(t.emergency_group, t.id) in (select subject_id from core.signals where kind = 'emergency' and ended_at is null)
        group by 1)
@@ -135,7 +144,7 @@ export async function isMoving(db: Queryable, s: { kind: string; subjectId: stri
 /** Службы всех задач аварии: отвечает каждая. */
 export async function servicesOfGroup(db: Queryable, subjectId: string): Promise<string[]> {
   const { rows } = await db.query<{ id: string }>(
-    `select distinct t.service_id as id from core.tasks t where coalesce(t.emergency_group, t.id) = $1 and ${OPEN}`, [subjectId]);
+    `select distinct t.service_id as id from core.tasks t where coalesce(t.emergency_group, t.id) = $1 and ${LIVE}`, [subjectId]);
   return rows.map((r) => r.id);
 }
 

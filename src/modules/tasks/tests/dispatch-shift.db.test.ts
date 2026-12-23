@@ -186,3 +186,18 @@ describe.skipIf(!url)('настройки и границы', () => {
     expect((await actions(b!)).map((i) => i.action)).toEqual(['created', 'take']);
   });
 });
+
+describe.skipIf(!url)('в заявке на подборе появилась опасность', () => {
+  it.each([['описание исправили', 'пахнет газом'], ['вид работ — запах газа', null]])('%s — предложения отозваны сразу, подбора нет', async (_, description) => {
+    for (const w of k.names) await k.shift(w, -1, 9);
+    const x = await k.task();
+    const [a] = await k.pending(x.id);
+    if (description) await k.call('disp', 'PATCH', `/tasks/${x.id}`, { description });
+    else await k.call('disp', 'POST', `/tasks/${x.id}/classify`, { workTypeId: await k.work({ code: 'gas_smell', title: 'Запах газа' }) });
+    expect(await k.pending(x.id)).toEqual([]);
+    expect(await k.accept(a!, x.id)).toMatchObject({ status: 409 });
+    await k.run();
+    expect(await k.get(x.id)).toMatchObject({ status: 'new', hazard: 'gas', dispatch: null });
+    expect(await k.pending(x.id)).toEqual([]);
+  });
+});

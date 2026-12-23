@@ -115,6 +115,24 @@ describe.skipIf(!url)('отключение меняется по ходу ра�
     await k.ok('lead', 'POST', `/outages/${water.id}/terms`, { plannedEndAt: at(120) });
   });
 
+  it('к ждущей проверки заявке житель дописал про газ — связь снята, аварийный порядок, отключением не закрыть', async () => {
+    await k.sql(`update core.outages set planned_end_at = now() - interval '5 minutes' where id = $1`, [water.id]);
+    const p = new Resident();
+    await p.text('Выдуманная 15 кв 5, нет воды');
+    await p.finish();
+    const add = `add:${(await p.tasks())[0].number}`;
+    await p.press(add);
+    expect(await p.text('Когда починят?')).toContain('Добав');
+    expect((await p.tasks())[0]).toMatchObject({ outage: { link: 'check' }, hazard: null });
+    await p.press(add);
+    await p.text('В подъезде пахнет газом');
+    const [task] = await p.tasks();
+    expect(task).toMatchObject({ status: 'new', hazard: 'gas', outage: null, attentionReason: null });
+    const r = await k.ok('disp', 'POST', `/outages/${water.id}/tasks`, { taskIds: [task.id], note: 'Воду дали' });
+    expect(r.items).toMatchObject([{ linked: false, code: 'hazard_open' }]);
+    await k.ok('lead', 'POST', `/outages/${water.id}/terms`, { plannedEndAt: at(120) });
+  });
+
   it('отключение подтвердили, пока житель оформлял заявку, — она уходит на проверку, а после подтверждения житель узнаёт', async () => {
     const p = new Resident();
     expect(await p.text('Выдуманная 16 кв 3, нет воды')).toContain('телефон');

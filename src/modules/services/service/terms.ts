@@ -1,4 +1,6 @@
 // Общие правила любого назначения: срок, основание, запрет менять свои права.
+import { dbNow } from '../../../db/clock.ts';
+import type { Queryable } from '../../../db/pool.ts';
 import { badRequest, HttpError } from '../../../http/errors.ts';
 
 /** Запас на медленную связь: начало «сейчас» с телефона не считается прошлым. */
@@ -11,8 +13,9 @@ export function reasonOf(raw: string): string {
   return reason;
 }
 
-export function period(s: { startsAt?: string; endsAt?: string }): { startsAt: string; endsAt: string | null } {
-  const now = Date.now();
+/** Срок назначения. Начало не указано — сейчас по часам базы: ими же проверяется, действует ли назначение. */
+export async function period(db: Queryable, s: { startsAt?: string; endsAt?: string }): Promise<{ startsAt: string; endsAt: string | null }> {
+  const now = Date.parse(await dbNow(db));
   const start = s.startsAt ? Date.parse(s.startsAt) : now;
   if (start < now - LATE) throw badRequest('Назначить задним числом нельзя');
   const end = s.endsAt ? Date.parse(s.endsAt) : null;

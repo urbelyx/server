@@ -1,5 +1,6 @@
 // «Возможная авария»: много обращений по одному дому за короткое время.
 import type { Queryable } from '../../../db/pool.ts';
+import type { HazardKind } from '../../hazard/index.ts';
 
 export interface HouseRequest {
   id: string;
@@ -67,6 +68,22 @@ export async function joinConfirmed(db: Queryable, taskId: string, houseId: stri
      update core.tasks t set emergency_group = a.id, updated_at = now() from a
      where t.id = $1 and t.emergency_group is null and not t.quiet returning a.id as "group"`, [taskId, houseId]);
   return rows[0]?.group ?? null;
+}
+
+/**
+ * В открытой задаче появилась новая опасность. Если её аварию уже приняли или подтвердили, те люди знают о другой беде:
+ * задача выходит в свою группу, и о ней сообщит новый сигнал. Непринятый сигнал и так повторяется — его ступени не сбиваем.
+ * О той же опасности, что уже есть у соседей по группе, второй раз не сообщаем (кроме опасности для людей).
+ */
+export async function setDanger(db: Queryable, taskId: string, danger: HazardKind, stored: HazardKind): Promise<void> {
+  await db.query(
+    `update core.tasks t set hazard = $3, updated_at = now(), emergency_group = case when exists (
+         select 1 from core.signals s where s.kind = 'emergency' and s.ended_at is null and (s.accepted_by is not null or s.confirmed_at is not null)
+           and s.subject_id = coalesce(t.emergency_group, t.id))
+       and ($2 in ('trapped', 'medical', 'lift_trapped') or not exists (
+         select 1 from core.tasks y where y.emergency_group = t.emergency_group and y.id <> t.id and y.hazard = $2))
+       then gen_random_uuid() else t.emergency_group end
+     where t.id = $1`, [taskId, danger, stored]);
 }
 
 /** Пометить задачи одной группой; открытые поднять не ниже начальника службы (уровень 2). */

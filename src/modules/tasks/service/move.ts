@@ -7,6 +7,7 @@ import type { Principal } from '../../rights/index.ts';
 import type { WorkType } from '../../worktypes/index.ts';
 import { setFormerAssignee } from '../repo/handovers.ts';
 import * as repo from '../repo/tasks.ts';
+import { newDanger, raiseDanger } from './danger.ts';
 import { deliveryOf } from './deliver.ts';
 import { isUrgent, restartDispatch } from './dispatch.ts';
 
@@ -24,13 +25,18 @@ export async function moveToService(db: PoolClient, me: Principal, task: repo.Ta
   await repo.setTransfer(db, task.id, {
     serviceId: m.service.id, workTypeId: m.workType?.id ?? task.workTypeId, title: m.workType?.title ?? task.title, dueAt: task.dueAt, ...d, reason: m.reason,
   });
+  // Новый вид работ сам может быть опасным («Запах газа»): тогда аварийный порядок, без подбора.
+  const danger = m.workType ? newDanger(task, { title: m.workType.title }) : null;
+  if (danger) await raiseDanger(db, task, danger, me.userId);
+  const dispatch = d.dispatch && !danger;
   const details = {
+    ...(danger ? { hazard: danger } : {}),
     from: task.status, to: d.status, fromServiceId: task.serviceId, serviceId: m.service.id, assigneeId: d.assigneeId,
-    workTypeId: m.workType?.id ?? null, handoverId: m.handoverId, ...(d.dispatch ? { dispatch: true } : {}),
+    workTypeId: m.workType?.id ?? null, handoverId: m.handoverId, ...(dispatch ? { dispatch } : {}),
   };
   const entry = { orgId: me.orgId, actorId: me.userId, objectType: 'task', objectId: task.id };
   await record(db, { ...entry, action: 'tasks.transfer', details });
-  await restartDispatch(db, me.orgId, me.userId, task.id, d.dispatch && !isUrgent(task));
+  await restartDispatch(db, me.orgId, me.userId, task.id, dispatch && !isUrgent(task));
   if (m.handoverId) {
     await setFormerAssignee(db, m.handoverId, task.assigneeId);
     if (task.assigneeId && task.assigneeId !== d.assigneeId) {

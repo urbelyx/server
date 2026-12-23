@@ -8,6 +8,8 @@ import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
+import { newDanger, raiseDanger } from './danger.ts';
+import { joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { closeOpen } from './handover-note.ts';
 import { placeFor, type Place } from './insert.ts';
 import { deliveryOf } from './deliver.ts';
@@ -46,15 +48,14 @@ async function serviceAfterMove(db: PoolClient, task: repo.Task, houseId: string
 
 export async function edit(db: PoolClient, me: Principal, id: string, input: EditInput): Promise<repo.Task> {
   if (input.address === undefined && input.description === undefined) throw badRequest('Нечего менять: нужен адрес или описание');
+  const given = input.address?.houseId;
+  const target = input.address ? (given ? await canonicalHouseId(db, given) : await resolveHouse(db, input.address.text)) : null;
+  // Правка может назвать опасность или снять связь с отключением: дома занимаются раньше задачи — в том же порядке, что у нового обращения.
+  await lockHousesForRecheck(db, [(await repo.getTask(db, id))?.address.houseId ?? null, target ?? null]);
   const task = await lockVisible(db, me, id, input.expectedVersion);
   ensure(me, 'tasks.assign', task);
   if (!OPEN.includes(task.status)) throw conflict(`Задача ${statusRu(task.status)} — исправить нельзя`, 'task_closed');
-  let address = task.address;
-  if (input.address) {
-    const given = input.address.houseId;
-    const houseId = given ? await canonicalHouseId(db, given) : await resolveHouse(db, input.address.text);
-    address = { ...input.address, houseId };
-  }
+  const address = input.address ? { ...input.address, houseId: target } : task.address;
   const description = input.description === undefined ? task.description : (input.description?.trim() || null);
   const changes: { field: string; from: string | null; to: string | null }[] = [];
   if (addressLine(address) !== addressLine(task.address) || (address.houseId ?? null) !== (task.address.houseId ?? null)) {
@@ -64,22 +65,30 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
   if (!changes.length) return task;
   const moved = (address.houseId ?? null) !== (task.address.houseId ?? null);
   const place = moved ? await serviceAfterMove(db, task, address.houseId ?? null) : null;
+  const danger = newDanger(task, { description });
   await repo.setTextFields(db, id, address, description);
+  if (danger) await raiseDanger(db, task, danger, me.userId);
+  const urgent = danger !== null || isUrgent(task);
   let assigneeId: string | null = null;
   let service = place?.service;
-  if (needsRematch(task, address, description)) {
-    ({ service, assigneeId } = await rematch(db, me, task, address, description));
+  const waiting = needsRematch(task, address, description);
+  if (waiting) {
+    ({ service, assigneeId } = await rematch(db, me, { ...task, hazard: danger ?? task.hazard }, address, description));
   } else if (place) {
     if (place.service.id !== task.serviceId) await closeOpen(db, me, id);
     const d = await deliveryOf(db, place.service, place.attention);
     await repo.setService(db, id, place.service.id, d);
     assigneeId = d.assigneeId;
-    await restartDispatch(db, me.orgId, me.userId, id, d.dispatch && !isUrgent(task));
-  } else if (task.dispatch && (moved || address.text !== task.address.text)) {
+    await restartDispatch(db, me.orgId, me.userId, id, d.dispatch && !urgent);
+  } else if (task.dispatch && !urgent && (moved || address.text !== task.address.text)) {
     // Другой дом — другая работа: согласившийся на прежний адрес должен решить заново. Квартира и текст подбор не меняют.
     await restartDispatch(db, me.orgId, me.userId, id, true);
   }
-  const details = { changes, ...(service && service.id !== task.serviceId ? { fromServiceId: task.serviceId, serviceId: service.id, assigneeId } : {}) };
+  const details = {
+    changes, ...(danger ? { hazard: danger } : {}),
+    ...(service && service.id !== task.serviceId ? { fromServiceId: task.serviceId, serviceId: service.id, assigneeId } : {}),
+  };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });
+  if (danger && !moved && !waiting && task.address.houseId) await joinAfterClassify(db, me.orgId, me.userId, id, task.address.houseId);
   return (await repo.getTask(db, id))!;
 }
