@@ -78,7 +78,7 @@ describe.skipIf(!url)('бот и дом другой организации', ()
     expect(all.join()).not.toMatch(/выполнена|Оцените/);
     const task = await last();
     expect(task).toMatchObject({ status: 'closed', resolution_kind: 'contacts_given', needs_attention: false });
-    const { rows } = await t.admin.query(`select kind, phone, created_by from core.task_handovers where task_id = $1`, [task.id]);
+    const { rows } = await t.admin.query(`select kind, phone, created_by from core.partner_referrals where task_id = $1`, [task.id]);
     expect(rows).toEqual([{ kind: 'contacts', phone: '0-00-02', created_by: null }]);
     // Второй раз о закрытии не пишем.
     expect(await withOrg(t.appPool, orgId, (db) => notifyStatuses(db, orgId))).toBe(0);
@@ -97,7 +97,7 @@ describe.skipIf(!url)('бот и дом другой организации', ()
     const d = (await admin('POST', '/people', { name: 'Тест Диспетчер', roles: ['dispatcher'], memberships: [] })).body.id;
     await t.api.enroll('admin', d, 'disp');
     const task = await last();
-    expect((await t.api.call('disp', 'POST', `/tasks/${task.id}/handover`, { kind: 'contacts', partnerId })).status).toBe(200);
+    expect((await t.api.call('disp', 'POST', `/tasks/${task.id}/referral`, { kind: 'contacts', partnerId })).status).toBe(200);
     await withOrg(t.appPool, orgId, (db) => notifyStatuses(db, orgId));
     const text = (await replies()).join();
     expect(text).toContain('0-00-02');

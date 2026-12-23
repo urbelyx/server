@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import type { ResolutionKind } from '../repo/tasks.ts';
 import * as actions from '../service/actions.ts';
-import { handOver, type HandoverInput } from '../service/handover.ts';
+import { refer, type ReferralInput } from '../service/referral.ts';
 import { history } from '../service/history.ts';
 import { reassign, type ReassignInput } from '../service/reassign.ts';
 import { addProgress, listNotes } from '../service/notes.ts';
@@ -29,8 +29,8 @@ export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
     acting(ctx, req, `resolve:${req.params.taskId}`, (db, me) =>
       actions.resolve(db, me, req.params.taskId, req.body.kind, req.body.note, req.body.expectedVersion)),
   );
-  app.post<{ Params: Tid; Body: HandoverInput }>('/tasks/:taskId/handover', opts('handOverTask'), async (req) =>
-    acting(ctx, req, `handover:${req.params.taskId}`, (db, me) => handOver(db, me, req.params.taskId, req.body)),
+  app.post<{ Params: Tid; Body: ReferralInput }>('/tasks/:taskId/referral', opts('referTask'), async (req) =>
+    acting(ctx, req, `referral:${req.params.taskId}`, (db, me) => refer(db, me, req.params.taskId, req.body)),
   );
   app.post<{ Params: Tid; Body: TransferInput }>('/tasks/:taskId/transfer', opts('transferTask'), async (req) =>
     acting(ctx, req, `transfer:${req.params.taskId}`, (db, me) => transfer(db, me, req.params.taskId, req.body)),

@@ -53,7 +53,7 @@ export async function taskBriefs(db: PoolClient, ids: string[]): Promise<TaskBri
   if (ids.length === 0) return [];
   const { rows } = await db.query<TaskBrief>(
     `select id, number::int as number, title, status, resolution_kind as resolution, address->>'text' as "addressText",
-       (select p.title from core.task_handovers h join core.partner_orgs p on p.id = h.partner_id where h.task_id = core.tasks.id) as "partnerTitle"
+       (select p.title from core.partner_referrals h join core.partner_orgs p on p.id = h.partner_id where h.task_id = core.tasks.id) as "partnerTitle"
      from core.tasks where id = any($1::uuid[])`,
     [ids],
   );

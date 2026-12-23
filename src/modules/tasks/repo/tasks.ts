@@ -1,6 +1,6 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { FIELD_WORK_JSON } from './field-work.ts';
-import { EXTERNAL_ROUTE, HANDOVER_JSON } from './handovers.ts';
+import { EXTERNAL_ROUTE, REFERRAL_JSON } from './referrals.ts';
 import type { TaskStatus } from '../service/rules.ts';
 
 export interface TaskAddress {
@@ -56,7 +56,7 @@ export interface Task {
   createdAt: string;
   closedAt: string | null;
   fieldWork: unknown;
-  handover: unknown;
+  referral: unknown;
   /** Кому звонок передала внешняя система: факт, а не признак аварии. */
   externalRoute: string | null;
 }
@@ -78,14 +78,14 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   external_state as "externalState", result_note as "resultNote", resolution_kind as resolution,
   cancel_reason as "cancelReason", return_reason as "returnReason", transfer_reason as "transferReason",
   created_at as "createdAt", closed_at as "closedAt", ${FIELD_WORK_JSON} as "fieldWork",
-  ${HANDOVER_JSON} as handover, ${EXTERNAL_ROUTE} as "externalRoute"
+  ${REFERRAL_JSON} as referral, ${EXTERNAL_ROUTE} as "externalRoute"
   from core.tasks`;
 
 export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
   | 'emergencyGroup' | 'quiet' | 'residentWaiting' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'cancelReason'
-  | 'returnReason' | 'transferReason' | 'fieldWork' | 'handover' | 'externalRoute'
+  | 'returnReason' | 'transferReason' | 'fieldWork' | 'referral' | 'externalRoute'
 > & {
   createdAt: string;
   aiCreated?: boolean;

@@ -35,7 +35,7 @@ function check(i: AgreementInput): void {
   if (!i.basis.trim()) throw badRequest('Нужно основание договорённости');
   if (i.performer === 'partner' && i.serviceId) throw badRequest('Наша служба указывается, только если работаем мы');
   if (!i.partnerId && (i.performer !== 'us' || !i.serviceId || i.houses === 'partner')) throw badRequest('Для своих домов нужны наша служба и дома: все или по списку');
-  if (i.performer === 'us' && i.handoverAllowed) throw badRequest('Передача разрешается, только если работу делает другая организация');
+  if (i.performer === 'us' && i.referralAllowed) throw badRequest('Передача разрешается, только если работу делает другая организация');
   if ((i.houses === 'listed') !== Boolean(i.houseIds?.length)) throw badRequest('Список домов нужен только для отдельных домов');
   if (i.validTo && i.validTo < i.validFrom) throw badRequest('Окончание раньше начала');
 }
@@ -50,7 +50,7 @@ export async function create(db: PoolClient, me: Principal, i: AgreementInput): 
   if (work && (await repo.countKnown(db, 'work_types', work)) !== work.length) throw badRequest('Вид работ из списка не найден');
   const id = await repo.insertAgreement(db, me.orgId, me.userId, {
     ...i, partnerId, basis: i.basis.trim(), serviceId: i.serviceId ?? null, houseIds, workTypeIds: work, emergencyOnly: i.emergencyOnly ?? false,
-    handoverAllowed: i.handoverAllowed ?? false, validTo: i.validTo ?? null,
+    referralAllowed: i.referralAllowed ?? false, validTo: i.validTo ?? null,
   }).catch((e) => Promise.reject(fromDbError(e) ?? e));
   const details = { partnerId, performer: i.performer, serviceId: i.serviceId ?? null, houses: i.houses, validFrom: i.validFrom };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'agreements.created', objectType: 'agreement', objectId: id, details });

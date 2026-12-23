@@ -54,7 +54,7 @@ afterAll(async () => t?.close());
 const partner = (b: object) => call('admin', 'POST', '/partners', { kinds: ['house_service'], ...b });
 const create = async (houseId: string, workTypeId = id.heat) =>
   (await call('disp', 'POST', '/tasks', { workTypeId, title: 'Проверка', address: { houseId, text: 'Выдуманная' } })).body;
-const handover = (taskId: string, b: object) => call('disp', 'POST', `/tasks/${taskId}/handover`, { partnerId: id.uk, ...b });
+const referral = (taskId: string, b: object) => call('disp', 'POST', `/tasks/${taskId}/referral`, { partnerId: id.uk, ...b });
 const code = (r: { status: number; body: { code?: string } }) => [r.status, r.body.code];
 const agree = (b: object) => call('admin', 'POST', '/agreements',
   { partnerId: id.uk, performer: 'partner', houses: 'partner', basis: 'Выдуманный договор', validFrom: day(-10), ...b });
@@ -120,15 +120,15 @@ describe.skipIf(!url)('чей дом', () => {
 describe.skipIf(!url)('контакты и передача', () => {
   it('контакты — только проверенные; результат отдельный, задача закрыта не как ремонт', async () => {
     const task = await create(house.uk!);
-    expect(task).toMatchObject({ attentionReason: 'foreign_house', handover: null });
-    expect(code(await handover(task.id, { kind: 'contacts' }))).toEqual([409, 'contact_not_checked']);
+    expect(task).toMatchObject({ attentionReason: 'foreign_house', referral: null });
+    expect(code(await referral(task.id, { kind: 'contacts' }))).toEqual([409, 'contact_not_checked']);
     await call('admin', 'PATCH', `/partners/${id.uk}`, { contactChecked: true, hours: 'пн–пт' });
-    const r = await handover(task.id, { kind: 'contacts', expectedVersion: task.version });
+    const r = await referral(task.id, { kind: 'contacts', expectedVersion: task.version });
     expect(r.body).toMatchObject({
       status: 'closed', resolution: 'contacts_given', needsAttention: false,
-      handover: { kind: 'contacts', partnerTitle: 'УК «Пример»', phone: '0-00-01', acceptedBy: null, byName: 'Тест disp' },
+      referral: { kind: 'contacts', partnerTitle: 'УК «Пример»', phone: '0-00-01', acceptedBy: null, byName: 'Тест disp' },
     });
-    expect(code(await handover(task.id, { kind: 'contacts' }))).toEqual([409, 'bad_status']);
+    expect(code(await referral(task.id, { kind: 'contacts' }))).toEqual([409, 'bad_status']);
     expect((await call('disp', 'GET', '/tasks?resolution=contacts_given')).body.total).toBe(1);
     expect((await call('disp', 'GET', '/tasks?resolution=repair')).body.total).toBe(0);
   });
@@ -136,25 +136,25 @@ describe.skipIf(!url)('контакты и передача', () => {
   it('передача — только по договорённости на этот вид работ и с тем, кто принял', async () => {
     const pass = { kind: 'passed', acceptedBy: 'Выдуманный Сотрудник' };
     const task = await create(house.uk!);
-    expect(code(await handover(task.id, pass))).toEqual([409, 'no_agreement']);
-    const a = (await agree({ workTypeIds: [id.door], handoverAllowed: true })).body;
-    expect(code(await handover(task.id, pass))).toEqual([409, 'no_agreement']);
+    expect(code(await referral(task.id, pass))).toEqual([409, 'no_agreement']);
+    const a = (await agree({ workTypeIds: [id.door], referralAllowed: true })).body;
+    expect(code(await referral(task.id, pass))).toEqual([409, 'no_agreement']);
     const door = await create(house.uk!, id.door);
-    expect((await handover(door.id, { kind: 'passed' })).status).toBe(400);
-    expect((await handover(door.id, pass)).body).toMatchObject({ resolution: 'passed_to_partner', handover: { kind: 'passed', acceptedBy: 'Выдуманный Сотрудник' } });
-    const { rows } = await t.admin.query(`select details::text d from audit.journal where object_id = $1 and action = 'tasks.handover'`, [door.id]);
+    expect((await referral(door.id, { kind: 'passed' })).status).toBe(400);
+    expect((await referral(door.id, pass)).body).toMatchObject({ resolution: 'passed_to_partner', referral: { kind: 'passed', acceptedBy: 'Выдуманный Сотрудник' } });
+    const { rows } = await t.admin.query(`select details::text d from audit.journal where object_id = $1 and action = 'tasks.referral'`, [door.id]);
     expect(rows).toHaveLength(1);
     expect(rows[0].d).not.toContain('Выдуманный');
     // Договорённость закончилась вчера — передавать по ней больше нельзя.
     expect((await call('admin', 'POST', `/agreements/${a.id}/end`, { validTo: day(-2) })).body.validTo).toBe(day(-2));
-    expect(code(await handover((await create(house.uk!, id.door)).id, pass))).toEqual([409, 'no_agreement']);
+    expect(code(await referral((await create(house.uk!, id.door)).id, pass))).toEqual([409, 'no_agreement']);
   });
 
   it('«закрыть без выезда» эти результаты не ставит; возможную аварию передать нельзя', async () => {
     const task = await create(house.uk2!);
     expect((await call('disp', 'POST', `/tasks/${task.id}/resolve`, { kind: 'contacts_given', note: 'x' })).status).toBe(400);
     await t.admin.query(`update core.tasks set emergency_group = gen_random_uuid() where id = $1`, [task.id]);
-    expect(code(await handover(task.id, { kind: 'contacts' }))).toEqual([409, 'emergency_task']);
+    expect(code(await referral(task.id, { kind: 'contacts' }))).toEqual([409, 'emergency_task']);
   });
 });
 

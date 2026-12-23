@@ -9,7 +9,7 @@ export { organizationIds } from './repo/escalation.ts';
 export { createPowerTask, markPowerEntered, type PowerTaskInput } from './service/field-work.ts';
 export { checkNotice, ACTIONS as POWER_ACTIONS, type PowerKind } from './service/field-rules.ts';
 export { FIELD_WORK_JSON } from './repo/field-work.ts';
-export { giveContacts, type GivenContacts } from './service/handover.ts';
+export { giveContacts, type GivenContacts } from './service/referral.ts';
 export { taskForAction, taskToView } from './service/lookup.ts';
 export { setResidentWaiting } from './repo/tasks.ts';
 export { photosDir, readPhotoFile, removeFile, saveFile } from './service/storage.ts';

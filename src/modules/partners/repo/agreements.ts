@@ -14,7 +14,7 @@ export interface Agreement {
   houseIds: string[];
   workTypeIds: string[] | null;
   emergencyOnly: boolean;
-  handoverAllowed: boolean;
+  referralAllowed: boolean;
   basis: string;
   validFrom: string;
   validTo: string | null;
@@ -22,7 +22,7 @@ export interface Agreement {
 
 const SELECT = `select a.id, a.partner_id as "partnerId", p.title as "partnerTitle", a.performer, a.service_id as "serviceId", a.houses,
   a.house_ids as "houseIds", a.work_type_ids as "workTypeIds", a.emergency_only as "emergencyOnly",
-  a.handover_allowed as "handoverAllowed", a.basis, to_char(a.valid_from, 'YYYY-MM-DD') as "validFrom",
+  a.referral_allowed as "referralAllowed", a.basis, to_char(a.valid_from, 'YYYY-MM-DD') as "validFrom",
   to_char(a.valid_to, 'YYYY-MM-DD') as "validTo"
   from core.service_agreements a left join core.partner_orgs p on p.id = a.partner_id`;
 
@@ -47,9 +47,9 @@ export async function insertAgreement(
 ): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
     `insert into core.service_agreements (org_id, partner_id, performer, service_id, houses, house_ids, work_type_ids, emergency_only,
-       handover_allowed, basis, valid_from, valid_to, created_by)
+       referral_allowed, basis, valid_from, valid_to, created_by)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
-    [orgId, a.partnerId, a.performer, a.serviceId, a.houses, a.houseIds, a.workTypeIds, a.emergencyOnly, a.handoverAllowed,
+    [orgId, a.partnerId, a.performer, a.serviceId, a.houses, a.houseIds, a.workTypeIds, a.emergencyOnly, a.referralAllowed,
       a.basis, a.validFrom, a.validTo, by],
   );
   return rows[0]!.id;

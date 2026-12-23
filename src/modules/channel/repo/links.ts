@@ -50,7 +50,7 @@ export async function linksWithNews(db: Queryable, limit: number): Promise<NewsR
   const { rows } = await db.query<NewsRow>(
     `select l.task_id as "taskId", l.channel, l.chat_id as "chatId", l.number, t.title, t.status, t.resolution_kind as resolution,
        (select json_build_object('title', p.title, 'phone', h.phone, 'hours', h.hours)
-        from core.task_handovers h join core.partner_orgs p on p.id = h.partner_id where h.task_id = t.id) as partner
+        from core.partner_referrals h join core.partner_orgs p on p.id = h.partner_id where h.task_id = t.id) as partner
      from channel.task_links l join core.tasks t on t.id = l.task_id
      where l.notified_status not in ('closed', 'cancelled') and not t.quiet
        and t.status in ('in_progress', 'closed', 'cancelled') and t.status <> l.notified_status

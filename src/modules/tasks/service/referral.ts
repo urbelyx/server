@@ -6,13 +6,13 @@ import { contactsForHouse, houseStanding, servingAt } from '../../houses/index.t
 import { record } from '../../journal/index.ts';
 import { contactReady, getPartner, type Partner } from '../../partners/index.ts';
 import type { Principal } from '../../rights/index.ts';
-import { insertHandover } from '../repo/handovers.ts';
+import { insertReferral } from '../repo/referrals.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
 import { nextStatus } from './rules.ts';
 
-export interface HandoverInput {
+export interface ReferralInput {
   kind: 'contacts' | 'passed';
   partnerId: string;
   acceptedBy?: string;
@@ -27,34 +27,34 @@ const RESOLUTION = { contacts: 'contacts_given', passed: 'passed_to_partner' } a
 async function ensureAgreement(db: PoolClient, task: repo.Task, partnerId: string): Promise<void> {
   const houseId = task.address.houseId;
   const list = houseId ? await servingAt(db, await houseStanding(db, houseId), task.workTypeId) : [];
-  if (!list.some((a) => a.partnerId === partnerId && a.performer === 'partner' && a.handoverAllowed && !a.emergencyOnly)) {
+  if (!list.some((a) => a.partnerId === partnerId && a.performer === 'partner' && a.referralAllowed && !a.emergencyOnly)) {
     throw conflict('Нет действующей договорённости о передаче обращений по этому дому и виду работ', 'no_agreement');
   }
 }
 
 /** Когда приняли: не в будущем и не раньше самого обращения. */
-function acceptedAt(task: repo.Task, i: HandoverInput): string {
+function acceptedAt(task: repo.Task, i: ReferralInput): string {
   const at = i.acceptedAt ? new Date(i.acceptedAt) : new Date();
   if (at.getTime() > Date.now() + 60_000) throw badRequest('Время приёма не может быть в будущем');
   if (at < new Date(task.receivedAt)) throw badRequest('Обращение не могли принять раньше, чем оно поступило');
   return at.toISOString();
 }
 
-async function close(db: PoolClient, w: { orgId: string; actorId: string | null; by: string | null }, task: repo.Task, partner: Partner, i: HandoverInput) {
+async function close(db: PoolClient, w: { orgId: string; actorId: string | null; by: string | null }, task: repo.Task, partner: Partner, i: ReferralInput) {
   const passed = i.kind === 'passed';
   const status = nextStatus('resolve', task.status);
   const note = i.note?.trim() || null;
   await repo.updateTask(db, task.id, { status, resolution: RESOLUTION[i.kind], resultNote: note, closed: true, needsAttention: false });
-  await insertHandover(db, {
+  await insertReferral(db, {
     taskId: task.id, orgId: w.orgId, kind: i.kind, partnerId: partner.id, phone: partner.phone, hours: partner.hours,
     acceptedBy: passed ? i.acceptedBy!.trim() : null, acceptedAt: passed ? acceptedAt(task, i) : null, note, by: w.by,
   });
   // Кто принял — в карточке; в журнал имя чужого сотрудника не пишется.
   const details = { from: task.status, to: status, assigneeId: task.assigneeId, resolution: RESOLUTION[i.kind], partnerId: partner.id };
-  await record(db, { orgId: w.orgId, actorId: w.actorId, action: 'tasks.handover', objectType: 'task', objectId: task.id, details });
+  await record(db, { orgId: w.orgId, actorId: w.actorId, action: 'tasks.referral', objectType: 'task', objectId: task.id, details });
 }
 
-export async function handOver(db: PoolClient, me: Principal, id: string, i: HandoverInput): Promise<repo.Task> {
+export async function refer(db: PoolClient, me: Principal, id: string, i: ReferralInput): Promise<repo.Task> {
   const task = await lockVisible(db, me, id, i.expectedVersion);
   ensure(me, 'tasks.resolve', task);
   if (task.quiet) throw conflict('Задача из прошлого — только учёт: её можно отменить, но не передать', 'quiet_task');
