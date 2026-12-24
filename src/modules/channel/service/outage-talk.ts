@@ -38,7 +38,7 @@ const OVERDUE = (o: OutageInfo): Reply => reply(
 
 /** Опасность и своя поломка — обычный порядок, даже если ресурс в доме отключён. */
 export function plainFault(d: Draft): boolean {
-  return d.hazard === 'yes' || Boolean(d.aiHazard) || ownFault(d.problem) || detectHazard(normalize(d.problem)) !== null;
+  return d.hazard === 'yes' || Boolean(d.aiHazard) || ownFault(d.problem) || detectHazard(d.problem ?? '') !== null;
 }
 
 const BUTTON: Record<string, OutageAnswer> = { 'out:house': 'house', 'out:unknown': 'house', 'out:own': 'own', 'out:part': 'part' };

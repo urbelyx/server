@@ -8,7 +8,6 @@ import { addMessage, pendingStats, schedule } from '../../repo/house-chat-queue.
 import { touchChat, type HouseChatRow } from '../../repo/house-chats.ts';
 import { detectHazard } from '../hazard.ts';
 import type { ChannelEvent } from '../process.ts';
-import { normalize } from '../text.ts';
 import { prepareMessage } from './text.ts';
 
 /** Ждём, пока соседи напишут: разбор через 3 минуты после первого сообщения; опасность или много сообщений — сразу. */
@@ -37,7 +36,7 @@ export async function acceptGroupEvent(db: PoolClient, orgId: string, e: Channel
   if (!text) return;
   const key = authorKey(chat, e.sender.id);
   const queue = await pendingStats(db, chat.id, key, text);
-  const urgent = detectHazard(normalize(text)) !== null;
+  const urgent = detectHazard(text) !== null;
   if (queue.same || queue.own >= MAX_PER_AUTHOR || (queue.total >= MAX_PENDING && !urgent)) return;
   await addMessage(db, orgId, chat.id, { authorKey: key, text, sentAt: new Date(at).toISOString() });
   await schedule(db, chat.id, urgent || queue.total + 1 >= FULL_BATCH ? 0 : PAUSE_MS, urgent);

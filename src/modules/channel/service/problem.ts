@@ -1,6 +1,7 @@
 // Вид неисправности по словам жителя. Один вид — уверенно; несколько или ни одного — вид не определён (решит диспетчер).
 // Текст можно давать как есть: по запятым видно, что «запах газа устранили, дверь скрипит» — о двери.
-import { dangerTopics, detectHazard, namesDanger } from './hazard.ts';
+import { detectHazard, namesDanger } from './hazard.ts';
+import { hintsTrouble, saidDangers } from '../../hazard/index.ts';
 import { normalize } from './text.ts';
 import { ALL_CLEAR, ALL_CLEAR_CONTRAST, PROBLEM_CUES, PROBLEM_KINDS, type ProblemKind } from './problem-words.ts';
 
@@ -12,7 +13,7 @@ const METERS = /водосчетчик\p{L}*|счетчик\p{L}*\s+(?:на\s+)?
 function matches(text: string): ProblemKind[] {
   const n = normalize(text);
   const noMeters = n.replace(METERS, ' ');
-  const danger = new Set<ProblemKind>(dangerTopics(text));
+  const danger = new Set<string>(saidDangers(text));
   const named = (k: ProblemKind) => (k === 'gas' || k === 'explosion' ? danger.has(k) : PROBLEM_KINDS[k].re.test(WATER_KINDS.has(k) ? noMeters : n));
   const out = (Object.keys(PROBLEM_KINDS) as ProblemKind[]).filter(named);
   const drop = (k: ProblemKind) => out.includes(k) && out.splice(out.indexOf(k), 1);
@@ -44,7 +45,7 @@ export function problemKind(text: string): ProblemKind | null {
 /** Похоже на описание неисправности (вид может быть не определён). Слова об опасности — всегда: «пожар», «дымит». */
 export function looksLikeProblem(text: string): boolean {
   const n = normalize(text);
-  return !isAllClear(text) && (matches(text).length > 0 || PROBLEM_CUES.test(n) || detectHazard(n) !== null);
+  return !isAllClear(text) && (matches(text).length > 0 || PROBLEM_CUES.test(n) || detectHazard(text) !== null || hintsTrouble(text));
 }
 
 export function kindTitle(kind: ProblemKind | null): string {

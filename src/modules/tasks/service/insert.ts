@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 import { badRequest, conflict, fromDbError } from '../../../http/errors.ts';
 import { markOf, passReports, reportDangers, touch, type Source } from '../../dangers/index.ts';
-import { detectHazards, normalize, saidMentions, worsens, type HazardKind, type Mention } from '../../hazard/index.ts';
+import { detectHazards, saidMentions, worsens, type HazardKind, type Mention } from '../../hazard/index.ts';
 import { canonicalHouseId, isAreaService, placeOfHouse, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { getDefaultService, getService, type Service } from '../../services/index.ts';
@@ -105,7 +105,7 @@ export interface Planned {
 function mentionsOf(p: Planned): Mention[] {
   if (p.ownWork || p.finalStatus) return [];
   const said = saidMentions(p.originalText ?? p.description ?? '');
-  const topic = detectHazards(normalize(p.originalTopic ?? p.title)).filter((k) => !said.some((m) => m.kind === k));
+  const topic = detectHazards(p.originalTopic ?? p.title).filter((k) => !said.some((m) => m.kind === k));
   const found: Mention[] = [...said, ...topic.map((kind) => ({ kind, place: null, also: false }))];
   if (!found.length && p.hazard) return [{ kind: p.hazard, place: null, also: false }];
   return found.filter((m) => !p.carries?.dangers.some((d) => d.kind === m.kind));

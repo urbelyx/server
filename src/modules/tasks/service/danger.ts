@@ -6,10 +6,10 @@ import {
   type Source,
 } from '../../dangers/index.ts';
 import {
-  ABOUT_PEOPLE, detectHazards, HAZARD_ORDER, newMentions, normalize, saidDangers, saidMentions, worsens, type HazardKind, type Mention,
+  ABOUT_PEOPLE, detectHazards, HAZARD_ORDER, joinedMentions, newMentions, saidDangers, saidMentions, worsens, type HazardKind, type Mention,
 } from '../../hazard/index.ts';
 import { allowsService, type Principal } from '../../rights/index.ts';
-import { dangerState, everNamed, lockSubject, lockTasks, markDanger, neighbours, setHazard } from '../repo/dangers.ts';
+import { dangerState, everNamed, lockSubject, lockTasks, markDanger, neighbours, recentWords, setHazard } from '../repo/dangers.ts';
 import { emergencyActive } from '../repo/emergency.ts';
 import { getTaskForUpdate, type Task } from '../repo/tasks.ts';
 import { closeDispatch } from './dispatch.ts';
@@ -51,8 +51,8 @@ export function dangerOf(list: Pick<Reported, 'id' | 'kind' | 'alert'>[]): Dange
   return { hazard: formerKind(main), dangers: formerKinds(kinds), dangerIds: list.map((d) => d.id), dangerKinds: kinds };
 }
 
-function sayingOf(task: Task, next: Words, known: HazardKind[]): Saying {
-  const mentions: Mention[] = saidMentions(next.said ?? '', known);
+function sayingOf(task: Task, next: Words, known: HazardKind[], earlier: string[]): Saying {
+  const mentions: Mention[] = [...saidMentions(next.said ?? '', known), ...joinedMentions(earlier, next.said ?? '')];
   let worse = worsens(next.said ?? null);
   // Работу, которую организация выдала сама, своим же описанием аварией не делаем.
   if (!task.fieldWork) {
@@ -62,8 +62,8 @@ function sayingOf(task: Task, next: Words, known: HazardKind[]): Saying {
       worse ||= worsens(next.description, before);
     }
     if (next.title !== undefined) {
-      const had = detectHazards(normalize(task.title));
-      const named = detectHazards(normalize(next.title)).filter((k) => !had.includes(k) && !mentions.some((m) => m.kind === k));
+      const had = detectHazards(task.title);
+      const named = detectHazards(next.title).filter((k) => !had.includes(k) && !mentions.some((m) => m.kind === k));
       mentions.push(...named.map((kind) => ({ kind, place: null, also: false })));
     }
   }
@@ -105,7 +105,8 @@ async function knownInAlarm(db: PoolClient, task: Task, fresh: string[]): Promis
  */
 export async function noticeDanger(db: PoolClient, task: Task, next: Words, keepVersion = false): Promise<Danger | null> {
   if (task.quiet) return null;
-  const saying = sayingOf(task, next, await knownOf(db, task, next.near));
+  const earlier = next.said?.trim() ? await recentWords(db, task.id, next.said) : [];
+  const saying = sayingOf(task, next, await knownOf(db, task, next.near), earlier);
   if (!saying.mentions.length) return null;
   const s = await dangerState(db, task.id);
   const reported = await reportDangers(db, task, saying);

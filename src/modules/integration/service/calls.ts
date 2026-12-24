@@ -1,6 +1,6 @@
 // Приём обращений из журнала звонков внешней системы: каждое обращение — своя задача ядра или оповещение по дому; склейки нет.
 import type { PoolClient } from 'pg';
-import { detectHazard, normalize } from '../../hazard/index.ts';
+import { detectHazard } from '../../hazard/index.ts';
 import { houseByExternal, resolveHouse } from '../../houses/index.ts';
 import { noticeFromSource } from '../../notices/index.ts';
 import { callComplaint, isPlannedNotice, matchOutage } from '../../outages/index.ts';
@@ -56,7 +56,7 @@ async function toNotice(db: PoolClient, w: Who, c: Call, title: string, houseId:
  */
 async function outageFor(db: PoolClient, w: Who, c: Call, wt: WorkType | null, houseId: string | null) {
   const topic = c.topicText ?? c.topicCode;
-  if (!houseId || detectHazard(normalize(c.text)) || detectHazard(normalize(topic))) return null;
+  if (!houseId || detectHazard(c.text ?? '') || detectHazard(topic)) return null;
   const resources = callComplaint({ topic, workType: wt?.title, hint: w.hints.get(c), text: c.text ?? null });
   if (!resources) return null;
   let first: { id: string; overdue: boolean } | null = null;
@@ -92,7 +92,7 @@ async function acceptCall(db: PoolClient, w: Who, c: Call): Promise<Outcome> {
   // Плановые отключения учётная система ведёт обычными темами: узнаём их по словам, жалобы остаются заявками.
   const planned = Boolean(wt?.notification) || isPlannedNotice(c.topicText ?? c.topicCode, c.text ?? null);
   // Названа опасность — это заявка, даже среди слов о плановых работах: черновик оповещения никого не позовёт.
-  const danger = detectHazard(normalize(c.text)) !== null;
+  const danger = detectHazard(c.text ?? '') !== null;
   // Обращение, уже ставшее задачей или оповещением, своим видом не меняется; опасность, дописанная к оповещению, заводит заявку.
   const over = c.state === 'finished' || c.state === 'cancelled';
   const asNotice = existing ? existing.taskId === null && (!danger || over) : planned && !danger;

@@ -1,15 +1,13 @@
 // Упоминания опасности в словах людей о заявке, которая уже есть: что сказано заново, а что только исправлено.
 // Неясно — считаем, что опасность есть: решит человек.
-import { detectHazards, withoutDenied, type HazardKind } from './hazard.ts';
+import { detectHazards, KINDS, type HazardKind } from './hazard.ts';
 import { isSameWord, normalize } from './normalize.ts';
-import { placesIn, type DangerPlace } from './place.ts';
+import { placesIn, samePlace, type DangerPlace } from './place.ts';
+import { withoutTwins } from './signs.ts';
 import * as w from './mention-words.ts';
 
 /** От самой опасной; «reported» — житель сказал, что опасно, без уточнения. */
-export const HAZARD_ORDER: HazardKind[] = [
-  'gas', 'carbon_monoxide', 'trapped', 'medical', 'fire', 'collapse', 'electric_water', 'electricity', 'burst', 'explosion', 'falling', 'open_shaft', 'flood',
-  'lift_trapped', 'reported',
-];
+export const HAZARD_ORDER: HazardKind[] = [...KINDS, 'reported'];
 
 /** О людях: в другой заявке это может быть другой человек. То же — в справочнике core.danger_kinds. */
 export const ABOUT_PEOPLE: HazardKind[] = ['trapped', 'medical', 'lift_trapped', 'reported'];
@@ -24,10 +22,10 @@ const sentencesOf = (text: string) =>
   text.replace(w.SHORT_FORMS, '$1 ').split(/(?<=[.!?;])\s*|\n+/u).filter((s) => normalize(s));
 
 /** Опасности, о которых в предложении сказано, что их больше нет: «запах газа устранён», «утечки газа не обнаружено». */
-function finished(sentence: string, all: string): Set<HazardKind> {
+function finished(sentence: string): Set<HazardKind> {
   const n = normalize(sentence);
   const over = new Set<HazardKind>();
-  if (sentence.includes('?') || w.UNSURE.test(n) || w.AGAIN.test(normalize(all))) return over;
+  if (sentence.includes('?') || w.UNSURE.test(n)) return over;
   for (const { kind, noun, absent } of w.FINISHED) {
     if (absent?.test(n)) over.add(kind);
     // Знаки препинания важны: «запах газа, устранили засор» — газ никто не устранял.
@@ -36,6 +34,17 @@ function finished(sentence: string, all: string): Set<HazardKind> {
   }
   return over;
 }
+
+/** Предложения текста и что в каждом закончено. «Опять», «сильнее» где угодно в тексте — ничего не закончено. */
+interface Told {
+  list: string[];
+  over: Set<HazardKind>[];
+}
+const told = (text: string): Told => {
+  const list = sentencesOf(text);
+  const again = w.AGAIN.test(normalize(text));
+  return { list, over: list.map((s) => (again ? new Set<HazardKind>() : finished(s))) };
+};
 
 /** Опасность назвали законченной, но в других словах её признак остался: «устранена на 1 этаже, на 3 этаже запах». */
 function remaining(sentence: string, over: Set<HazardKind>): HazardKind[] {
@@ -47,15 +56,16 @@ function remaining(sentence: string, over: Set<HazardKind>): HazardKind[] {
 }
 
 /** Виды опасности в предложении. known — о чём по заявке уже говорили: тогда и «снова пахнет» без слова «газ» понятно. */
-function kindsIn(sentence: string, all: string, known: HazardKind[]): HazardKind[] {
+function kindsIn({ list, over: overs }: Told, at: number, known: HazardKind[]): HazardKind[] {
+  const sentence = list[at]!;
   const n = normalize(sentence);
-  const over = finished(sentence, all);
+  const over = overs[at]!;
   // «На 1 этаже не пахнет, на 3 пахнет»: отрицание снимает только свои слова.
   const rest = n.replace(new RegExp(w.DENIED, 'gu'), ' ');
   const present = (w.AGAIN.test(n) && rest === n) || (w.NOW.test(rest) && !w.OTHER_SMELL.test(n));
   const back = present ? known.filter((k) => w.SIGNS[k]?.test(rest)) : [];
-  const overAll = new Set(sentencesOf(all).flatMap((s) => [...finished(s, all)]));
-  return ordered([...detectHazards(n).filter((k) => !over.has(k)), ...back, ...remaining(sentence, overAll)]);
+  const overAll = new Set(overs.flatMap((o) => [...o]));
+  return withoutTwins(ordered([...detectHazards(sentence).filter((k) => !over.has(k)), ...back, ...remaining(sentence, overAll)]));
 }
 
 interface Unit {
@@ -65,21 +75,22 @@ interface Unit {
 
 /** Куски текста, в которых названа опасность: предложение, а если она видна только из соседних — оба вместе, иначе весь текст. */
 function unitsOf(text: string, known: HazardKind[]): Unit[] {
-  const list = sentencesOf(text);
-  const units: Unit[] = list.map((s) => ({ text: s, kinds: kindsIn(s, text, known) }));
+  const all = told(text);
+  const { list, over } = all;
+  const units: Unit[] = list.map((s, i) => ({ text: s, kinds: kindsIn(all, i, known) }));
   const pairs = list.slice(1).map((s, i): Unit => {
-    const alone = new Set([...units[i]!.kinds, ...units[i + 1]!.kinds, ...finished(list[i]!, text), ...finished(s, text)]);
-    return { text: `${list[i]!} ${s}`, kinds: detectHazards(normalize(`${list[i]!} ${s}`)).filter((k) => !alone.has(k)) };
+    const alone = new Set([...units[i]!.kinds, ...units[i + 1]!.kinds, ...over[i]!, ...over[i + 1]!]);
+    return { text: `${list[i]!} ${s}`, kinds: detectHazards(`${list[i]!} ${s}`).filter((k) => !alone.has(k)) };
   });
   const found = [...units, ...pairs].filter((u) => u.kinds.length);
-  const seen = new Set([...found.flatMap((u) => u.kinds), ...list.flatMap((s) => [...finished(s, text)])]);
-  const whole = detectHazards(normalize(text)).filter((k) => !seen.has(k));
+  const seen = new Set([...found.flatMap((u) => u.kinds), ...over.flatMap((o) => [...o])]);
+  const whole = detectHazards(text).filter((k) => !seen.has(k));
   return whole.length ? [...found, { text, kinds: whole }] : found;
 }
 
 /** Новое сообщение (житель, исполнитель, причина): каждая названная опасность — новое упоминание, даже теми же словами. */
 export function saidDangers(text: string, known: HazardKind[] = []): HazardKind[] {
-  return ordered(unitsOf(text, known).flatMap((u) => u.kinds));
+  return withoutTwins(ordered(unitsOf(text, known).flatMap((u) => u.kinds)));
 }
 
 /** Опасность и место, если его назвали. */
@@ -94,7 +105,7 @@ export interface Mention {
 function placesOf(u: Unit, kind: HazardKind): (DangerPlace | null)[] {
   const all = placesIn(u.text);
   if (u.kinds.length === 1 || all.length < 2) return all;
-  const own = u.text.split(w.CLAUSES).filter((c) => detectHazards(normalize(c)).includes(kind as never));
+  const own = u.text.split(w.CLAUSES).filter((c) => detectHazards(c).includes(kind as never));
   return placesIn(own.join(', '));
 }
 
@@ -111,12 +122,26 @@ function mentionsOf(units: Unit[], text: string): Mention[] {
     const places = placesOf(u, kind);
     return (places.length ? places : [apart]).map((place): Mention => ({ kind, place, also: w.ALSO.test(normalize(u.text)) }));
   }));
-  const seen = new Map(list.map((m) => [JSON.stringify([m.kind, m.place]), m]));
+  // «Прорвало трубу. Хлещет кипяток»: одно событие в двух предложениях. В разных местах — разные.
+  const twin = (m: Mention) => !withoutTwins([m.kind, ...list.filter((x) => !x.place || !m.place || samePlace(x.place, m.place)).map((x) => x.kind)]).includes(m.kind);
+  const seen = new Map(list.filter((m) => !twin(m)).map((m) => [JSON.stringify([m.kind, m.place]), m]));
   return [...seen.values()].sort((a, b) => HAZARD_ORDER.indexOf(a.kind) - HAZARD_ORDER.indexOf(b.kind));
 }
 
 /** То же, что saidDangers, но с местом: одна опасность в двух местах — два упоминания. */
 export const saidMentions = (text: string, known: HazardKind[] = []): Mention[] => mentionsOf(unitsOf(text, known), text);
+
+/**
+ * Опасность, видная только вместе с недавними словами о той же заявке: «опять течёт», потом «прямо на щиток». Что было видно раньше или
+ * видно в новых словах самих по себе, сюда не входит. earlier — от первых к последним.
+ */
+export function joinedMentions(earlier: string[], said: string): Mention[] {
+  if (!earlier.length || !said.trim()) return [];
+  const had = new Set([...saidDangers(earlier.join('\n')), ...saidDangers(said)]);
+  const joined = withoutTwins(ordered([...had, ...saidDangers([...earlier, said].join('\n'))])).filter((k) => !had.has(k));
+  const place = placeApart(said) ?? (placesIn(said).length === 1 ? placesIn(said)[0]! : null);
+  return joined.map((kind) => ({ kind, place, also: false }));
+}
 
 const worseIn = (text: string | null): string[] => (text ? [...normalize(text).replace(w.NOT_WORSE, ' ').matchAll(w.WORSE)].map((m) => m[0]) : []);
 
@@ -126,20 +151,6 @@ export function worsens(text: string | null, before: (string | null)[] = []): bo
   const times = (list: string[], x: string) => list.filter((y) => y === x).length;
   const now = worseIn(text);
   return now.some((x) => times(now, x) > Math.max(0, ...had.map((h) => times(h, x))));
-}
-
-/**
- * Слова без того, чего уже нет: «газом не пахнет» и «запах газа устранили» убраны, остальное на месте. Для правил, которые узнают
- * опасность по теме обращения, — чтобы отрицание они понимали так же.
- */
-export function withoutOver(text: string): string {
-  const left = sentencesOf(text).map((s) => {
-    const over = finished(s, text);
-    const gone = w.FINISHED.filter((f) => over.has(f.kind)).flatMap((f) => [...f.noun, ...(f.absent ? [f.absent] : [])]);
-    // Запятые важны и здесь: в «запах газа устранили, дверь скрипит» дверь к газу не относится.
-    return s.split(w.CLAUSES).map((c) => gone.reduce((t, re) => t.replace(re, ' '), normalize(c))).join(' ');
-  });
-  return withoutDenied(left.join(' '));
 }
 
 /** Говорят о продолжении: «опять пахнет», «запах ещё чувствуется», «снова пахнет газом». Опасность ли это и какая, видно рядом с прежней заявкой. */
@@ -181,7 +192,7 @@ function newUnits(before: (string | null)[], after: string | null, known: Hazard
 }
 
 export const newDangers = (before: (string | null)[], after: string | null, known: HazardKind[] = []): HazardKind[] =>
-  ordered(newUnits(before, after, known).flatMap((u) => u.kinds));
+  withoutTwins(ordered(newUnits(before, after, known).flatMap((u) => u.kinds)));
 
 /** То же с местом. */
 export const newMentions = (before: (string | null)[], after: string | null, known: HazardKind[] = []): Mention[] =>

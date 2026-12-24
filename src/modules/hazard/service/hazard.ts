@@ -1,6 +1,8 @@
 // Опасность для жизни по одному сообщению: без базы, сети и ИИ. Ответ — только осторожный совет («Если…», «Возможно…»):
 // слова жителя — не подтверждённый факт, и бот не обещает, что кто-то уже едет.
 import * as w from './hazard-words.ts';
+import { normalize } from './normalize.ts';
+import { signsIn, withoutTwins } from './signs.ts';
 
 /** Виды, которые умеет называть ядро. Названия и порядок — в справочнике core.danger_kinds (modules/dangers). */
 export type HazardKind = 'gas' | 'carbon_monoxide' | 'trapped' | 'medical' | 'fire' | 'collapse' | 'electric_water' | 'electricity' | 'burst' | 'explosion'
@@ -26,12 +28,17 @@ export const HAZARD_REPLIES: Record<Exclude<HazardKind, 'reported'>, string> = {
   flood: `Возможно, это сильный прорыв воды. Держитесь дальше от воды, если рядом розетки, провода или щиток, и не трогайте их. При угрозе жизни звоните 112. ${CALL}`,
 };
 
+/** От самого опасного. */
+export const KINDS: Exclude<HazardKind, 'reported'>[] = [
+  'gas', 'carbon_monoxide', 'trapped', 'medical', 'fire', 'collapse', 'electric_water', 'electricity', 'burst', 'explosion', 'falling', 'open_shaft', 'flood', 'lift_trapped',
+];
+
 const has = (t: string, re: RegExp) => re.test(t);
 const near = (t: string, a: RegExp, b: RegExp, win = 40) =>
   new RegExp(`(?:${a.source}).{0,${win}}(?:${b.source})|(?:${b.source}).{0,${win}}(?:${a.source})`, 'u').test(t);
 
 /** Без отрицаний: «дыма нет», «газом не пахнет». */
-export function withoutDenied(n: string): string {
+function withoutDenied(n: string): string {
   return w.NEGATED_DANGER.reduce((t, re) => t.replace(re, ' '), n);
 }
 
@@ -56,7 +63,7 @@ function medical(n: string): boolean {
 
 function fire(t: string): boolean {
   const hit = has(t, /пожар(?!н|ск)|возгора|подожгл|подожжен|подпалил|пламя|задымлен|дымит|дымится|тлеет|тлеют|воспламен/u)
-    || (has(t, /(?<![\p{L}])(?:дым|дыма|дымом|дыму)(?![\p{L}])/u) && !has(t, w.BENIGN_SMOKE))
+    || (has(t, /(?<![\p{L}])(?:дым|дыма|дымом|дыму)(?![\p{L}])/u) && !has(t, w.BENIGN_SMOKE) && !(has(t, /датчик|извещател|сигнализ/u) && !has(t, /сработал|орет|тревог/u)))
     || (has(t, /горит|горят|загорел|загорает|полыхает/u) && has(t, w.BURNABLE) && !has(t, w.BENIGN_BURNING))
     || has(t, /запах гар|пахнет гар|гарью|горелым|паленым/u)
     || near(t, /искр|коротк|замыкан/u, /дым|гар[ьи]|пламя|огон|тлеет|горит/u, 30);
@@ -64,11 +71,6 @@ function fire(t: string): boolean {
   const joking = has(t, w.FIGURATIVE_PLACE) || (has(t, w.LAUGH) && !has(t, w.BURNABLE));
   const steamOnly = has(t, /кипят|пар(?![\p{L}])|пара(?![\p{L}])|паром/u) && !has(t, /пожар|горит|гар/u);
   return !joking && !steamOnly;
-}
-
-function electricWater(n: string): boolean {
-  const t = n.replace(/водосчетчик\p{L}*|счетчик\p{L}*\s+(?:на\s+)?(?:(?:холодн|горяч)\p{L}*\s+)?вод\p{L}*|счетчик\p{L}*\s+(?:хвс|гвс)/gu, ' ');
-  return near(t, /вода|воду|воды|воде|залил|залило|затопил|затопило|течет|льется|мокр|капает|хлещет/u, /щит|щиток|электрощит|проводк|розетк|счетчик|электропровод/u);
 }
 
 function burst(n: string): boolean {
@@ -86,9 +88,12 @@ function explosion(t: string): boolean {
   return bang && !joking && !has(t, w.BENIGN_EXPLOSION) && !(has(t, w.PLUMBING) && !has(t, /газ|баллон|плит/u));
 }
 
-/** Все виды опасности в нормализованном тексте. Порядок: от самого опасного. */
-export function detectHazards(normalized: string): Exclude<HazardKind, 'reported'>[] {
-  const n = withoutDenied(normalized);
+/**
+ * Все виды опасности в тексте, от самого опасного: готовые обороты (hazard-words.ts) и признаки по смыслу (signs.ts). Текст — как написан:
+ * по запятым видно, что «розетка не работает, кран капает» — о разном.
+ */
+export function detectHazards(text: string): Exclude<HazardKind, 'reported'>[] {
+  const n = withoutDenied(normalize(text));
   if (n.length < 4) return [];
   const t = n.replace(w.THREAT_VERBS, ' ');
   const checks: [Exclude<HazardKind, 'reported'>, (s: string) => boolean, string][] = [
@@ -97,16 +102,17 @@ export function detectHazards(normalized: string): Exclude<HazardKind, 'reported
     ['trapped', trapped, n],
     ['medical', medical, n],
     ['fire', fire, t],
-    ['electric_water', electricWater, n],
     ['burst', burst, n],
     ['explosion', explosion, t],
     // Застряли в лифте без призыва о помощи: памятка, как в старом боте (общие правила выше — раньше, как там).
     ['lift_trapped', (s) => has(s, w.LIFT_TRAPPED), n],
   ];
-  return checks.filter(([, check, s]) => check(s)).map(([kind]) => kind);
+  const joking = has(n, w.FIGURATIVE_PLACE);
+  const found = new Set([...checks.filter(([, check, s]) => check(s)).map(([kind]) => kind), ...signsIn(text).filter((k) => !joking || (k !== 'fire' && k !== 'explosion'))]);
+  return withoutTwins(KINDS.filter((k) => found.has(k)));
 }
 
 /** Самый опасный вид в тексте или null. */
-export function detectHazard(normalized: string): Exclude<HazardKind, 'reported'> | null {
-  return detectHazards(normalized)[0] ?? null;
+export function detectHazard(text: string): Exclude<HazardKind, 'reported'> | null {
+  return detectHazards(text)[0] ?? null;
 }

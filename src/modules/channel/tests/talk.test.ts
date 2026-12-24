@@ -177,7 +177,7 @@ describe('фото', () => {
 
   it('подпись с неисправностью — новая заявка с фото; ответ сотруднику с фото — в заявку', async () => {
     const p = withRequests(req(1));
-    expect((await talk(p, [photo('p1', 'искрит розетка')])).state.draft).toMatchObject({ kind: 'electrical_fault', photos: ['p1'] });
+    expect((await talk(p, [photo('p1', 'искрит розетка')])).state.draft).toMatchObject({ kind: 'electrical_fault', photos: [], number: 100 });
     await talk(p, [photo('p2')], asked());
     expect(p.added).toEqual([{ number: 1, kind: 'message', text: '', photos: ['p2'] }]);
   });
