@@ -13,6 +13,7 @@ beforeAll(async () => {
   k = await Kit.create('Отчёт и опасность');
   s = new Scene(k.t);
   await s.build();
+  await k.person('duty', ['dispatcher']);
 });
 afterAll(async () => k?.close());
 
@@ -33,7 +34,7 @@ async function held() {
 }
 
 const end = async (task: Task, how: 'resolve' | 'dismiss' = 'resolve') =>
-  expect((await s.call('chief', 'POST', `/signals/${(await alarm(task)).id}/${how}`)).status).toBe(200);
+  expect((await k.end(task.id, how, {}, 'chief')).status).toBe(200);
 const accepted = async (id: string) =>
   expect(await s.act('chief', id, 'accept', {})).toMatchObject({ status: 200, body: { state: 'accepted' } });
 

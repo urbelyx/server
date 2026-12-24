@@ -64,7 +64,7 @@ const refused = async (r: { taskId: string; id: string }) => {
 const allowed = async (r: { taskId: string; id: string }) => {
   expect(await button(r)).toBe(true);
   expect((await s.act('disp', r.id, 'accept', {})).status).toBe(403);
-  expect((await assign(r.id)).body.state).toBe('recheck');
+  expect(await assign(r.id)).toMatchObject({ status: 200, body: { state: 'recheck' } });
   expect(await s.task(r.taskId)).toMatchObject({ status: 'assigned', assigneeId: s.world.w2 });
 };
 
@@ -79,9 +79,9 @@ const asUsual = async () => {
 describe.skipIf(!url)('повторная проверка: когда можно диспетчеру', () => {
   beforeEach(asUsual);
 
-  it('начальник на месте — нет', async () => refused(await report()));
+  it('[3-C1] начальник на месте — нет, 403', async () => refused(await report()));
 
-  it('начальник «не на связи», в отпуске или отключён, замены нет — можно', async () => {
+  it('[3-C2] начальник «не на связи», в отпуске или отключён, замены нет — можно', async () => {
     const offline = await report();
     await away('chief', true);
     await allowed(offline);
@@ -100,7 +100,7 @@ describe.skipIf(!url)('повторная проверка: когда можн�
     await setActive('chief', true);
   });
 
-  it.each(['deputy', 'acceptance'] as const)('начальника нет, есть замена (%s) — нет; замена тоже не на связи — можно', async (kind) => {
+  it.each(['deputy', 'acceptance'] as const)('[3-C1] начальника нет, есть замена (%s) — нет; замена тоже не на связи — можно', async (kind) => {
     await standIn(kind);
     const r = await report();
     await away('chief', true);
@@ -114,7 +114,7 @@ describe.skipIf(!url)('повторная проверка: когда можн�
 describe.skipIf(!url)('повторная проверка: свою работу не решают, решают на момент нажатия', () => {
   beforeEach(asUsual);
 
-  it('из принимающих доступен только исполнитель этой заявки: свою работу он не решает — можно', async () => {
+  it('[3-C2] из принимающих доступен только исполнитель этой заявки: свою работу он не решает — можно', async () => {
     await standIn('deputy');
     await away('chief', true);
     const r = await report('w1', 'master');
@@ -122,7 +122,7 @@ describe.skipIf(!url)('повторная проверка: свою работ�
     await allowed(r);
   });
 
-  it('из принимающих доступен только автор отчёта — можно; вернулся начальник — нет', async () => {
+  it('[3-C2] из принимающих доступен только автор отчёта — можно; вернулся начальник — нет', async () => {
     await standIn('acceptance');
     await away('chief', true);
     await allowed(await report('master', 'w1'));
@@ -131,7 +131,7 @@ describe.skipIf(!url)('повторная проверка: свою работ�
     await refused(r);
   });
 
-  it('кнопка уже видна, а начальник вернулся до нажатия — нет', async () => {
+  it('[3-C1] кнопка уже видна, а начальник вернулся до нажатия — нет', async () => {
     await away('chief', true);
     const r = await report();
     expect(await button(r)).toBe(true);

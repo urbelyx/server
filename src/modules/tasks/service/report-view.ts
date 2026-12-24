@@ -31,8 +31,11 @@ function mayRead(me: Principal, task: Task, r: repo.ReportRow): boolean {
 
 type TaskNow = Pick<Task, 'serviceId' | 'assigneeId' | 'status'>;
 
+/** Повторную проверку назначают, пока работа по заявке не закончена. */
+export const stillOpen = (task: Pick<Task, 'status'>): boolean => ['new', 'assigned', 'in_progress'].includes(task.status);
+
 const recheckable = (task: TaskNow, r: repo.ReportRow): boolean =>
-  !!r.authorOffAt && repo.WAITING.includes(r.state) && ['new', 'assigned', 'in_progress'].includes(task.status);
+  !!r.authorOffAt && repo.WAITING.includes(r.state) && stillOpen(task);
 
 export function allowedActions(me: Principal, task: TaskNow, r: repo.ReportRow, complete: boolean, acceptors: Acceptors): string[] {
   const list: string[] = [];

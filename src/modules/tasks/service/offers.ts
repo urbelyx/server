@@ -8,6 +8,7 @@ import * as repo from '../repo/offers.ts';
 import { getTask, getTaskForUpdate, updateTask, type Task } from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
+import { noticeDanger } from './danger.ts';
 import { afterAnswer, closeDispatch, dropUnfit, Round } from './dispatch.ts';
 import { mine, UnfitError, unfitNow } from './open-tasks.ts';
 import { statusRu } from './rules.ts';
@@ -74,9 +75,11 @@ export async function decline(db: PoolClient, me: Principal, id: string, a: { of
     ensureOpen(o, me);
     await repo.answerOffer(db, { id: a.offerId, status: 'declined', reason: a.reason, comment: a.comment });
     // Пояснение в журнал не пишется: в свободном тексте могут быть личные сведения.
-    const details = { personIds: [me.userId], reason: a.reason, cycle: o.dispatch.cycle };
+    // Но слова об опасности поднимают тревогу: подбор тогда закрыт, следующему заявку не предлагаем.
+    const danger = await noticeDanger(db, o.task, { said: a.comment });
+    const details = { ...(danger ?? {}), personIds: [me.userId], reason: a.reason, cycle: o.dispatch.cycle };
     await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.offer_declined', objectType: 'task', objectId: id, details });
-    await afterAnswer(new Round(db, me.orgId, new Date()), o.dispatch);
+    if (!danger) await afterAnswer(new Round(db, me.orgId, new Date()), o.dispatch);
   }
   return mine(db, me);
 }

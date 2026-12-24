@@ -127,3 +127,20 @@ describe.skipIf(!url)('часы ядра отстают от часов базы
     expect(k.sent.filter((s) => s.data.taskId === task).map((s) => s.who)).toContain('clockdep');
   });
 });
+
+describe.skipIf(!url)('свою работу не принимает никто', () => {
+  it('сделал мастер, а заявку потом записали на другого: о приёмке зовут не его, даже если больше некого', async () => {
+    const svc = (await k.call('admin', 'POST', '/services', { title: 'ЖЭУ своя работа', deliveryMode: 'manual' })).body.id;
+    await k.person('doer', ['chief'], 'chief', svc);
+    await k.person('hand', ['worker'], 'worker', svc);
+    const wt = (await k.call('admin', 'POST', '/work-types', { code: 'own', title: 'Своя работа', dueMinutes: 60, serviceId: svc })).body.id;
+    const id = (await k.call('d1', 'POST', '/tasks', { workTypeId: wt, title: 'Кран', address: { text: 'ул. Выдуманная, 78' } })).body.id;
+    await k.sql(`update core.tasks set status = 'done', done_at = now(), assignee_id = $2 where id = $1`, [id, k.ids.hand]);
+    await k.sql(`insert into audit.journal (org_id, actor_id, action, object_type, object_id, details) values ($1, $2, 'tasks.complete', 'task', $3, '{}')`, [k.orgId, k.ids.doer, id]);
+    await k.run();
+    await k.run(25 * 60);
+    const { rows } = await k.sql(`select distinct r.person_id from core.signal_recipients r join core.signals s on s.id = r.signal_id where s.task_id = $1 and s.kind = 'review'`, [id]);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.map((r) => r.person_id)).not.toContain(k.ids.doer);
+  });
+});

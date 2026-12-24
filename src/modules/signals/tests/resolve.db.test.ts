@@ -36,8 +36,8 @@ const about = async (id: string, min = 0) => {
   return k.sent.filter((s) => s.data.taskId === id && s.data.signalKind === 'emergency').length;
 };
 const signal = async (id: string) => k.signal('emergency', id);
-const finish = async (id: string, how = 'resolve', body: object = {}) => k.call('duty', 'POST', `/signals/${(await signal(id)).id}/${how}`, body);
-const card = async (id: string) => (await k.call('duty', 'GET', `/signals?scope=all&taskId=${id}`)).body.items[0];
+const finish = (id: string, how: 'resolve' | 'dismiss' = 'resolve', body: object = {}) => k.end(id, how, body);
+const card = (id: string) => k.card(id);
 
 describe.skipIf(!url)('приёмка и авария', () => {
   it('сигнал ещё не открыт проходом, открыт, принят — работу не принять; устранили — можно, в истории видно кто', async () => {
@@ -73,7 +73,7 @@ describe.skipIf(!url)('приёмка и авария', () => {
     const id = await call('Пахнет газом');
     await k.call('chief', 'POST', `/tasks/${id}/assign`, { assigneeId: k.ids.worker });
     await k.run();
-    expect((await k.call('worker', 'POST', `/signals/${(await signal(id)).id}/resolve`, {})).status).toBe(403);
+    expect((await k.end(id, 'resolve', {}, 'worker')).status).toBe(403);
     expect((await signal(id)).ended_at).toBeNull();
     await finish(id);
   });
@@ -100,9 +100,9 @@ describe.skipIf(!url)('после «Авария устранена»', () => {
     const seen = (await card(id)).dangerAt as string;
     expect(seen).toBeTruthy();
     await k.call('duty', 'PATCH', `/tasks/${id}`, { description: 'Прорвало трубу, хлещет кипяток. Пахнет газом' });
-    for (const how of ['resolve', 'dismiss']) expect((await finish(id, how, { dangerAt: seen })).body.code).toBe('new_danger');
+    for (const how of ['resolve', 'dismiss'] as const) expect((await finish(id, how, { dangerAt: seen })).body.code).toBe('new_danger');
     expect((await signal(id)).ended_at).toBeNull();
-    expect((await finish(id, 'resolve', { dangerAt: (await card(id)).dangerAt })).status).toBe(200);
+    expect((await finish(id)).status).toBe(200);
   });
 
   it('группа обращений: заканчивается вся; новое обращение по дому — новая авария', async () => {
@@ -110,11 +110,10 @@ describe.skipIf(!url)('после «Авария устранена»', () => {
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) ids.push(await call('Батареи холодные', at));
     await k.run();
-    const s = (await k.sql(`select id from core.signals where task_id = any($1::uuid[]) and kind = 'emergency'`, [ids])).rows[0].id;
     await work(ids[1]!);
     expect(await refused(ids[1]!)).toEqual([409, 'emergency_active']);
-    expect((await card(ids[0]!)).dangerAt).toBeNull();
-    await post('duty', `/signals/${s}/resolve`, { dangerAt: null });
+    expect((await card(ids[0]!)).dangers.map((d: { kind: string }) => d.kind)).toEqual(['requests']);
+    expect((await finish(ids[0]!)).status).toBe(200);
     await post('chief', `/tasks/${ids[1]}/confirm`);
     expect((await k.run()).filter((x) => x.endsWith(':emergency'))).toEqual([]);
     await call('Батареи снова холодные', at);

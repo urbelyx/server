@@ -23,7 +23,7 @@ async function stillInCharge(db: PoolClient, s: SignalRow, at: Date): Promise<bo
 
 /** Начальник и заместители новой службы, кроме самого передавшего; кроме него никого — мастера; нет и их — он сам или резерв. */
 async function newService(db: PoolClient, serviceId: string, m: Moved, at: Date): Promise<Recipient[]> {
-  const about: About = { kind: 'emergency', serviceIds: [serviceId], personIds: [], assigneeId: null, at };
+  const about: About = { kind: 'emergency', serviceIds: [serviceId], personIds: [], authorIds: [], at };
   const leads = (await find(db, ['chief', 'deputy'], about, false)).people;
   const others = (list: Recipient[]) => list.filter((p) => !m.actorIds.includes(p.personId));
   if (others(leads).length) return others(leads);
@@ -34,7 +34,7 @@ async function newService(db: PoolClient, serviceId: string, m: Moved, at: Date)
 
 async function onDuty(db: PoolClient, m: Moved, at: Date): Promise<Recipient[]> {
   const target: SignalTarget[] = ['duty_dispatcher'];
-  const { people } = await find(db, target, { kind: 'emergency', serviceIds: [], personIds: [], assigneeId: null, at }, false);
+  const { people } = await find(db, target, { kind: 'emergency', serviceIds: [], personIds: [], authorIds: [], at }, false);
   return people.filter((p) => !m.actorIds.includes(p.personId));
 }
 

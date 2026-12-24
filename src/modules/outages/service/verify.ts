@@ -13,6 +13,8 @@ export interface Claim extends Omit<Where, 'houseId'> {
   /** Вид работ и тема, как её записали. */
   topics: (string | null)[];
   text: string | null;
+  /** Адрес, как он записан: его слова в тексте понятны. */
+  place?: string | null;
   /** Что житель дописал к заявке потом. */
   added?: Addition;
 }
@@ -32,8 +34,34 @@ const REFUSAL: Record<Refusal['code'], string> = {
 const refuse = (code: Refusal['code'], message = REFUSAL[code]): Refusal => ({ code, message });
 const unsure = (why: string) => refuse('reason_needed', `${why}. Подтвердите отдельно и укажите причину`);
 
+/** Дописал о другом ресурсе — он тоже должен быть отключён. */
+async function addedOther(db: Queryable, o: OutageFull, where: Where, added: Addition): Promise<boolean> {
+  const isWater = o.resource === 'cold_water' || o.resource === 'hot_water';
+  for (const other of [...(added.resources ?? []), ...(added.water && !isWater ? ['cold_water' as const] : [])]) {
+    if (other !== o.resource && !(await matches(db, other, where, false)).length) return true;
+  }
+  return false;
+}
+
+export type AfterLink = 'stays' | 'repair' | 'outage_check' | 'outage_overdue';
+
 /**
- * null — дом, время, ресурс и зона совпали, опасности и своей неисправности нет. reason_needed — однозначно не понять:
+ * Обращение уже закрыто этим отключением, и житель дописал ещё. stays — о том же, и отключение идёт; repair — своя
+ * неисправность, другой ресурс или отключение по адресу уже закончилось; остальное решает диспетчер, это пометка заявки.
+ */
+export async function afterLink(db: Queryable, outageId: string, where: Omit<Where, 'at'>, added: Addition): Promise<AfterLink> {
+  const o = await getOutage(db, outageId);
+  const now = new Date();
+  if (added.own || !o || (await addedOther(db, o, { ...where, at: now.toISOString() }, added))) return 'repair';
+  const waits = o.plannedEndAt && o.plannedEndAt < now ? 'outage_overdue' : 'outage_check';
+  if (added.unclear) return waits;
+  if (!added.water && !added.resources?.length) return 'stays';
+  if (o.state !== 'confirmed' || !fitOf(o.places, where.houseId, where.entrance ?? null, now)) return 'repair';
+  return waits === 'outage_overdue' ? waits : 'stays';
+}
+
+/**
+ * null — дом, время, ресурс и зона совпали, опасности и своей неисправности нет, понятны все слова. reason_needed — однозначно не понять:
  * решает диспетчер с причиной. Остальные отказы причиной не обходятся.
  */
 export async function verify(db: Queryable, o: OutageFull, c: Claim): Promise<Refusal | null> {
@@ -50,16 +78,12 @@ export async function verify(db: Queryable, o: OutageFull, c: Claim): Promise<Re
     if (other === o.resource || (water && other === 'cold_water')) continue;
     if (!(await matches(db, other, { ...c, houseId: c.houseId! }, false)).length) return refuse('other_resource');
   }
-  // Дописал о другом ресурсе — он тоже должен быть отключён.
-  const isWater = o.resource === 'cold_water' || o.resource === 'hot_water';
-  const later = [...(c.added?.resources ?? []), ...(c.added?.water && !isWater ? ['cold_water' as const] : [])];
-  for (const other of later) {
-    if (other !== o.resource && !(await matches(db, other, { ...c, houseId: c.houseId! }, false)).length) return refuse('other_resource');
-  }
+  if (await addedOther(db, o, { ...c, houseId: c.houseId! }, c.added ?? {})) return refuse('other_resource');
   if (c.added?.unclear) return unsure('Житель дописал к заявке, и из слов не понять, об отключении ли это. Прочитайте переписку');
   if (!said.resources.length || water) return unsure('Из обращения не понять, какого ресурса нет');
   if (said.otherwise.length && !said.otherwise.includes(o.resource)) return unsure('Вид работ говорит об одном ресурсе, а житель — о другом');
   if (!said.lack) return unsure('Из обращения не понять, что ресурса нет совсем');
+  if (!said.known) return unsure('В обращении есть слова, по которым не понять, только ли в отключении дело. Прочитайте его');
   if (fit === 'part') return unsure('Отключена часть дома, а относится ли к ней эта квартира, неизвестно');
   return null;
 }

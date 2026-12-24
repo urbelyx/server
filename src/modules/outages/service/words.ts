@@ -1,20 +1,19 @@
 // Слова отключения в записи оператора и в словах жителя. Сомнение — в пользу обычной заявки: её точно увидят.
 import type { Resource } from '../repo/outages.ts';
-
-const plain = (s: string | null | undefined) =>
-  ` ${(s ?? '').toLocaleLowerCase('ru-RU').replaceAll('ё', 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+import { onlyMissing } from './missing.ts';
+import { allKnown, asksWhen, courtesy, plain } from './known.ts';
 
 const NAMED: [Resource, RegExp][] = [
-  ['hot_water', /горяч\p{L}* вод|вод\p{L}* горяч| гвс | горяч\p{L}* (?:нет|и холод)|(?:нет|без) (?:холодн\p{L}* и )?горяч/u],
-  ['cold_water', /холодн\p{L}* вод|вод\p{L}* холодн| хвс | холодн\p{L}* и горяч|горяч\p{L}* и холодн/u],
+  ['hot_water', /горяч\p{L}* вод|вод\p{L}* горяч| гвс | горяч\p{L}* (?:тоже |также )?(?:нет|(?:и )?холодн)|(?:нет|без) (?:холодн\p{L}* (?:и )?)?горяч/u],
+  ['cold_water', /холодн\p{L}* вод|вод\p{L}* холодн| хвс | холодн\p{L}* (?:и )?горяч|горяч\p{L}* (?:и )?холодн/u],
   ['heating', /отоплен|теплоснаб|батаре|радиатор| цо /u],
   ['electricity', /электроэнерг|электроснаб|эл энерг|электричеств| свет\p{L}{0,2} /u],
   ['gas', /газоснаб| газа? /u],
 ];
 /** Ресурса нет совсем. «Слабый напор», «еле тёплые» — уже другая неисправность. */
-const LACK = / нет | нету | отсутств| без (?:холодн\p{L}* |горяч\p{L}* )?(?:вод|свет|отоплен|тепла|газ|электр)| отключ(?:или|ен|ена|ено|ены) | пропал| не (?:подают|поступа|подает|идет|включ|дают|греют|греет)|(?:батаре|радиатор)\p{L}* (?:совсем )?(?:холодн|ледян)|холодн\p{L}* (?:батаре|радиатор)/u;
-const OWN_FAULT = /теч[ьеи]|течет|текут|протеч|подтек|капает|прорв|прорыв|порыв|лопн|сорва|засор|забил| кран|смесител|вентил|залив|залил|затоп|топит|хлещет|искр|автомат| пробк|щит(?:ок|ка|ке|овая)? |счетчик|розетк|проводк|замык|полотенцесуш|стояк|воздух в|развоздуш|одн(?:а|ой|у) (?:батаре|комнат|квартир)|в (?:одной|моей|нашей) (?:комнат|квартир)/u;
-const ONLY_HERE = /только (?:у (?:нас|меня|нее|него|них)|в (?:кв|квартир|одной|нашей|моей|подъезд|нашем))|у (?:всех |остальных )?сосед\p{L}* (?:все )?(?:есть|ид[её]т|горит|тепл|нормальн|в порядке)|у (?:всех|остальных) есть|в (?:других|соседних) (?:квартир|подъезд)\p{L}* (?:есть|горит|тепл)/u;
+const LACK = / нет | нету | отсутств| без (?:холодн\p{L}* |горяч\p{L}* )?(?:вод|свет|отоплен|тепла|газ|электр)| отключ(?:или|ен|ена|ено|ены) | пропал| не (?:подают|поступа|подает|идет|бежит|дали|включ|дают|греют|греет)|(?:батаре|радиатор)\p{L}* (?:совсем )?(?:холодн|ледян)|холодн\p{L}* (?:батаре|радиатор)/u;
+const OWN_FAULT = /теч[ьеи]|течет|текут|протеч|подтек|капает|прорв|прорыв|порыв|лопн|сорва|засор|забил| кран|смесител|вентил|залив|залил|затоп|топит|хлещет|искр|автомат| пробк|щит(?:ок|ка|ке|овая)? |счетчик|розетк|проводк|замык|полотенцесуш|стояк|воздух в|развоздуш|(?<!не )бежит|фонтан(?:ом|ы)? | луж[аиу]|гудит|сломал|сломан|мокр|одн(?:а|ой|у) (?:батаре|комнат|квартир)|в (?:одной|моей|нашей) (?:комнат|квартир)/u;
+const ONLY_HERE = /только (?:у (?:нас|меня|нее|него|них)|в (?:кв|квартир|одной|нашей|моей|подъезд|нашем))|у (?:всех |остальных )?сосед\p{L}* (?:все )?(?:есть|ид[её]т|горит|тепл|нормальн|в порядке)|(?:у (?:всех |остальных |других )?(?:сосед\p{L}*|всех|остальных|других)|(?:в|у) (?:\p{L}+|\d+) (?:кв|квартир\p{L}*|подъезд\p{L}*|дом\p{L}*)) (?:(?!нет |нету |тоже |также |не )\p{L}+ ){0,3}(?:есть|идет|дают|горит|работает) |в (?:других|соседних) (?:квартир|подъезд)\p{L}* (?:есть|горит|тепл)/u;
 const WHOLE = /(?:во|по) вс[её]му? дом|весь дом|всего дома|у (?:всех|соседей|сосед\p{L}*) (?:тоже|также)? ?(?:нет|нету|холодн)|тоже нет у сосед|ни у кого/u;
 
 /** Признаки самостоятельной неисправности: поломка или «только у нас». */
@@ -31,6 +30,8 @@ export interface Complaint {
   resources: Resource[];
   /** Просто «нет воды»: считаем холодной, но речь может быть и о горячей. */
   anyWater: boolean;
+  /** Понятны все слова: сказано только о ресурсе, каждый названный распознан, и о каждом сказано, что его нет. */
+  known: boolean;
   /** Ресурс, который называет вид работ, а в тексте его нет: слова расходятся. */
   otherwise: Resource[];
 }
@@ -38,7 +39,7 @@ export interface Complaint {
 const named = (s: string) => NAMED.filter(([, re]) => re.test(s)).map(([r]) => r);
 
 /** Ресурс берётся из текста; не назван — из темы (первой, где он есть), если она называет один. */
-export function complaintOf(c: { topics: (string | null | undefined)[]; text: string | null | undefined }): Complaint {
+export function complaintOf(c: { topics: (string | null | undefined)[]; text: string | null | undefined; place?: string | null }): Complaint {
   const said = plain(c.text);
   const topics = c.topics.map(plain);
   const all = topics.join('') + said;
@@ -55,7 +56,9 @@ export function complaintOf(c: { topics: (string | null | undefined)[]; text: st
   }
   const list: Resource[] = anyWater ? [...resources, 'cold_water'] : resources;
   const otherwise = list.length ? named(topics[0] ?? '').filter((r) => !list.includes(r)) : [];
-  return { own, lack, resources: list, anyWater, otherwise };
+  // «Нет холодной воды, и горячей» — вторая вода упомянута, но в жалобу не попала: слова поняты не до конца.
+  const missed = (/горяч/u.test(said) && !list.includes('hot_water')) || (/холодн/u.test(said) && !list.includes('cold_water') && !list.includes('heating'));
+  return { own, lack, resources: list, anyWater, known: !missed && allKnown(c.text, c.place) && onlyMissing(c.text), otherwise };
 }
 
 /** Что житель дописал к заявке, глазами отключения. Пусто — ничего не меняет. Хранится в журнале вместо самих слов. */
@@ -68,23 +71,16 @@ export interface Addition {
   unclear?: boolean;
 }
 
-const POLITE = new Set(('большое огромное спасибо спс благодарю благодарим вам вас понятно понял поняла поняли ясно ок окей хорошо '
-  + 'жду ждем буду будем ждать здравствуйте добрый день вечер утро').split(' '));
-/** Одни вежливые слова или знаки одобрения. */
-function courtesy(text: string): boolean {
-  const words = plain(text).trim();
-  return words ? words.split(' ').every((w) => POLITE.has(w)) : /^(?:👍|🙏|👌|🤝|😊|[\s\u{1F3FB}-\u{1F3FF}])+$/u.test(text);
-}
-
 /** Вежливость и повтор той же жалобы связь с отключением не меняют; всё непонятное — в сторону решения человека. */
-export function additionOf(text: string, more: boolean): Addition {
+export function additionOf(text: string, more: boolean, place?: string | null): Addition {
   const said = text.trim();
   if (!said || courtesy(said)) return more ? { unclear: true } : {};
-  const c = complaintOf({ topics: [], text: said });
+  const c = complaintOf({ topics: [], text: said, place });
   const resources = c.anyWater ? c.resources.filter((r) => r !== 'cold_water') : c.resources;
+  const clear = c.known && c.resources.length > 0 && (c.lack || asksWhen(said));
   return {
     ...(c.own ? { own: true } : {}), ...(resources.length ? { resources } : {}), ...(c.anyWater ? { water: true } : {}),
-    ...(more || !c.lack || !c.resources.length ? { unclear: true } : {}),
+    ...(more || !clear ? { unclear: true } : {}),
   };
 }
 

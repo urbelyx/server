@@ -5,7 +5,7 @@ import { workTypeForTopic } from '../../integration/index.ts';
 import { getOrgSettings, intakeAt } from '../../settings/index.ts';
 import { residentMeters, submitReading } from '../../readings/index.ts';
 import { agreedTopic, matchTopic, menuTopics } from '../../reference/index.ts';
-import { matchOutage, verify, type OutageMatch, type Resource } from '../../outages/index.ts';
+import { matchOutage, PROGRAM_LINES, verify, type OutageMatch, type Resource } from '../../outages/index.ts';
 import { giveContacts, taskBriefs, taskFromMessenger, type TaskOutage } from '../../tasks/index.ts';
 import { addLink, markNotified, residentLinks } from '../repo/links.ts';
 import { verifiedPhone } from '../repo/residents.ts';
@@ -42,8 +42,8 @@ function description(d: Draft): string {
   if (hz) lines.push(hz);
   if (d.aiHazard && d.hazard !== 'yes') lines.push('Помощник (ИИ): возможна опасность — уточнить.');
   if (d.outage?.answer && d.outage.answer in OUTAGE_LINE) lines.push(OUTAGE_LINE[d.outage.answer]!);
-  if (d.kind && d.kindByAi) lines.push('Вид неисправности определил помощник (ИИ) — проверить.');
-  lines.push('Подано жителем через мессенджер.');
+  if (d.kind && d.kindByAi) lines.push(PROGRAM_LINES.kindByAi);
+  lines.push(PROGRAM_LINES.source);
   return lines.join('\n');
 }
 
@@ -71,7 +71,9 @@ async function outageInfo(db: PoolClient, kind: ProblemKind, houseId: string): P
 
 /** Слова жителя против отключения — тем же правилом, что у диспетчера. */
 const refusalOf = (db: PoolClient, d: Draft, m: OutageMatch) => verify(db, m.outage, {
-  houseId: d.house!.houseId, at: new Date().toISOString(), hazard: plainFault(d), topics: [kindTitle(d.kind)], text: d.problem });
+  houseId: d.house!.houseId, at: new Date().toISOString(), hazard: plainFault(d), topics: [kindTitle(d.kind)], text: d.problem, place: d.house!.text,
+  // Фото смотрит человек.
+  added: d.photos?.length ? { unclear: true } : undefined });
 
 /**
  * Как заявка соотносится с отключением. Проверяется заново в той же транзакции, что и сохранение: отключение могли завершить,

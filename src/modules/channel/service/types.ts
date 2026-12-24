@@ -87,8 +87,9 @@ export interface DialogState {
   ai?: { id: string; batch: number } | null;
   /** Дополнение заявки, слова к оценке или поиск ЖЭУ: номер заявки, куда вернуться и до какого времени ждём. */
   talk?: { number: number; back: Step; until: string };
-  /** Сотрудник написал жителю по заявке (или житель её дополнял): до этого времени его слова идут в заявку. */
-  ask?: { number: number; until: string };
+  /** Сотрудник написал жителю по заявке (или житель её дополнял): до этого времени его слова идут в заявку.
+   * outage — обращение закрыто отключением: посторонний вопрос к нему не относится. */
+  ask?: { number: number; until: string; outage?: boolean };
   /** Фото, про которое спросили «к какой заявке»: ждёт один ответ. */
   held?: { text: string; photos: string[] };
 }
@@ -148,8 +149,11 @@ export interface RequestAddition {
   text: string;
   photos: string[];
 }
-/** already — просьба связаться уже есть и без ответа; closed — заявка завершена; none — не его заявка. */
-export type AddResult = 'added' | 'already' | 'closed' | 'none';
+/**
+ * already — просьба связаться уже есть и без ответа; closed — заявка завершена; none — не его заявка. Обращение было закрыто
+ * отключением: noted — записано, отключение то же; returned — снова в работе; asked — диспетчер прочитает и решит.
+ */
+export type AddResult = 'added' | 'already' | 'closed' | 'none' | 'noted' | 'returned' | 'asked';
 export type RateResult = 'saved' | 'already' | 'not_closed' | 'none';
 
 /** Куда и по какому телефону была прежняя заявка — чтобы об опасности не переспрашивать. */
@@ -181,7 +185,7 @@ export interface Ports extends AccountPorts, TalkPorts {
   submit(draft: Draft, seq: number): Promise<{ number: number; contacts?: PartnerContacts | null }>;
   /** Действующее отключение того, на что жалуется житель, по его дому. */
   outage(kind: ProblemKind, houseId: string): Promise<OutageInfo | null>;
-  /** Сохранить обращение и связать с отключением, без заявки на ремонт. null — отключение уже завершили. */
+  /** Сохранить обращение и связать с отключением, без заявки на ремонт. null — отключение завершили или в словах не всё понятно. */
   report(draft: Draft, seq: number): Promise<{ number: number } | null>;
   myRequests(): Promise<MyRequest[]>;
   /** Действующие приборы на подтверждённых счетах жителя. */
