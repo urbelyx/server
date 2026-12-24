@@ -82,15 +82,63 @@ describe.skipIf(!url)('сигналы подбора', () => {
   });
 });
 
+/** «Не авария» — с тем, что человек видел на карточке сигнала. */
+async function dismiss(taskId: string) {
+  const items = (await k.call('disp', 'GET', '/signals')).body.items as { id: string; taskId: string; kind: string; dangerAt: string | null }[];
+  const s = items.find((i) => i.taskId === taskId && i.kind === 'emergency')!;
+  expect((await k.call('disp', 'POST', `/signals/${s.id}/dismiss`, { dangerAt: s.dangerAt })).status).toBe(200);
+}
+const declined = async (id: string) =>
+  (await k.t.admin.query(`select details from audit.journal where object_id = $1 and action = 'tasks.offer_declined'`, [id])).rows.map((r) => r.details);
+
 describe.skipIf(!url)('опасность и подбор', () => {
   it('признак опасности — аварийный порядок, исполнителям не предлагается; аварию сняли — подбор начинается', async () => {
     const x = await k.task({ description: 'Сильный запах газа в подъезде' });
     expect(x.hazard).not.toBeNull();
     expect(await k.pending(x.id)).toEqual([]);
     expect(await phones()).toEqual(['chief:emergency', 'disp:emergency']);
-    const { rows } = await k.t.admin.query(`select id from core.signals where subject_id = $1 and ended_at is null`, [x.id]);
-    expect((await k.call('disp', 'POST', `/signals/${rows[0].id}/dismiss`)).status).toBe(200);
+    await dismiss(x.id);
     await k.run();
     expect(await k.pending(x.id)).toEqual(['w1', 'w2']);
+  });
+
+  it('[3-распределение] отказ со словами об опасности — тревога сразу, предложение второго отозвано, следующему не предлагаем', async () => {
+    const x = await k.task();
+    const old = await k.offerId('w2', x.id);
+    await phones();
+    expect((await k.decline('w1', x.id, 'busy', undefined, 'Был рядом: в подъезде пахнет газом')).status).toBe(200);
+    const after = await k.get(x.id);
+    expect(after).toMatchObject({ hazard: 'gas', status: 'new', dispatch: null });
+    expect(after.version).toBeGreaterThan(x.version);
+    expect(await k.pending(x.id)).toEqual([]);
+    expect(await k.accept('w2', x.id, old)).toMatchObject({ status: 409, body: { code: 'offer_closed' } });
+    // В журнале — что названо, но не сам текст: в нём могут быть личные сведения.
+    const [entry] = await declined(x.id);
+    expect(entry).toMatchObject({ hazard: 'gas', dangers: ['gas'], reason: 'busy' });
+    expect(JSON.stringify(entry)).not.toContain('подъезде');
+    expect(toPeople(await phones())).toEqual(['chief:emergency', 'disp:emergency']);
+
+    // Телефон прислал тот же отказ ещё раз — второй тревоги нет.
+    expect((await k.decline('w1', x.id, 'busy', undefined, 'Был рядом: в подъезде пахнет газом')).status).toBe(200);
+    expect(await declined(x.id)).toHaveLength(1);
+    expect((await k.get(x.id)).version).toBe(after.version);
+    await k.run(30);
+    expect(await k.pending(x.id)).toEqual([]);
+    expect(await open(x.id)).toEqual(['emergency']);
+
+    await dismiss(x.id);
+    await k.run();
+    expect(await k.pending(x.id)).toEqual(['w1', 'w2']);
+  });
+
+  it('[3-распределение] обычное пояснение к отказу и отрицание опасности подбор не останавливают', async () => {
+    for (const comment of ['Еду на другой конец города', 'Газом не пахнет, просто занят', undefined]) {
+      const x = await k.task();
+      expect((await k.decline('w1', x.id, 'busy', undefined, comment)).status).toBe(200);
+      expect(await k.get(x.id)).toMatchObject({ hazard: null, dispatch: { state: 'offering' } });
+      expect(await k.pending(x.id)).toEqual(['w2']);
+      expect((await declined(x.id))[0]).not.toHaveProperty('dangers');
+      await k.clear();
+    }
   });
 });
