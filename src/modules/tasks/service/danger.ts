@@ -205,4 +205,5 @@ export async function passDangers(db: PoolClient, me: Principal, task: Task, rea
     if (!heir) throw active();
     await mergeInto(db, id, heir, me.userId, reason);
   }
+  await notPlain(db, task.id, 'Заявку отменили');
 }

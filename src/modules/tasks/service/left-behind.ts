@@ -45,9 +45,14 @@ async function part(db: PoolClient, taskId: string, houseId: string | null): Pro
  * Адреса до этого не было вовсе — тоже тот же: принявший его и ждал, об адресе ему сообщает сам сигнал (modules/signals).
  */
 export async function dangerMoved(db: PoolClient, task: repo.Task, houseId: string | null): Promise<MovedDanger> {
-  if (task.quiet || !(await emergencyActive(db, task.id))) return { danger: null, left: false, parted: [] };
-  const s = await dangerState(db, task.id);
+  if (task.quiet) return { danger: null, left: false, parted: [] };
   const near = await neighbours(db, task.id, houseId);
+  if (!(await emergencyActive(db, task.id))) {
+    // Авария прежнего дома позади, заявка от неё уходит: иначе новая опасность здесь зазвучала бы сигналом о прежнем доме.
+    if (near.elsewhere) await setHazard(db, task.id, null, true);
+    return { danger: null, left: false, parted: [] };
+  }
+  const s = await dangerState(db, task.id);
   const kinds = await openKinds(db, task.id);
   if (!kinds.length) {
     if (near.unclosed) {

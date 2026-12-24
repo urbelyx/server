@@ -33,9 +33,9 @@ export async function moreRequests(db: PoolClient, group: string): Promise<void>
   await touch(db, await requestsOf(db, group), 'repeat', false);
 }
 
-/** В заявке назвали опасность или она ушла к другому дому: в счёт «много обращений» она больше не входит. */
-export async function notPlain(db: PoolClient, taskId: string): Promise<void> {
-  await endDangers(db, await leaveRequests(db, taskId, NOT_PLAIN), { how: 'closed', by: null, basis: NAMED });
+/** В заявке назвали опасность, она ушла к другому дому или её отменили: в счёт «много обращений» она больше не входит. */
+export async function notPlain(db: PoolClient, taskId: string, basis = NOT_PLAIN): Promise<void> {
+  await endDangers(db, await leaveRequests(db, taskId, basis), { how: 'closed', by: null, basis: NAMED });
 }
 
 /** Группу обращений распустили: счёта больше нет. */

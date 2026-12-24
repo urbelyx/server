@@ -68,6 +68,36 @@ describe.skipIf(!url)('4: авария, правка дома и «Авария 
 });
 
 describe.skipIf(!url)('4: после «Авария устранена»', () => {
+  it('[4-A10] после «Авария устранена» обращение вошло в новую «возможную аварию», но ему сразу исправили дом — в аварии прежнего дома его нет', async () => {
+    const { emergencyThreshold } = (await k.call('admin', 'GET', '/settings')).body;
+    const [x, y] = [await house(), await house()];
+    const calls: string[] = [];
+    const more = async () => { for (let i = 0; i < emergencyThreshold; i += 1) calls.push(await k.phoneCall('Нет воды', k.ids.wt!, x.houseId)); };
+    await more();
+    await em();
+    expect((await k.end(calls[0]!)).status).toBe(200);
+    await more();
+    const old = calls[0]!;
+    expect((await t(old)).g).toBe((await t(calls.at(-1)!)).g);
+    // Прохода сигналов ещё не было.
+    expect((await k.call('duty', 'PATCH', `/tasks/${old}`, { address: y })).status).toBe(200);
+    expect((await t(old)).g).toBeNull();
+    await em();
+    expect(await open(old)).toBeUndefined();
+    expect(await open(calls.at(-1)!)).toBeDefined();
+  });
+  it('[4-A11] отменённое обращение в счёт «много обращений» не входит: ушли и остальные — счёт закончен', async () => {
+    const { emergencyThreshold } = (await k.call('admin', 'GET', '/settings')).body;
+    const x = await house();
+    const calls: string[] = [];
+    for (let i = 0; i < emergencyThreshold; i += 1) calls.push(await k.phoneCall('Нет воды', k.ids.wt!, x.houseId));
+    await em();
+    const { dangers } = await k.card(calls[0]!);
+    expect((await k.call('duty', 'POST', `/tasks/${calls[0]}/cancel`, { reason: 'Дубль' })).status).toBe(200);
+    for (const id of calls.slice(1)) expect((await k.call('duty', 'PATCH', `/tasks/${id}`, { description: 'Пахнет газом' })).status).toBe(200);
+    const { rows } = await k.sql('select ended_how, basis from core.dangers where id = $1', [dangers[0].id]);
+    expect(rows).toEqual([{ ended_how: 'closed', basis: expect.any(String) }]);
+  });
   it('[4-A3] после «Авария устранена» заявка без исполнителя — «не взяли» как у обычной', async () => {
     await k.sql(`update core.signals set ended_at=now(), end_reason='cause_gone' where org_id=$1 and ended_at is null`, [k.orgId]);
     await k.sql(`update core.tasks set quiet=true where org_id=$1`, [k.orgId]);
