@@ -1,6 +1,7 @@
 import { buildApp } from './app.ts';
 import { readConfig } from './config.ts';
 import { createPool } from './db/pool.ts';
+import { whyFailed } from './http/failure.ts';
 import { startJobs } from './jobs/scheduler.ts';
 
 const config = readConfig();
@@ -13,7 +14,7 @@ const app = buildApp({
 });
 
 const stopJobs = pool
-  ? startJobs(pool, (name) => process.stderr.write(`Фоновая проверка ${name} не удалась\n`))
+  ? startJobs(pool, (name, err) => process.stderr.write(`Фоновая проверка ${name} не удалась: ${whyFailed(err)}\n`))
   : () => {};
 
 const shutdown = async () => {

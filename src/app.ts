@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { findOperation } from './contract/index.ts';
 import type { ModuleContext } from './http/context.ts';
 import { HttpError } from './http/errors.ts';
+import { whyFailed } from './http/failure.ts';
 import { contractSchema } from './http/schema.ts';
 import { createAuthenticator } from './http/authenticate.ts';
 import { addRateLimit, limitsFromEnv, type RateLimits } from './http/ratelimit.ts';
@@ -98,7 +99,7 @@ function addErrorHandlers(app: FastifyInstance) {
   app.setErrorHandler((err: { statusCode?: number }, request, reply) => {
     if (err instanceof HttpError) return reply.code(err.status).send(errorBody(err.code, err.message, request.id));
     const status = err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
-    if (status === 500) request.log.error({ err }, 'ошибка сервера');
+    if (status === 500) process.stderr.write(`Ошибка сервера: ${request.method} ${request.routeOptions.url ?? ''} (${request.id}): ${whyFailed(err)}\n`);
     const [code, message] = status === 500 ? ['internal', 'Ошибка сервера'] : (CLIENT_CODES[status] ?? ['bad_request', 'Неверный запрос']);
     return reply.code(status).send(errorBody(code, message, request.id));
   });
