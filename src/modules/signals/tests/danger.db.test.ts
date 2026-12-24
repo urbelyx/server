@@ -53,10 +53,10 @@ describe.skipIf(!url)('диспетчер дописал опасность в �
     expect(await emergencies()).toEqual(BOTH);
     expect((await edit(id, { description: 'Капает кран' })).hazard).toBe('gas');
     await edit(id, { description: 'Пахнет газом' });
-    await act(id, 'dismiss');
-    expect((await edit(id, { description: 'Пахнет газом, у подъезда' })).hazard).toBeNull();
+    expect((await k.end(id, 'dismiss')).status).toBe(200);
+    expect((await edit(id, { description: 'Пахнет, газом' })).hazard).toBeNull();
     expect(await emergencies()).toEqual([]);
-    expect((await edit(id, { description: 'Пахнет газом, у подъезда. Человек без сознания' })).hazard).toBe('medical');
+    expect((await edit(id, { description: 'Пахнет, газом. Человек без сознания' })).hazard).toBe('medical');
     expect(await emergencies()).toEqual(BOTH);
   });
 
