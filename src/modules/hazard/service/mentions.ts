@@ -45,7 +45,8 @@ function remaining(sentence: string, over: Set<HazardKind>): HazardKind[] {
 function kindsIn(sentence: string, all: string, known: HazardKind[]): HazardKind[] {
   const n = normalize(sentence);
   const over = finished(sentence, all);
-  const back = w.AGAIN.test(n) && !w.DENIED.test(n) ? known.filter((k) => w.SIGNS[k]?.test(n)) : [];
+  const present = w.AGAIN.test(n) || (w.NOW.test(n) && !w.OTHER_SMELL.test(n));
+  const back = present && !w.DENIED.test(n) ? known.filter((k) => w.SIGNS[k]?.test(n)) : [];
   const overAll = new Set(sentencesOf(all).flatMap((s) => [...finished(s, all)]));
   return ordered([...detectHazards(n).filter((k) => !over.has(k)), ...back, ...remaining(sentence, overAll)]);
 }

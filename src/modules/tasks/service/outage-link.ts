@@ -7,7 +7,7 @@ import type { Principal } from '../../rights/index.ts';
 import { canonicalHouseId, isAreaService, placeOfHouse } from '../../houses/index.ts';
 import { getService, type Service } from '../../services/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
-import { additionsOf, setLinked, setRepair } from '../repo/outage-link.ts';
+import { additionsOf, linkedTo, setLinked, setRepair } from '../repo/outage-link.ts';
 import * as repo from '../repo/tasks.ts';
 import { ensure } from './access.ts';
 import { checkVersion, lockVisible } from './actions.ts';
@@ -102,6 +102,23 @@ async function reopen(db: PoolClient, by: { orgId: string; userId: string | null
     await checkEmergency(db, by.orgId, by.userId, { id, houseId: task.address.houseId, receivedAt: new Date(task.receivedAt).toISOString() });
   }
   return (await repo.getTask(db, id))!;
+}
+
+/**
+ * Отключение отменили: его не было. Обращения, закрытые им, возвращаются диспетчеру — жителю сказали, что мастер не нужен,
+ * и сам он больше не напишет. Отключение уже занято вызывающим; дома и заявки — по порядку, как у списка связей.
+ */
+export async function reopenLinked(db: PoolClient, me: { orgId: string; userId: string | null }, outageId: string): Promise<number> {
+  const list = await linkedTo(db, outageId);
+  await lockHousesForRecheck(db, list.map((t) => t.houseId));
+  let count = 0;
+  for (const { id } of list) {
+    const task = (await repo.getTaskForUpdate(db, id))!;
+    if (task.status !== 'closed' || task.outage?.link !== 'linked' || task.outage.id !== outageId) continue;
+    await reopen(db, me, task, 'outage_check');
+    count += 1;
+  }
+  return count;
 }
 
 /**

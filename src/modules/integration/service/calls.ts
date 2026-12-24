@@ -91,11 +91,14 @@ async function acceptCall(db: PoolClient, w: Who, c: Call): Promise<Outcome> {
   const wt = wtId ? await getWorkType(db, wtId) : null;
   // Плановые отключения учётная система ведёт обычными темами: узнаём их по словам, жалобы остаются заявками.
   const planned = Boolean(wt?.notification) || isPlannedNotice(c.topicText ?? c.topicCode, c.text ?? null);
-  // Обращение, уже ставшее задачей или оповещением, своим видом не меняется.
-  const asNotice = existing ? existing.noticeId !== null : planned;
+  // Названа опасность — это заявка, даже среди слов о плановых работах: черновик оповещения никого не позовёт.
+  const danger = detectHazard(normalize(c.text)) !== null;
+  // Обращение, уже ставшее задачей или оповещением, своим видом не меняется; опасность, дописанная к оповещению, заводит заявку.
+  const over = c.state === 'finished' || c.state === 'cancelled';
+  const asNotice = existing ? existing.taskId === null && (!danger || over) : planned && !danger;
   const target = asNotice
     ? await toNotice(db, w, c, wt?.title ?? c.topicText ?? c.topicCode, houseId)
-    : await toTask(db, w, c, wt, houseId, existing?.taskId ?? null);
+    : await toTask(db, w, c, wt?.notification ? null : wt, houseId, existing?.taskId ?? null);
   const changed = await saveCall(db, {
     orgId: w.orgId, connector: w.connector, externalId: c.externalId, receivedAt: c.receivedAt, topicCode: c.topicCode,
     state: c.state, externalStateCode: c.externalStateCode ?? null, routedTo: c.routedTo ?? null,

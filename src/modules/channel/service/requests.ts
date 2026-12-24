@@ -28,7 +28,7 @@ async function add(db: PoolClient, ref: DialogRef, number: number, a: RequestAdd
   await lockForResident(db, id);
   const task = (await taskBriefs(db, [id]))[0]!;
   const byOutage = task.status === 'closed' && task.resolution === 'outage';
-  if (!byOutage && (task.status === 'closed' || task.status === 'cancelled')) return 'closed';
+  if (!byOutage && (task.status === 'closed' || task.status === 'cancelled')) return (await saysDanger(db, task.id, a.text)) ? 'danger' : 'closed';
   if (a.kind === 'call_request' && (await repo.callPending(db, task.id))) return 'already';
   const messageId = await repo.insertMessage(db, { orgId: ref.orgId, taskId: task.id, side: 'resident', kind: a.kind, text: cut(a.text) || null });
   const photos = await attachPhotos(db, messageId, a.photos);
@@ -68,10 +68,12 @@ async function rate(db: PoolClient, ref: DialogRef, number: number, score: numbe
   return 'saved';
 }
 
-async function rateComment(db: PoolClient, ref: DialogRef, number: number, text: string): Promise<void> {
+async function rateComment(db: PoolClient, ref: DialogRef, number: number, text: string): Promise<boolean> {
   const task = await own(db, ref, number);
   const comment = cut(text);
-  if (task && comment && (await repo.setRatingComment(db, task.id, comment))) await setResidentWaiting(db, task.id, true);
+  if (!task || !comment) return false;
+  if (await repo.setRatingComment(db, task.id, comment)) await setResidentWaiting(db, task.id, true);
+  return saysDanger(db, task.id, text);
 }
 
 export function dbTalkPorts(db: PoolClient, ref: DialogRef): TalkPorts {

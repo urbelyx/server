@@ -53,10 +53,13 @@ const REASON = { closed: TT.requestClosed, none: () => TT.requestUnknown };
 async function dangerAsNew(ports: Ports, state: DialogState, old: number, a: RequestAddition): Promise<Outcome> {
   const s: DialogState = { ...leaveTalk(state), ask: undefined };
   const place = await ports.requestPlace(old);
-  const said = { problem: a.text, kind: problemKind(normalize(a.text)), photos: a.photos };
+  // «Опять пахнет» понятно только рядом с прежней заявкой: новая на неё ссылается и считается опасной со слов жителя.
+  const alone = detectHazard(normalize(a.text)) !== null;
+  const problem = alone ? a.text : `К заявке №${old}: ${a.text}`;
+  const said = { problem, kind: problemKind(normalize(a.text)), photos: a.photos, ...(alone ? {} : { hazard: 'yes' as const }) };
   if (!place) {
-    const problem = s.draft?.problem ? `${s.draft.problem}. ${a.text}` : a.text;
-    const draft = { ...withPhotos(s, a.photos), problem, kind: said.kind ?? s.draft?.kind ?? null, hazard: 'yes' as const };
+    const whole = s.draft?.problem ? `${s.draft.problem}. ${problem}` : problem;
+    const draft = { ...withPhotos(s, a.photos), problem: whole, kind: said.kind ?? s.draft?.kind ?? null, hazard: 'yes' as const };
     return advance({ ...s, draft }, { phone: null, lastAddress: null }, [TT.requestClosed(old)]);
   }
   const { number } = await ports.submit({ ...emptyDraft(), ...said, ...place }, s.seq + 1);
@@ -67,7 +70,7 @@ async function dangerAsNew(ports: Ports, state: DialogState, old: number, a: Req
 
 async function add(ports: Ports, state: DialogState, number: number, a: RequestAddition): Promise<Outcome> {
   const r = await ports.addToRequest(number, a);
-  if (r === 'closed' && detectHazard(normalize(a.text))) return dangerAsNew(ports, state, number, a);
+  if (r === 'danger' || (r === 'closed' && detectHazard(normalize(a.text)))) return dangerAsNew(ports, state, number, a);
   const s = leaveTalk(state);
   if (r === 'closed' || r === 'none') return { state: { ...s, ask: undefined }, replies: [REASON[r](number)] };
   if (r === 'noted') return { state: { ...s, ask: afterOutage(number) }, replies: [TT.outageNoted(number)] };
@@ -148,8 +151,8 @@ async function stepText(ports: Ports, state: DialogState, raw: string, photos: s
   const number = state.talk!.number;
   if (state.step === 'note') return add(ports, state, number, { kind: 'message', text: raw, photos });
   if (!raw.trim()) return null;
-  if (intent !== 'no') await ports.rateComment(number, raw);
-  if (detectHazard(normalize(raw))) return dangerAsNew(ports, state, number, { kind: 'message', text: raw, photos });
+  const danger = intent !== 'no' && (await ports.rateComment(number, raw));
+  if (danger || detectHazard(normalize(raw))) return dangerAsNew(ports, state, number, { kind: 'message', text: raw, photos });
   return { state: leaveTalk(state), replies: [intent === 'no' ? TT.rateThanks : TT.rateSaved] };
 }
 function talkCancel(state: DialogState): Outcome {

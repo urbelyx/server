@@ -13,6 +13,13 @@ export async function setLinked(db: Queryable, id: string, outageId: string): Pr
      where id = $1`, [id, outageId]);
 }
 
+/** Обращения, закрытые этим отключением. */
+export async function linkedTo(db: Queryable, outageId: string): Promise<{ id: string; houseId: string | null }[]> {
+  const { rows } = await db.query<{ id: string; houseId: string | null }>(
+    `select id, house_id as "houseId" from core.tasks where outage_id = $1 and outage_link = 'linked' and status = 'closed' order by id`, [outageId]);
+  return rows;
+}
+
 /** Снова открыть: на ремонт (связь снята) или на проверку связи с отключением checkId. Доставка и подъём заново. Версия растёт здесь: у ждавшей проверки статус мог не измениться. */
 export async function setRepair(db: Queryable, id: string, d: Delivery, dueAt: string, checkId: string | null = null): Promise<void> {
   await db.query(

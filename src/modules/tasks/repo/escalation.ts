@@ -1,4 +1,5 @@
 import type { Queryable } from '../../../db/pool.ts';
+import { EMERGENCY } from '../../hazard/index.ts';
 import type { EscalationSettings, TaskStatus } from '../service/rules.ts';
 
 export interface OpenTask extends EscalationSettings {
@@ -17,7 +18,7 @@ export interface OpenTask extends EscalationSettings {
 export async function lockOpenTasks(db: Queryable, limit: number, after: string | null): Promise<OpenTask[]> {
   const { rows } = await db.query<OpenTask>(
     `select t.id, t.status, t.created_at as "createdAt", t.due_at as "dueAt", t.escalation_level as level,
-       (t.emergency_group is not null or t.hazard is not null) as emergency,
+       (${EMERGENCY.URGENT} and not ${EMERGENCY.RESOLVED()}) as emergency,
        s.not_taken_minutes as "notTakenMinutes", s.director_after_minutes as "directorAfterMinutes"
      from core.tasks t join core.services s on s.id = t.service_id
      where t.status in ('new', 'assigned', 'in_progress') and not t.quiet

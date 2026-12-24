@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { badRequest, conflict } from '../../../http/errors.ts';
 import type { Principal } from '../../rights/index.ts';
 import { closeSignals } from '../../signals/index.ts';
+import { reopenLinked } from '../../tasks/index.ts';
 import { addHistory } from '../repo/list.ts';
 import * as repo from '../repo/outages.ts';
 import { ensureRight } from './access.ts';
@@ -126,7 +127,8 @@ export async function cancel(db: PoolClient, me: Principal, id: string, input: {
   if (!reason) throw badRequest('Укажите причину');
   await repo.cancel(db, id, me.userId, reason);
   await settled(db, id, 'cancelled');
+  const reopened = await reopenLinked(db, me, id);
   await addHistory(db, me.orgId, id, me.userId, 'cancelled', { note: reason });
-  await journal(db, me, id, 'cancelled');
+  await journal(db, me, id, 'cancelled', { reopened });
   return (await repo.getOutage(db, id))!;
 }

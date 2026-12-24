@@ -59,6 +59,7 @@ function fakeTalk(requests: MyRequest[]): FakeTalk {
     },
     async rateComment(number, text) {
       rated.find((x) => x.number === number)!.comment = text;
+      return false;
     },
     async houseService(houseId) {
       return services.get(houseId) ?? null;
