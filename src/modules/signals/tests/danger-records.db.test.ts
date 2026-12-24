@@ -105,6 +105,43 @@ describe.skipIf(!url)('возникла снова', () => {
   });
 });
 
+// Договор: dangers можно не указывать, только если опасность единственная. Ядро считает их в момент снятия, а не по карточке.
+describe.skipIf(!url)('снимают единственную, не называя её, а пришла вторая', () => {
+  const bare = (c: { id: string; dangerAt: string }, how: 'resolve' | 'dismiss') => post(`/signals/${c.id}/${how}`, { dangerAt: c.dangerAt, basis: WHY });
+
+  it('[4-D8] вторая пришла раньше — отказ, обе живы, даже если вторая записана прежним временем', async () => {
+    const h = await k.home();
+    const id = await h.call('Пахнет газом');
+    await k.run();
+    const seen = await k.card(id);
+    await say(id, 'Пахнет газом. Прорвало трубу, хлещет кипяток');
+    for (const how of ['resolve', 'dismiss'] as const) expect((await bare(seen, how)).body.code).toBe('new_danger');
+    await k.sql(`update core.dangers d set found_at = $2::timestamptz - interval '1 minute', last_at = $2::timestamptz - interval '1 minute' from core.danger_reports r
+      where r.danger_id = d.id and r.task_id = $1 and d.kind = 'burst'`, [id, seen.dangerAt]);
+    for (const how of ['resolve', 'dismiss'] as const) expect(await bare(seen, how)).toMatchObject({ status: 400, body: { code: 'choose_dangers' } });
+    expect((await k.dangers(id)).map((d: { state: string }) => d.state)).toEqual(['active', 'active']);
+    await h.done();
+  });
+
+  it('[4-D8] в ту же секунду — вторая жива при любом порядке', async () => {
+    for (let i = 0; i < 12; i += 1) {
+      const h = await k.home();
+      const id = await h.call('Пахнет газом');
+      await k.run();
+      const c = await k.card(id);
+      const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+      const words = wait(i % 2 ? i * 2 : 0).then(() => say(id, 'Пахнет газом. Прорвало трубу, хлещет кипяток'));
+      const [res] = await Promise.all([wait(i % 2 ? 0 : i * 2).then(() => bare(c, i % 4 < 2 ? 'resolve' : 'dismiss')), words]);
+      expect([200, 409]).toContain(res!.status);
+      await k.run();
+      const card = await k.card(id);
+      expect(card.state).toBe('open');
+      expect(card.dangers.map((d: { kind: string }) => d.kind)).toEqual(res!.status === 200 ? ['burst'] : ['gas', 'burst']);
+      await h.done();
+    }
+  });
+});
+
 describe.skipIf(!url)('место и лишние заявки', () => {
   it('[4-D5] место не названо — тревога сразу; назвали позже — та же запись, второй раз не зовём', async () => {
     const h = await k.home();
