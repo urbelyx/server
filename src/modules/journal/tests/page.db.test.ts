@@ -1,7 +1,7 @@
 // Страница журнала на большой базе: номер заявки у каждой записи ищется по указателю, все заявки ради этого не читаются. Данные выдуманные.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { withOrg, type Queryable } from '../../../db/pool.ts';
-import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
+import { withOrg } from '../../../db/pool.ts';
+import { rowsRead, seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 import { journalPage } from '../repo/page.ts';
 
 const TASKS = 3000;
@@ -21,19 +21,15 @@ beforeAll(async () => {
 });
 afterAll(async () => t?.close());
 
-/** Сколько заявок база прочла: подряд и по указателям. */
-const read = async (db: Queryable) =>
-  Number((await db.query(`select seq_tup_read + coalesce(idx_tup_fetch, 0) as n from pg_stat_xact_user_tables where schemaname = 'core' and relname = 'tasks'`)).rows[0]?.n ?? 0);
-
 describe.skipIf(!url)('страница журнала на большой базе', () => {
   // Заявки своей службы можно прочесть один раз на весь запрос, но не на каждую запись журнала.
   it.each([['вся организация', () => null, 500], ['своя служба', () => [serviceId], 2 * TASKS]])('%s: номера заявок на месте, заявки не перечитываются на каждую запись', async (_, scope, limit) => {
     await withOrg(t.appPool, orgId, async (db) => {
-      const before = await read(db);
+      const before = await rowsRead(db, 'tasks');
       const { items } = await journalPage(db, { limit: 50, serviceIds: scope() });
       expect(items).toHaveLength(50);
       expect(items.every((x) => typeof x.taskNumber === 'number')).toBe(true);
-      expect(await read(db) - before).toBeLessThan(limit);
+      expect(await rowsRead(db, 'tasks') - before).toBeLessThan(limit);
     });
   });
 });

@@ -77,7 +77,8 @@ function search(w: Where, raw: string): void {
   const esc = (x: string) => `%${x.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   w.add((n) => {
     // Одни знаки препинания — слов нет: такое ничего не находит (кроме номера и телефона ниже).
-    const any = words.length ? [`(${words.map((x) => `${HAYSTACK} ilike ${n(esc(x))}`).join(' and ')})`] : ['false'];
+    // Текст заявки собирается один раз, сколько бы слов ни искали.
+    const any = words.length ? [`lower(${HAYSTACK}) like all (array(select lower(x) from unnest(${n(words.map(esc))}::text[]) x))`] : ['false'];
     if (number) any.push(`number = ${n(Number(number[1]))}`);
     if (phoneLike && digits.length >= 10) any.push(`right(${PHONE}, 10) = ${n(digits.slice(-10))}`);
     else if (phoneLike) any.push(`${PHONE} like ${n(`%${digits}`)}`);
@@ -153,19 +154,38 @@ const ORDER = {
   },
 };
 
+type Order = (typeof ORDER)[keyof typeof ORDER];
+interface Page { total: number; rows: Task[] }
+
+/** Без поиска: общее число, потом строки страницы. */
+async function listed(db: Queryable, w: Where, order: Order, after: Cursor | null, count: number): Promise<Page> {
+  const { rows: total } = await db.query<{ n: number }>(`select count(*)::int as n from core.tasks ${w.sql}`, w.values);
+  if (after) w.add((n) => order.after(n, after));
+  const { rows } = await db.query<Task>(`${SELECT} ${w.sql} order by ${order.by} limit ${count}`, w.values);
+  return { total: total[0]!.n, rows };
+}
+
+/** Поиск читает тексты всех заявок, поэтому общее число и номера страницы берёт за один проход, а строки — уже по номерам. */
+async function searched(db: Queryable, w: Where, order: Order, after: Cursor | null, count: number): Promise<Page> {
+  const found = `select id, created_at, due_at, emergency_group, status from core.tasks ${w.sql}`;
+  const next = after ? `where ${order.after((v) => `$${w.values.push(v)}`, after)}` : '';
+  const { rows: page } = await db.query<{ total: number; ids: string[] }>(
+    `with found as materialized (${found}) select (select count(*)::int from found) as total,
+       array(select id from found ${next} order by ${order.by} limit ${count}) as ids`, w.values);
+  const { rows } = await db.query<Task>(`${SELECT} where id = any($1::uuid[]) order by ${order.by}`, [page[0]!.ids]);
+  return { total: page[0]!.total, rows };
+}
+
 /** Страница задач и общее число по тем же отборам. */
 export async function listTasks(db: Queryable, q: TaskListQuery): Promise<{ items: Task[]; nextCursor: string | null; total: number }> {
   const order = ORDER[q.sort ?? 'created'];
   const w = new Where();
   scope(w, q.scope);
   filters(w, q);
-  const { rows: count } = await db.query<{ n: number }>(`select count(*)::int as n from core.tasks ${w.sql}`, w.values);
-  const after = decodeCursor(q.cursor);
-  if (after) w.add((n) => order.after(n, after));
-  const { rows } = await db.query<Task>(`${SELECT} ${w.sql} order by ${order.by} limit ${Number(q.limit) + 1}`, w.values);
+  const { total, rows } = await (q.q ? searched : listed)(db, w, order, decodeCursor(q.cursor), Number(q.limit) + 1);
   const items = rows.slice(0, q.limit);
   const nextCursor = rows.length > q.limit ? encode(order.cursor(items[items.length - 1]!)) : null;
-  return { items, nextCursor, total: count[0]!.n };
+  return { items, nextCursor, total };
 }
 
 export { Where, scope as scopeWhere };
