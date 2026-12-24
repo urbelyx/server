@@ -48,8 +48,8 @@ const LINK = ['Нет холодной воды', 'Холодной воды т�
 const CALLS = ['НЕТ ХВС', 'нет холодной воды', 'нет хол. воды во всем доме', 'отсутствует холодная вода', 'нет ХВС у соседей тоже'];
 
 describe.skipIf(!url)('только понятное закрывается с отключением', () => {
-  it.each([...LEAVE, ...ELSEWHERE])('дописал: %s — сама не закрывается', async (t) => expect(await added(t)).toBe(false));
-  it.each(LINK)('дописал: %s — закрывается с отключением', async (t) => expect(await added(t)).toBe(true));
-  it.each([...LEAVE, ...ELSEWHERE])('звонок: %s — сама не закрывается', async (t) => expect(await phoned(t)).toBe(false));
-  it.each(CALLS)('звонок: %s — закрывается с отключением', async (t) => expect(await phoned(t)).toBe(true));
+  it.each([...LEAVE, ...ELSEWHERE])('[3-B1] дописал: %s — сама не закрывается', async (t) => expect(await added(t)).toBe(false));
+  it.each(LINK)('[3-B3] дописал: %s — закрывается с отключением', async (t) => expect(await added(t)).toBe(true));
+  it.each([...LEAVE, ...ELSEWHERE])('[3-B2] звонок: %s — сама не закрывается', async (t) => expect(await phoned(t)).toBe(false));
+  it.each(CALLS)('[3-B3] звонок: %s — закрывается с отключением', async (t) => expect(await phoned(t)).toBe(true));
 });

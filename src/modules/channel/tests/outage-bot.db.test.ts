@@ -22,13 +22,13 @@ const EXTRA = ['в подвале фонтан из трубы', 'из труб�
 const closed = async (p: Resident) => (await p.tasks()).map((t: { status: string }) => t.status).includes('closed');
 
 describe.skipIf(!url)('бот при отключении', () => {
-  it.each(EXTRA)('нет холодной воды, %s + кнопка «Во всём доме»: сама не закрывается', async (x) => {
+  it.each(EXTRA)('[3-B4] нет холодной воды, %s + кнопка «Во всём доме»: сама не закрывается', async (x) => {
     const p = new Resident(k, bot);
     await p.text(`Выдуманная 15 кв 3, нет холодной воды, ${x}`);
     await p.press('out:house');
     expect(await closed(p)).toBe(false);
   });
-  it.each(EXTRA)('на вопрос о масштабе ответил: во всём доме, и %s: сама не закрывается', async (x) => {
+  it.each(EXTRA)('[3-B4] [3-B5] на вопрос о масштабе ответил: во всём доме, и %s: сама не закрывается, слова сохранены', async (x) => {
     const p = new Resident(k, bot);
     await p.text('Выдуманная 15 кв 3, нет холодной воды');
     await p.text(`во всём доме, и ${x}`);
@@ -39,7 +39,7 @@ describe.skipIf(!url)('бот при отключении', () => {
     // Слова из ответа остались в обращении.
     expect(task.description).toContain(x);
   });
-  it.each(['а у соседей вода', 'вода в квартире', 'вода по дому'])('слова знакомые, а вода где-то есть — «%s»: сама не закрывается ни в жалобе, ни в ответе', async (x) => {
+  it.each(['а у соседей вода', 'вода в квартире', 'вода по дому'])('[3-B4] слова знакомые, а вода где-то есть — «%s»: сама не закрывается ни в жалобе, ни в ответе', async (x) => {
     const [a, b] = [new Resident(k, bot), new Resident(k, bot)];
     await a.text(`Выдуманная 15 кв 3, нет холодной воды, ${x}`);
     await a.press('out:house');
@@ -47,7 +47,7 @@ describe.skipIf(!url)('бот при отключении', () => {
     await b.text(`во всём доме, ${x}`);
     expect([await closed(a), await closed(b)]).toEqual([false, false]);
   });
-  it('вместо ответа о масштабе назвал поломку, потом нажал «Во всём доме»: слова не потеряны, сама не закрывается', async () => {
+  it('[3-B5] вместо ответа о масштабе назвал поломку, потом нажал «Во всём доме»: слова не потеряны, сама не закрывается', async () => {
     const p = new Resident(k, bot);
     await p.text('Выдуманная 15 кв 3, нет холодной воды');
     await p.text('дверь скрипит');

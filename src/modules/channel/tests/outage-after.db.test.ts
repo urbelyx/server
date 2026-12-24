@@ -41,7 +41,7 @@ const actions = async (id: string) => (await k.ok('disp', 'GET', `/tasks/${id}/h
 describe.skipIf(!url)('дописал к закрытому отключением', () => {
   it.each([
     ['Из трубы в подвале хлещет вода', null], ['В подъезде пахнет газом', 'gas'], ['Света тоже нет', null],
-  ])('%s — то же обращение снова в работе', async (text, hazard) => {
+  ])('[3-D5] %s — то же обращение снова в работе', async (text, hazard) => {
     const { p, old, now } = await closed();
     await p.press(`add:${old.number}`);
     expect(await p.text(text)).toContain(`Обращение №${old.number} было закрыто из-за отключения. Вернул его в работу`);
@@ -49,7 +49,7 @@ describe.skipIf(!url)('дописал к закрытому отключение
     expect(await actions(old.id)).toContain('outage_repair');
   });
 
-  it('следующее сообщение без кнопки относится к этому же обращению', async () => {
+  it('[3-D5] следующее сообщение без кнопки относится к этому же обращению', async () => {
     const { p, old, now } = await closed();
     await p.text('Из трубы в подвале хлещет вода');
     expect(await now()).toMatchObject({ id: old.id, status: 'new', outage: null });
@@ -91,7 +91,7 @@ describe.skipIf(!url)('дописал после закрытия: порядо�
     expect(await p.press(`add:${task.number}`)).toContain('уже завершена');
   });
 
-  it('пишет в ту минуту, когда диспетчер подтверждает связь списком: поломка в работе при любом порядке', async () => {
+  it('[3-D5] пишет в ту минуту, когда диспетчер подтверждает связь списком: поломка в работе при любом порядке', async () => {
     await k.sql(`update core.outages set planned_end_at = now() - interval '5 minutes' where id = $1`, [water.id]);
     for (let i = 0; i < 8; i++) {
       const p = new Resident(k, bot);
