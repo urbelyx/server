@@ -1,37 +1,50 @@
 import type { PoolClient } from 'pg';
 import { badRequest, conflict } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
-import { onDutyNow, type Service } from '../../services/index.ts';
+import type { Service } from '../../services/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, ensure } from './access.ts';
+import { noticeDanger } from './danger.ts';
 import { notVisible } from './moved.ts';
+import { deliveryOf } from './deliver.ts';
+import { restartDispatch } from './dispatch.ts';
+import { isUrgent } from './dispatch-rules.ts';
+import { joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { resolveService } from './insert.ts';
-import { decideDelivery, dueAt, titleWithHint, type Delivery } from './rules.ts';
+import { checkTriage } from './triage.ts';
+import { dueAt, titleWithHint, type Delivery } from './rules.ts';
 
 export interface DictionaryExtra {
   /** Уточнение темы оператора — заголовок станет «вид работ: уточнение». */
   hint?: string | null;
   /** Задача из прошлого: только учёт, без доставки, подъёма и «возможной аварии». */
   quiet?: boolean;
+  /** Вид работ выбрал человек: опасный («Запах газа») открывает аварийный порядок. Массовый разбор словарём — нет. */
+  byPerson?: boolean;
 }
 
-const QUIET: Delivery = { status: 'new', assigneeId: null, needsAttention: false, attentionReason: null };
+const QUIET: Delivery = { status: 'new', assigneeId: null, needsAttention: false, attentionReason: null, dispatch: false };
 
 /** Вид работ, служба, срок от времени обращения и доставка по настройке службы (у «тихой» — без доставки). */
 async function apply(
   db: PoolClient, orgId: string, actorId: string | null, task: repo.Task, wt: WorkType, service: Service, extra?: DictionaryExtra,
 ) {
-  const d = extra?.quiet ? QUIET : decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
+  const d = extra?.quiet ? QUIET : await deliveryOf(db, service);
   // Заголовок — по новому виду работ (уточнение от прежнего вида работ к новому не относится).
   const title = titleWithHint(wt.title, extra?.hint);
+  const danger = extra?.byPerson && !extra.quiet ? await noticeDanger(db, task, { title }) : null;
   await repo.setClassification(db, task.id, {
     workTypeId: wt.id, serviceId: service.id, dueAt: dueAt(new Date(task.receivedAt), wt.dueMinutes), ...d,
     title, quiet: extra?.quiet ?? false,
   });
-  const details = { from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId, quiet: extra?.quiet ?? false };
+  const details = {
+    ...(danger ?? {}), from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId, quiet: extra?.quiet ?? false,
+    ...(d.dispatch ? { dispatch: true } : {}),
+  };
   await record(db, { orgId, actorId, action: 'tasks.classify', objectType: 'task', objectId: task.id, details });
+  await restartDispatch(db, orgId, actorId, task.id, d.dispatch && !danger && !isUrgent(task));
 }
 
 /**
@@ -44,19 +57,23 @@ export async function classify(
   id: string,
   input: { workTypeId: string; serviceId?: string; expectedVersion?: number },
 ): Promise<repo.Task> {
+  // Дом занимается раньше задачи — в том же порядке, что у нового обращения, иначе они ждали бы друг друга.
+  await lockHousesForRecheck(db, [(await repo.getTask(db, id))?.address.houseId ?? null]);
   const task = await repo.getTaskForUpdate(db, id);
   if (!task || !allows(me, 'tasks.view', task)) throw await notVisible(db, me, task);
   if (input.expectedVersion !== undefined && input.expectedVersion !== task.version) {
     throw conflict('Задачу уже изменили, пока вы её смотрели. Обновите карточку и повторите', 'stale_version');
   }
   ensure(me, 'tasks.assign', task);
+  checkTriage(me, task);
   if (task.status !== 'new') throw conflict('Вид работ меняется только у задачи в очереди', 'bad_status');
   const wt = await getWorkType(db, input.workTypeId);
   if (!wt) throw badRequest('Вид работ не найден');
   const service = await resolveService(db, wt, input.serviceId, task.address.houseId);
   ensure(me, 'tasks.assign', { serviceId: service.id, assigneeId: null });
   // «Тихая» задача из прошлого остаётся тихой: иначе срок от старой даты сразу поднял бы её к начальству.
-  await apply(db, me.orgId, me.userId, task, wt, service, task.quiet ? { quiet: true } : undefined);
+  await apply(db, me.orgId, me.userId, task, wt, service, { quiet: task.quiet, byPerson: true });
+  if (task.address.houseId && !task.quiet) await joinAfterClassify(db, me.orgId, me.userId, task.id, task.address.houseId);
   return (await repo.getTask(db, id))!;
 }
 

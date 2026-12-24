@@ -20,6 +20,6 @@ export const opts = (operationId: string) => ({
 export function acting<T>(ctx: ModuleContext, req: FastifyRequest, operation: string, fn: (db: pg.PoolClient, me: Principal) => Promise<T>) {
   const key = req.headers['idempotency-key'];
   const k = typeof key === 'string' ? key : undefined;
-  return inOrg(ctx, req, (db, me) => once(db, me, k, operation, () => fn(db, me)));
+  return inOrg(ctx, req, (db, me) => once(db, me, { key: k, name: operation, body: req.body }, () => fn(db, me)));
 }
 
