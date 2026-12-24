@@ -147,3 +147,24 @@ describe.skipIf(!url)('слова исполнителя и причины', () 
     expect(await live(id)).toBe(true);
   });
 });
+
+describe.skipIf(!url)('опасность в причине закрытия', () => {
+  it('[3-A7] причина закрытия сама называет опасность — отказ, заявка открыта; «газом не пахнет» и дубль закрыть не мешают', async () => {
+    const gone = {
+      resolve: (id: string, note: string) => post('duty', `/tasks/${id}/resolve`, { kind: 'consultation', note }),
+      cancel: (id: string, reason: string) => post('duty', `/tasks/${id}/cancel`, { reason }),
+    };
+    for (const close of Object.values(gone)) {
+      const id = await call('Капает кран');
+      expect((await close(id, 'Жительница говорит, пахнет газом')).body.code).toBe('emergency_active');
+      expect((await get(id)).status).toBe('new');
+      expect((await close(id, 'Газом не пахнет, кран закрыли сами')).status).toBe(200);
+    }
+    const h = await house();
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i += 1) ids.push(await call('Пахнет газом', h));
+    await k.run();
+    expect((await gone.cancel(ids[0]!, 'Дубль, о том, что пахнет газом, уже есть заявка')).status).toBe(200);
+    expect((await gone.cancel(ids[1]!, 'Дубль, но там ещё человек без сознания')).body.code).toBe('emergency_active');
+  });
+});
