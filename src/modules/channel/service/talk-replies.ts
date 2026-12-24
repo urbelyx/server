@@ -14,6 +14,8 @@ export const TT = {
     reply(`Добавил к заявке №${n}. Диспетчер увидит это в заявке.`, ...(draft ? [[B.resume]] : [[B.my], [B.newRequest]]), [B.menu]),
   notAdded: (draft: boolean) => reply('Хорошо, к заявке ничего не добавлено.', ...(draft ? [[B.resume]] : []), [B.menu]),
   requestClosed: (n: number) => reply(`Заявка №${n} уже завершена. Если проблема осталась, оставьте новую заявку.`, [B.newRequest], [B.menu]),
+  dangerAsNew: (old: number, n: number, address: string) =>
+    reply(`Заявка №${old} уже завершена, поэтому об опасности я сразу оформил новую — №${n}: ${address}. Диспетчер получит её как срочную.`, [B.my], [B.menu]),
   requestUnknown: reply('Не нашёл такой заявки среди ваших. Все ваши заявки — по кнопке «Мои заявки».', [B.my], [B.menu]),
   pickRequest: (items: MyRequest[]) => reply('К какой заявке добавить?', ...items.map((r) => [addButton(r)]), [B.menu]),
   photoTo: (items: MyRequest[]) => reply('Фото получил. К какой заявке его приложить?', ...items.map((r) => [addButton(r)]), [B.newRequest], [B.menu]),

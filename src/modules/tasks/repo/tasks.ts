@@ -1,6 +1,8 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { FIELD_WORK_JSON } from './field-work.ts';
+import type { HazardKind } from '../../hazard/index.ts';
 import type { TaskStatus } from '../service/rules.ts';
+import { SIGNAL_FIELDS, type ReviewState } from './signal-fields.ts';
 
 export interface TaskAddress {
   houseId?: string | null;
@@ -55,6 +57,14 @@ export interface Task {
   createdAt: string;
   closedAt: string | null;
   fieldWork: unknown;
+  /** Признак опасности в тексте обращения. */
+  hazard: HazardKind | null;
+  emergencyConfirmed: boolean;
+  originalText: string | null;
+  originalTopic: string | null;
+  triage: { by: { id: string; name: string }; at: string } | null;
+  doneAt: string | null;
+  review: ReviewState | null;
 }
 
 // Имена — подзапросами, а не соединением: так строка блокируется только в core.tasks, а отборы списка не двусмысленны.
@@ -73,18 +83,21 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   due_at as "dueAt", received_at as "receivedAt", emergency_group as "emergencyGroup", external_due_at as "externalDueAt",
   external_state as "externalState", result_note as "resultNote", resolution_kind as resolution,
   cancel_reason as "cancelReason", return_reason as "returnReason", transfer_reason as "transferReason",
-  created_at as "createdAt", closed_at as "closedAt", ${FIELD_WORK_JSON} as "fieldWork"
+  created_at as "createdAt", closed_at as "closedAt", ${FIELD_WORK_JSON} as "fieldWork", ${SIGNAL_FIELDS}
   from core.tasks`;
 
 export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
   | 'emergencyGroup' | 'quiet' | 'residentWaiting' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'cancelReason'
-  | 'returnReason' | 'transferReason' | 'fieldWork'
+  | 'returnReason' | 'transferReason' | 'fieldWork' | 'hazard' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
 > & {
   createdAt: string;
   aiCreated?: boolean;
   reports?: number;
+  hazard?: HazardKind | null;
+  originalText?: string | null;
+  originalTopic?: string | null;
   /** Задача создаётся уже закрытой (например, консультация, закрытая диспетчером). */
   closed?: boolean;
 };
@@ -93,12 +106,13 @@ export async function insertTask(db: Queryable, orgId: string, t: NewTask): Prom
   const { rows } = await db.query<{ id: string }>(
     `insert into core.tasks (org_id, work_type_id, title, description, address, applicant_phone, service_id, status,
        source_kind, source_external_id, assignee_id, needs_attention, attention_reason, due_at, external_due_at,
-       external_state, received_at, created_at, closed_at, ai_created, reports)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, case when $19 then now() end, $20, $21)
+       external_state, received_at, created_at, closed_at, ai_created, reports,
+       hazard, original_text, original_topic)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, case when $19 then now() end, $20, $21, $22, $23, $24)
      returning id`,
     [orgId, t.workTypeId, t.title, t.description, t.address, t.applicantPhone, t.serviceId, t.status, t.source.kind,
       t.source.externalId, t.assigneeId, t.needsAttention, t.attentionReason, t.dueAt, t.externalDueAt, t.externalState, t.receivedAt, t.createdAt,
-      t.closed ?? false, t.aiCreated ?? false, t.reports ?? 1],
+      t.closed ?? false, t.aiCreated ?? false, t.reports ?? 1, t.hazard ?? null, t.originalText ?? null, t.originalTopic ?? null],
   );
   return rows[0]!.id;
 }
@@ -139,6 +153,8 @@ export async function updateTask(db: Queryable, id: string, c: TaskChange): Prom
        started_at = case when $9 then now() else started_at end,
        resolution_kind = coalesce($10, resolution_kind),
        return_reason = coalesce($11, return_reason),
+       done_at = case when $2 = 'done' and status <> 'done' then now()
+                      when $2 in ('new', 'assigned', 'in_progress') then null else done_at end,
        updated_at = now()
      where id = $1`,
     [id, c.status, 'assigneeId' in c, c.assigneeId ?? null, c.needsAttention ?? null, c.resultNote ?? null,
@@ -164,7 +180,7 @@ export async function setClassification(db: Queryable, id: string, c: Classifica
   await db.query(
     `update core.tasks set work_type_id = $2, service_id = $3, due_at = $4, status = $5, assignee_id = $6,
        needs_attention = $7, attention_reason = $8, escalation_level = 0, escalated_at = null,
-       title = coalesce($9, title), quiet = $10,
+       title = coalesce($9, title), quiet = $10, triage_by = null, triage_at = null,
        emergency_group = case when $10 then null else emergency_group end, updated_at = now()
      where id = $1`,
     [id, c.workTypeId, c.serviceId, c.dueAt, c.status, c.assigneeId, c.needsAttention, c.attentionReason,
@@ -203,10 +219,16 @@ export async function setTransfer(db: Queryable, id: string, t: Transfer): Promi
   await db.query(
     `update core.tasks set service_id = $2, work_type_id = $3, title = $4, due_at = $5, status = $6, assignee_id = $7,
        needs_attention = $8, attention_reason = $9, transfer_reason = $10, escalation_level = 0, escalated_at = null,
-       started_at = null, updated_at = now()
+       started_at = null, triage_by = null, triage_at = null, updated_at = now()
      where id = $1`,
     [id, t.serviceId, t.workTypeId, t.title, t.dueAt, t.status, t.assigneeId, t.needsAttention, t.attentionReason, t.reason],
   );
+}
+
+/** Статус под блокировкой: сообщение жителя и закрытие заявки не проходят одновременно. */
+export async function lockStatus(db: Queryable, id: string): Promise<TaskStatus | null> {
+  const { rows } = await db.query<{ status: TaskStatus }>(`select status from core.tasks where id = $1 for update`, [id]);
+  return rows[0]?.status ?? null;
 }
 
 /** Отметка «житель написал»: версию задачи не меняет — чужое открытое действие не сбивается. */

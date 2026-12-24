@@ -1,6 +1,7 @@
 // Общее создание задачи для всех источников: ручная, из звонка внешней системы, позже из MAX.
 import type { PoolClient } from 'pg';
 import { badRequest, fromDbError } from '../../../http/errors.ts';
+import { detectHazards, HAZARD_ORDER, normalize, type HazardKind } from '../../hazard/index.ts';
 import { canonicalHouseId, resolveHouse, serviceOfHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { getDefaultService, getService, onDutyNow, type Service } from '../../services/index.ts';
@@ -42,6 +43,21 @@ export interface Planned {
   /** Создал помощник (ИИ) по домовому чату; сколько обращений за задачей стоит. */
   aiCreated?: boolean;
   reports?: number;
+  /** Работа, которую организация выдала сама, а не обращение: в «возможную аварию» не считается. */
+  ownWork?: boolean;
+  /** Опасность, о которой сообщил сам житель; признаки в тексте ядро находит само. */
+  hazard?: HazardKind | null;
+  /** Обращение, каким оно пришло; не указано — описание и заголовок. */
+  originalText?: string | null;
+  originalTopic?: string | null;
+}
+
+/** Признаки опасности в обращении, от самой опасной. Работа, которую организация выдала сама, обращением не считается. */
+function dangersOf(p: Planned): HazardKind[] {
+  if (p.ownWork || p.finalStatus) return [];
+  const found: HazardKind[] = [p.originalText ?? p.description, p.originalTopic ?? p.title].flatMap((t) => detectHazards(normalize(t)));
+  if (!found.length && p.hazard) return [p.hazard];
+  return HAZARD_ORDER.filter((k) => found.includes(k));
 }
 
 async function delivery(db: PoolClient, p: Planned): Promise<Delivery> {
@@ -58,19 +74,22 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   const houseId = given ? await canonicalHouseId(db, given) : await resolveHouse(db, planned.address.text);
   const p = { ...planned, address: { ...planned.address, houseId } };
   const d = await delivery(db, p);
+  const dangers = dangersOf(p);
+  const hazard = dangers[0] ?? null;
   const id = await repo
     .insertTask(db, orgId, {
       workTypeId: p.workTypeId, title: p.title, description: p.description, address: p.address,
       applicantPhone: p.applicantPhone, serviceId: p.service.id, source: p.source, ...d, dueAt: p.dueAt,
       externalDueAt: p.externalDueAt, externalState: p.externalState ?? null, receivedAt: p.receivedAt, createdAt: new Date().toISOString(), closed: Boolean(p.finalStatus),
-      aiCreated: p.aiCreated, reports: p.reports,
+      aiCreated: p.aiCreated, reports: p.reports, hazard,
+      originalText: p.originalText ?? p.description, originalTopic: p.originalTopic ?? p.title,
     })
     .catch((e) => Promise.reject(fromDbError(e) ?? e));
   const details = {
     serviceId: p.service.id, delivery: p.service.deliveryMode, assigneeId: d.assigneeId, source: p.source.kind,
-    status: d.status, attentionReason: d.attentionReason, ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
+    status: d.status, attentionReason: d.attentionReason, ...(hazard ? { hazard, dangers } : {}), ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
-  if (houseId) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
+  if (houseId && !p.ownWork) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
   return id;
 }

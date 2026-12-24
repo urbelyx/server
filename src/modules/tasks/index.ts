@@ -10,9 +10,13 @@ export { createPowerTask, markPowerEntered, type PowerTaskInput } from './servic
 export { checkNotice, ACTIONS as POWER_ACTIONS, type PowerKind } from './service/field-rules.ts';
 export { FIELD_WORK_JSON } from './repo/field-work.ts';
 export { taskForAction, taskToView } from './service/lookup.ts';
-export { setResidentWaiting } from './repo/tasks.ts';
+export * as EMERGENCY from './repo/emergency-sql.ts';
+export { dangerSaid, ensureNoDangerSaid, ensureNoEmergency, noticeDanger, type Danger } from './service/danger.ts';
+export { DANGERS_JSON, dangersByTask, listedDangers, setHazard, type DangerKind } from './repo/dangers.ts';
+export { lockStatus, setResidentWaiting } from './repo/tasks.ts';
 export { photosDir, readPhotoFile, removeFile, saveFile } from './service/storage.ts';
 export { smallOf, smallPath } from './service/small.ts';
-export { acting } from './routes/common.ts';
+export { acting, opts as taskOpts } from './routes/common.ts';
+export { releaseTriage, takeTriage } from './service/triage.ts';
 export { importLegacy, type LegacyRequest, type LegacyResult } from './service/from-legacy.ts';
 export { moveTasksHouse, restoreTasksHouse } from './repo/house-move.ts';

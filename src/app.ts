@@ -20,12 +20,13 @@ import { debtsRoutes } from './modules/debts/index.ts';
 import { healthRoutes } from './modules/health/index.ts';
 import { peopleRoutes } from './modules/people/index.ts';
 import { pushRoutes } from './modules/push/index.ts';
-import { authorize, rightsRoutes, type Principal } from './modules/rights/index.ts';
+import { authorize, rightsRoutes, runAs, type Principal } from './modules/rights/index.ts';
 import { getOrgSettings, settingsRoutes } from './modules/settings/index.ts';
 import { housesRoutes } from './modules/houses/index.ts';
 import { referenceRoutes } from './modules/reference/index.ts';
 import { noticesRoutes } from './modules/notices/index.ts';
 import { servicesRoutes } from './modules/services/index.ts';
+import { signalsRoutes } from './modules/signals/index.ts';
 import { tasksRoutes } from './modules/tasks/index.ts';
 import { workTypesRoutes } from './modules/worktypes/index.ts';
 import { accountsRoutes } from './modules/accounts/index.ts';
@@ -69,6 +70,8 @@ function addAccessHooks(app: FastifyInstance, authenticate: (r: FastifyRequest) 
     const decision = authorize(request.principal, operationId ? findOperation(operationId) : undefined);
     if (!decision.ok) return reply.code(decision.status).send(errorBody(decision.code, decision.message, request.id));
   });
+  // Дальше запрос идёт от имени этого человека: журнал сам отметит действия заместителя.
+  app.addHook('preHandler', (request, _reply, done) => (request.principal ? runAs(request.principal.userId, done) : done()));
 }
 
 /** Устаревшая сборка приложения (заголовок X-App-Build ниже минимальной) — 426 до входа и проверки прав. */
@@ -121,6 +124,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(servicesRoutes, ctx);
   app.register(workTypesRoutes, ctx);
   app.register(tasksRoutes, ctx);
+  app.register(signalsRoutes, ctx);
   app.register(integrationRoutes, ctx);
   app.register(settingsRoutes, ctx);
   app.register(noticesRoutes, ctx);
