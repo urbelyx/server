@@ -8,6 +8,9 @@ const { LIVE, URGENT, OPEN_SIGNAL } = EMERGENCY;
 /** Об аварии уже зовёт свой сигнал — обычный о той же задаче не нужен. Своего сигнала нет — задача идёт обычным порядком, а не молчит. */
 const CALLED = `(${URGENT} and ${OPEN_SIGNAL})`;
 
+/** Исполнителя отключили, а открытая заявка осталась за ним: сама она никому не перейдёт, назначить другого должен человек. */
+const ORPHANED = `(${OPEN} and exists (select 1 from core.people p where p.id = t.assignee_id and not p.active))`;
+
 interface Cause {
   /** Причина держится: пока верно, сигнал живёт. */
   holds: string;
@@ -27,6 +30,8 @@ export const CAUSES = {
     opens: `t.created_at >= o.signals_since`,
   },
   review: { holds: `t.status = 'done' and not t.quiet`, opens: `t.done_at >= o.signals_since` },
+  // «Назначьте исполнителя»: здесь — после отключения работника, когда бы его ни отключили; о неудачном подборе сигнал открывает сам подбор.
+  needs_manual: { holds: `((t.status = 'new' and t.assignee_id is null) or ${ORPHANED})`, opens: ORPHANED },
 } satisfies Record<string, Cause>;
 
 type TaskKind = keyof typeof CAUSES;
@@ -34,7 +39,6 @@ type TaskKind = keyof typeof CAUSES;
 /** Открывают другие части ядра; здесь — только закрытие, когда задача сама вышла из этого состояния. */
 const OUTSIDE = {
   not_accepted: `t.status = 'new' and t.assignee_id is null`,
-  needs_manual: `t.status = 'new' and t.assignee_id is null`,
   transfer_request: OPEN,
   transfer_dispute: OPEN,
 };
@@ -111,12 +115,26 @@ async function followGroups(db: Queryable): Promise<void> {
        and (g.reports > s.reports or not s.task_id = any(g.open))`);
 }
 
+/**
+ * Всех, кому ушёл сигнал, отключили: следующую ступень не ждать (у приёмки это сутки). Больше четверти часа вперёд —
+ * чтобы не торопить сигнал, который сам порядок отложил до утра и перепроверяет.
+ */
+async function skipDisabled(db: Queryable, at: string): Promise<void> {
+  await db.query(
+    `update core.signals s set next_at = $1::timestamptz where s.ended_at is null and s.accepted_by is null and s.kind <> 'report_confirm'
+       and s.next_at > $1::timestamptz + interval '15 minutes'
+       and exists (select 1 from core.signal_recipients r where r.signal_id = s.id and r.round = s.round)
+       and not exists (select 1 from core.signal_recipients r join core.people p on p.id = r.person_id and p.active
+         where r.signal_id = s.id and r.round = s.round)`, [at]);
+}
+
 export async function sweep(db: Queryable, now: Date): Promise<void> {
   const at = now.toISOString();
   await holdEmergencies(db);
   await closeGone(db, at);
   await followService(db, at);
   await followGroups(db);
+  await skipDisabled(db, at);
   await openEmergencies(db, at);
   for (const kind of Object.keys(CAUSES) as TaskKind[]) await openTaskSignals(db, kind, at);
 }

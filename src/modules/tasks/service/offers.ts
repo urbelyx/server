@@ -12,19 +12,23 @@ import { noticeDanger } from './danger.ts';
 import { afterAnswer, closeDispatch, dropUnfit, Round } from './dispatch.ts';
 import { mine, UnfitError, unfitNow } from './open-tasks.ts';
 import { statusRu } from './rules.ts';
+import { ensureStillWorking } from './still-working.ts';
 
 interface Offered { task: Task; dispatch: DispatchRow; offer: repo.OfferRow; on: boolean }
 
 /**
  * Заявка под блокировкой и предложение, на которое отвечают. Чужое предложение — «не найдено», как любая чужая заявка.
  * Предложение прежнего подбора находится, но ответить на него нельзя (ensureOpen). Само предложение читается после
- * входа в раздачу: выключение, начатое раньше, уже отозвало его. alone — ответ изменит подбор, подборщик подождёт.
+ * входа в раздачу: выключение, начатое раньше, уже отозвало его. alone — ответ изменит подбор, подборщик подождёт;
+ * taking — берёт заявку: отключённый не возьмёт.
  */
-async function lockOffer(db: PoolClient, me: Principal, id: string, offerId: string, alone = false): Promise<Offered> {
+async function lockOffer(db: PoolClient, me: Principal, id: string, offerId: string, how: { alone?: boolean; taking?: boolean }): Promise<Offered> {
   const task = await getTaskForUpdate(db, id);
   const dispatch = task ? await getDispatchForUpdate(db, id) : null;
-  if (alone) await lockDispatch(db, me.orgId);
+  if (how.alone) await lockDispatch(db, me.orgId);
   await enterOfferGate(db, me.orgId);
+  // До чтения предложения: отключение сотрудника отзывает его в своей транзакции.
+  if (how.taking) await ensureStillWorking(db, me);
   const offer = dispatch ? await repo.offerOf(db, { id: offerId, taskId: id, personId: me.userId }) : null;
   if (!task || !dispatch || !offer) throw notFound();
   return { task, dispatch, offer, on: await offersOn(db, task.serviceId) };
@@ -51,7 +55,7 @@ export async function dropMine(db: PoolClient, me: Principal, id: string): Promi
 
 /** Кто первым принял — за тем заявка: второй ждёт блокировку строки и получает «уже взял другой». */
 export async function accept(db: PoolClient, me: Principal, id: string, offerId: string): Promise<Task> {
-  const o = await lockOffer(db, me, id, offerId);
+  const o = await lockOffer(db, me, id, offerId, { taking: true });
   // Повтор своего принятия или заявку тем временем назначили мне же.
   if (o.task.assigneeId === me.userId) return o.task;
   ensureOpen(o, me);
@@ -66,7 +70,7 @@ export async function accept(db: PoolClient, me: Principal, id: string, offerId:
 }
 
 export async function decline(db: PoolClient, me: Principal, id: string, a: { offerId: string; reason: repo.DeclineReason; comment?: string }) {
-  const o = await lockOffer(db, me, id, a.offerId, true);
+  const o = await lockOffer(db, me, id, a.offerId, { alone: true });
   if (o.offer.status !== 'declined') {
     ensureOpen(o, me);
     await repo.answerOffer(db, { id: a.offerId, status: 'declined', reason: a.reason, comment: a.comment });

@@ -235,6 +235,14 @@ async function withdraw(r: Round, taskId: string, reason: string, actorId: strin
   if (personIds.length) await journal(r, taskId, 'offers_closed', { personIds, reason }, actorId);
 }
 
+/** Сотрудника отключают: его предложения отзываются сразу и насовсем. Следующему предложит фоновая проверка. */
+export async function withdrawFrom(db: PoolClient, w: { orgId: string; actorId: string; personId: string }): Promise<void> {
+  const round = new Round(db, w.orgId, new Date());
+  for (const id of await offers.withdrawAllOf(db, w.personId)) {
+    await journal(round, id, 'offers_closed', { personIds: [w.personId], reason: 'person_off' }, w.actorId);
+  }
+}
+
 /** Подбор окончен: заявку приняли, назначили, отменили, она стала аварийной. Остальные предложения исчезают. */
 export async function closeDispatch(db: PoolClient, orgId: string, actorId: string | null, taskId: string, reason: string): Promise<void> {
   const now = new Date();

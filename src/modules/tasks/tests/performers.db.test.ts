@@ -79,7 +79,9 @@ describe.skipIf(!url)('запись по ходу работы доходит д
     await pushed('task_note');
     expect((await note('pwork', x.id)).status).toBe(201);
     expect(await pushed('task_note')).toEqual(['pchief', 'pmaster']);
-    expect(JSON.stringify(sent)).not.toMatch(/квартир|доступа|Тайная/);
+    // Время отправки и номер заявки случайны: «77» в них — не квартира.
+    const shown = sent.map((m) => ({ ...m, data: { ...m.data, sentAt: '', taskId: '' } }));
+    expect(JSON.stringify(shown)).not.toMatch(/77|квартир|доступа|Тайная/);
     expect(await pushed('task_note')).toEqual([]);
     expect((await note('pchief', x.id)).status).toBe(201);
     expect(await pushed('task_note')).toEqual(['pwork']);

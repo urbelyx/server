@@ -73,6 +73,13 @@ describe('куда идёт отчёт', () => {
     expect(holdFor({ ...f, task: { ...task, status: 'cancelled' } })).toBe('cancelled');
     expect(holdFor({ ...f, task: { ...task, status: 'done' } })).toBe('already_done');
   });
+  it('автора отключили — отчёт сам не проводится, но закрытая или переданная заявка важнее', () => {
+    const f = { task, report, wasAssigned: true, changes: [], authorOff: true };
+    expect(holdFor(f)).toBe('author_off');
+    expect(holdFor({ ...f, changes: change })).toBe('author_off');
+    expect(holdFor({ ...f, task: { ...task, assigneeId: 'b' } })).toBe('reassigned');
+    expect(holdFor({ ...f, task: { ...task, status: 'closed' } })).toBe('closed');
+  });
   it('закрытие заявки принятым отчётом', () => {
     const open = { status: 'assigned' as const };
     expect(closesTask(open, false, false)).toBe(true);

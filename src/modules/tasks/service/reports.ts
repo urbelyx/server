@@ -2,6 +2,7 @@
 import type { PoolClient } from 'pg';
 import { conflict, forbidden, fromDbError, notFound } from '../../../http/errors.ts';
 import { entriesFor } from '../../journal/index.ts';
+import { lockPresence } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { fieldWorkOf } from '../repo/field-work.ts';
 import { claimLoose } from '../repo/photos.ts';
@@ -34,6 +35,7 @@ export async function lockReport(db: PoolClient, id: string, said?: string | nul
   if (!found) throw notFound();
   if (said) await lockHouseIfOver(db, found.taskId);
   const task = (await getTaskForUpdate(db, found.taskId))!;
+  await lockPresence(db, found.authorId);
   return { task, report: (await repo.getReport(db, id, true))! };
 }
 

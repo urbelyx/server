@@ -9,7 +9,7 @@ import { uploadedOf } from '../repo/photos.ts';
 import * as repo from '../repo/reports.ts';
 import { getTask, getTasks, type Task } from '../repo/tasks.ts';
 import { allows, listScope } from './access.ts';
-import { isInterested, mayAccept, mayReview } from './acceptors.ts';
+import { acceptorsFor, isInterested, mayAccept, mayRecheck, mayReview, type Acceptors } from './acceptors.ts';
 import { notVisible } from './moved.ts';
 import { hasStarted, timeline } from './report-assignment.ts';
 import { changesSince, contentStamp } from './report-content.ts';
@@ -29,10 +29,18 @@ function mayRead(me: Principal, task: Task, r: repo.ReportRow): boolean {
   return r.authorId === me.userId || seesTask(me, task) || allowsService(me, 'tasks.view', r.serviceId);
 }
 
-export function allowedActions(me: Principal, task: Pick<Task, 'serviceId' | 'assigneeId'>, r: repo.ReportRow, complete: boolean): string[] {
+type TaskNow = Pick<Task, 'serviceId' | 'assigneeId' | 'status'>;
+
+/** Повторную проверку назначают, пока работа по заявке не закончена. */
+export const stillOpen = (task: Pick<Task, 'status'>): boolean => ['new', 'assigned', 'in_progress'].includes(task.status);
+
+const recheckable = (task: TaskNow, r: repo.ReportRow): boolean =>
+  !!r.authorOffAt && repo.WAITING.includes(r.state) && stillOpen(task);
+
+export function allowedActions(me: Principal, task: TaskNow, r: repo.ReportRow, complete: boolean, acceptors: Acceptors): string[] {
   const list: string[] = [];
   if (r.authorId === me.userId) {
-    if (r.state === 'uploading') list.push('upload');
+    if (r.state === 'uploading' || (r.state === 'awaiting_review' && r.authorOffAt && !complete)) list.push('upload');
     if (r.state === 'awaiting_worker') list.push('confirm');
     if (r.state === 'rejected' && !r.superseded) list.push('correct');
   }
@@ -42,9 +50,10 @@ export function allowedActions(me: Principal, task: Pick<Task, 'serviceId' | 'as
     list.push('opinion');
   }
   if (mayAccept(me, task.serviceId)) {
-    if (r.state === 'awaiting_review' && complete) list.push('accept');
+    if (r.state === 'awaiting_review' && (complete || r.authorOffAt)) list.push('accept');
     list.push('reject');
   }
+  if (recheckable(task, r) && mayRecheck(me, { ...task, authorId: r.authorId }, acceptors)) list.push('recheck');
   return list;
 }
 
@@ -58,14 +67,17 @@ interface Names {
   people: Map<string, string>;
   services: Map<string, string>;
   uploaded: Awaited<ReturnType<typeof uploadedOf>>;
+  acceptors: Acceptors;
 }
 
-async function namesFor(db: PoolClient, rows: repo.ReportRow[]): Promise<Names> {
+async function namesFor(db: PoolClient, me: Principal, rows: repo.ReportRow[], tasks: ReadonlyMap<string, Task>): Promise<Names> {
+  const open = rows.map((r) => ({ r, task: tasks.get(r.taskId)! })).filter(({ r, task }) => recheckable(task, r));
   const people = rows.flatMap((r) => [r.authorId, r.opinionBy, r.decidedBy]).filter((v): v is string => !!v);
   return {
     people: await namesOf(db, [...new Set(people)]),
     services: await titlesOf(db, [...new Set(rows.map((r) => r.serviceId))]),
     uploaded: await uploadedOf(db, [...new Set(rows.flatMap((r) => r.photoIds))]),
+    acceptors: await acceptorsFor(db, me, open.map(({ task }) => task.serviceId)),
   };
 }
 
@@ -80,13 +92,13 @@ function toView(me: Principal, task: Task, r: repo.ReportRow, n: Names, journal?
     authorId: r.authorId, authorName: name(r.authorId), serviceId: r.serviceId, serviceName: n.services.get(r.serviceId) ?? null,
     chainId: r.chainId, revision: r.revision, text: r.text, fieldResult: r.fieldResult, state: r.state, holdReason: r.holdReason,
     changes: open ? changes : [], contentStamp: open ? contentStamp(task) : null, otherWork: r.otherWork,
-    photos: r.photoIds.map((id) => ({ id, uploaded: here.has(id) })), photosExpected: r.photoIds.length, photosUploaded: here.size,
+    photos: r.photoIds.map((id) => ({ id, uploaded: here.has(id) })), photosExpected: r.photoIds.length, photosUploaded: here.size, authorOffAt: isoOrNull(r.authorOffAt),
     performedAt: iso(r.performedAt), composedAt: iso(r.composedAt), sentAt: iso(r.sentAt), receivedAt: iso(r.receivedAt),
     clockSkewSeconds: Math.round((Date.parse(iso(r.receivedAt)) - Date.parse(iso(r.sentAt))) / 1000),
     ...(journal ? { timeline: timeline(journal, r), currentWorkStarted: currentWorkStarted(task, r.authorId, journal) } : {}),
     opinion: r.opinion, opinionByName: name(r.opinionBy), opinionAt: isoOrNull(r.opinionAt),
     decidedByName: name(r.decidedBy), decidedAt: isoOrNull(r.decidedAt), decisionNote: r.decisionNote,
-    allowed: allowedActions(me, task, r, here.size >= r.photoIds.length),
+    allowed: allowedActions(me, task, r, here.size >= r.photoIds.length, n.acceptors),
   };
 }
 
@@ -94,7 +106,7 @@ export async function viewOne(db: PoolClient, me: Principal, id: string) {
   const r = await repo.getReport(db, id);
   const task = r && (await getTask(db, r.taskId));
   if (!r || !task || !mayRead(me, task, r)) throw notFound();
-  return toView(me, task, r, await namesFor(db, [r]), await entriesFor(db, 'task', task.id));
+  return toView(me, task, r, await namesFor(db, me, [r], new Map([[task.id, task]])), await entriesFor(db, 'task', task.id));
 }
 
 /** Все отчёты заявки, новые сверху: удержанные, решённые и прежние версии. */
@@ -102,7 +114,7 @@ export async function listOfTask(db: PoolClient, me: Principal, taskId: string) 
   const task = await getTask(db, taskId);
   if (!task || !seesTask(me, task)) throw await notVisible(db, me, task);
   const { items, total } = await repo.listReports(db, { taskId, newestFirst: true, limit: 200 });
-  const names = await namesFor(db, items);
+  const names = await namesFor(db, me, items, new Map([[task.id, task]]));
   const journal = items.length ? await entriesFor(db, 'task', taskId) : [];
   return { items: items.map((r) => toView(me, task, r, names, journal)), total };
 }
@@ -120,7 +132,7 @@ export async function listWaiting(db: PoolClient, me: Principal, q: WaitingQuery
     states: q.state ?? repo.WAITING, limit: q.limit ?? 50, currentOnly: true,
     ...(q.mine ? { authorId: me.userId } : { scope: listScope(me) }),
   });
-  const names = await namesFor(db, items);
   const tasks = await getTasks(db, [...new Set(items.map((r) => r.taskId))]);
+  const names = await namesFor(db, me, items, tasks);
   return { items: items.map((r) => toView(me, tasks.get(r.taskId)!, r, names)), total };
 }

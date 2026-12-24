@@ -122,6 +122,8 @@ export async function reserve(db: PoolClient, about: About): Promise<Recipient[]
   const review = NEEDS_ACCEPTOR.includes(about.kind);
   if (review) ids.push(...(await organizers(db)));
   else for (const role of ['dispatcher', 'director']) ids.push(...(await peopleWithRole(db, role)).map((p) => p.id));
+  // Отчёт решать некому: проверку организует диспетчер, хотя сам не принимает.
+  if (about.kind === 'report_review') ids.push(...(await dispatchersAt(db, about.at.toISOString())).personIds);
   ids.push(...about.personIds);
   for (const id of about.serviceIds) {
     const c = await dutyChain(db, id, about.at.toISOString());
