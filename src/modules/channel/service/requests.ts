@@ -4,10 +4,13 @@ import { getService } from '../../services/index.ts';
 import { contactsForHouse, placeOfHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { additionOf } from '../../outages/index.ts';
-import { dangerFromResident, lockForResident, recheckAddition, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
+import { dangerFromResident, lockForResident, recheckAddition, returnFromOutage, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
+import { detectHazard } from '../../hazard/index.ts';
+import { markNotified } from '../repo/links.ts';
 import * as repo from '../repo/messages.ts';
 import { attachPhotos } from '../repo/photos.ts';
 import type { AddResult, RateResult, RequestAddition, TalkPorts } from './types.ts';
+import { normalize } from './text.ts';
 import type { DialogRef } from './ports.ts';
 
 const TEXT_MAX = 2000;
@@ -26,15 +29,25 @@ async function add(db: PoolClient, ref: DialogRef, number: number, a: RequestAdd
   if (!id) return 'none';
   await lockForResident(db, id);
   const task = (await taskBriefs(db, [id]))[0]!;
-  if (task.status === 'closed' || task.status === 'cancelled') return 'closed';
+  const byOutage = task.status === 'closed' && task.resolution === 'outage';
+  if (!byOutage && (task.status === 'closed' || task.status === 'cancelled')) return 'closed';
   if (a.kind === 'call_request' && (await repo.callPending(db, task.id))) return 'already';
   const messageId = await repo.insertMessage(db, { orgId: ref.orgId, taskId: task.id, side: 'resident', kind: a.kind, text: cut(a.text) || null });
   const photos = await attachPhotos(db, messageId, a.photos);
-  await setResidentWaiting(db, task.id, true);
-  const hazard = await dangerFromResident(db, ref.actorId, task.id, a.text);
   const about = additionOf(a.text, a.photos.length > 0 || a.kind === 'call_request');
+  const danger = detectHazard(normalize(a.text)) !== null;
+  const verdict = byOutage ? await returnFromOutage(db, ref.actorId, task.id, { about, danger }) : null;
+  // «Спасибо» к закрытому обращению читать некому и незачем.
+  if (!byOutage || Object.keys(about).length || danger) await setResidentWaiting(db, task.id, true);
+  const hazard = await dangerFromResident(db, ref.actorId, task.id, a.text);
   // Текст жителя в журнал не пишется — только что он был, есть ли признак опасности и о чём он для отключения.
   await journal(db, ref, task.id, 'tasks.resident_message', { kind: a.kind, length: a.text.length, photos, about, ...(hazard ? { hazard } : {}) });
+  if (verdict === 'stays') return 'noted';
+  if (verdict) {
+    // О новом закрытии жителю сообщат снова.
+    await markNotified(db, task.id, 'new');
+    return verdict === 'repair' ? 'returned' : 'asked';
+  }
   if (Object.keys(about).length) await recheckAddition(db, ref.actorId, task.id);
   return 'added';
 }
@@ -43,7 +56,9 @@ async function add(db: PoolClient, ref: DialogRef, number: number, a: RequestAdd
 export async function photosWithRequest(db: PoolClient, ref: DialogRef, taskId: string, photos: string[]): Promise<void> {
   if (photos.length === 0) return;
   const messageId = await repo.insertMessage(db, { orgId: ref.orgId, taskId, side: 'resident', text: null });
-  await attachPhotos(db, messageId, photos);
+  const attached = await attachPhotos(db, messageId, photos);
+  // Фото смотрит человек: списком такое обращение с отключением не связать.
+  await journal(db, ref, taskId, 'tasks.resident_message', { kind: 'message', length: 0, first: true, photos: attached, about: { unclear: true } });
 }
 
 async function rate(db: PoolClient, ref: DialogRef, number: number, score: number): Promise<RateResult> {

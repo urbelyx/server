@@ -2,7 +2,7 @@
 import { onButton, onContact, settlePartner } from './engine-buttons.ts';
 import { onText } from './engine-text.ts';
 import { closedText, isUrgent } from './hours.ts';
-import { onScale, scaleAnswer, withOutage } from './outage-talk.ts';
+import { besideAnswer, onScale, scaleAnswer, withOutage } from './outage-talk.ts';
 import { menu, reply, T } from './replies.ts';
 import { dropStale, leaveTalk, photoOnly, talkButton, talkText, withPhotos } from './talk.ts';
 import { TT } from './talk-replies.ts';
@@ -48,7 +48,7 @@ async function route(ports: Ports, state: DialogState, resident: Resident, input
 export async function handle(ports: Ports, state: DialogState, resident: Resident, input: Input): Promise<Outcome> {
   const before = dropStale(state);
   const scale = scaleAnswer(before, input);
-  const talked = scale ? await onScale(ports, before, resident, scale) : await withOutage(ports, await route(ports, before, resident, input), before, resident);
+  const talked = scale ? await onScale(ports, before, resident, scale, besideAnswer(input)) : await withOutage(ports, await route(ports, before, resident, input), before, resident);
   // Чужой дом: контакты — после вопроса об отключении, иначе житель не узнает его причину и срок.
   const out = await settlePartner(ports, talked);
   // Фото, про которое спросили «к какой заявке», ждёт только один ответ — в чужую заявку потом не попадёт.

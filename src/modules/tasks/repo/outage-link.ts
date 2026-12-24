@@ -13,13 +13,13 @@ export async function setLinked(db: Queryable, id: string, outageId: string): Pr
      where id = $1`, [id, outageId]);
 }
 
-/** На ремонт: связь снята, доставка и подъём заново. Версия растёт здесь: у ждавшей проверки статус мог не измениться. */
-export async function setRepair(db: Queryable, id: string, d: Delivery, dueAt: string): Promise<void> {
+/** Снова открыть: на ремонт (связь снята) или на проверку связи с отключением checkId. Доставка и подъём заново. Версия растёт здесь: у ждавшей проверки статус мог не измениться. */
+export async function setRepair(db: Queryable, id: string, d: Delivery, dueAt: string, checkId: string | null = null): Promise<void> {
   await db.query(
     `update core.tasks set status = $2, assignee_id = $3, needs_attention = $4, attention_reason = $5, due_at = $6,
-       outage_id = null, outage_link = null, resolution_kind = null, closed_at = null,
+       outage_id = $7, outage_link = case when $7::uuid is null then null else 'check' end, resolution_kind = null, closed_at = null,
        escalation_level = 0, escalated_at = null, version = version + 1, updated_at = now()
-     where id = $1`, [id, d.status, d.assigneeId, d.needsAttention, d.attentionReason, dueAt]);
+     where id = $1`, [id, d.status, d.assigneeId, d.needsAttention, d.attentionReason, dueAt, checkId]);
 }
 
 /** Адрес исправили: связь с другим отключением или без связи. Доставка и подъём заново, срок прежний. */

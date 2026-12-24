@@ -66,6 +66,8 @@ export async function deliveryFor(db: PoolClient, e: RecentEntry, task: PushBrie
     case 'tasks.return':
       return task.assigneeId ? { kind: 'returned', to: [task.assigneeId] } : null;
     case 'tasks.resident_message':
+      // Фото вместе с новой заявкой: о ней самой уже сообщили.
+      if (d.first) return null;
       return { kind: 'resident_reply', to: task.assigneeId ? [task.assigneeId] : await leads(db, task.serviceId, 'tasks.assign') };
     case 'tasks.offered':
       return task.status === 'new' ? { kind: 'offer', to: await stillOffered(db, task.id, idsIn(d.personIds)) } : null;

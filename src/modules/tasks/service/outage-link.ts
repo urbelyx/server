@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 import { conflict } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
-import { sumOf, type Claim } from '../../outages/index.ts';
+import { afterLink, sumOf, type Addition, type AfterLink, type Claim } from '../../outages/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { canonicalHouseId, isAreaService, placeOfHouse } from '../../houses/index.ts';
 import { getService, type Service } from '../../services/index.ts';
@@ -26,7 +26,7 @@ export async function claimOf(db: PoolClient, t: repo.Task): Promise<Claim> {
   const houseId = t.address.houseId ? await canonicalHouseId(db, t.address.houseId) : null;
   return {
     houseId, entrance: t.address.entrance?.trim() || null, at: new Date(t.receivedAt).toISOString(),
-    hazard: t.hazard !== null, topics: [t.title, t.originalTopic], text: t.description,
+    hazard: t.hazard !== null, topics: [t.title, t.originalTopic], text: t.description, place: t.address.text,
     added: sumOf(await additionsOf(db, t.id)),
   };
 }
@@ -75,20 +75,43 @@ export async function sendToRepair(db: PoolClient, me: Principal, id: string, ex
   const waiting = task.outage?.link === 'check' && task.status === 'new';
   const linked = task.outage?.link === 'linked' && task.status === 'closed';
   if (!waiting && !linked) throw conflict('Обращение не связано с отключением', 'no_outage');
+  return reopen(db, me, task);
+}
+
+/** Снова в ход: на ремонт или, если указана пометка check, на проверку диспетчеру с той же связью. Номер и история прежние. */
+async function reopen(db: PoolClient, by: { orgId: string; userId: string | null }, task: repo.Task, check: 'outage_check' | 'outage_overdue' | null = null): Promise<repo.Task> {
+  const { id } = task;
+  const outageId = task.outage!.id;
   const service = (await getService(db, task.serviceId))!;
   const wt = task.workTypeId ? await getWorkType(db, task.workTypeId) : null;
-  const d = await deliveryOf(db, service, await openQuestion(db, task, service, wt));
+  const question = await openQuestion(db, task, service, wt);
+  const d = await deliveryOf(db, service, check && !notOurs(question) ? check : question);
   const dispatch = d.dispatch && !isUrgent(task);
   // Ждавшее проверки сохраняет свой срок; закрытое начинается заново, иначе родилось бы просроченным.
-  const due = waiting ? new Date(task.dueAt).toISOString() : dueAt(new Date(), wt?.dueMinutes ?? DAY_MIN);
-  await setRepair(db, id, d, due);
-  const details = { from: task.status, to: d.status, outageId: task.outage!.id, assigneeId: d.assigneeId, attentionReason: d.attentionReason, ...(dispatch ? { dispatch } : {}) };
-  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.outage_repair', objectType: 'task', objectId: id, details });
-  await restartDispatch(db, me.orgId, me.userId, id, dispatch);
-  if (task.address.houseId) {
-    await checkEmergency(db, me.orgId, me.userId, { id, houseId: task.address.houseId, receivedAt: new Date(task.receivedAt).toISOString() });
+  const due = task.status === 'new' ? new Date(task.dueAt).toISOString() : dueAt(new Date(), wt?.dueMinutes ?? DAY_MIN);
+  await setRepair(db, id, d, due, check ? outageId : null);
+  const details = {
+    from: task.status, to: d.status, outageId, assigneeId: d.assigneeId, attentionReason: d.attentionReason, ...(dispatch ? { dispatch } : {}),
+  };
+  await record(db, { orgId: by.orgId, actorId: by.userId, action: check ? 'tasks.outage_check' : 'tasks.outage_repair', objectType: 'task', objectId: id, details });
+  await restartDispatch(db, by.orgId, by.userId, id, dispatch);
+  if (task.address.houseId && !check) {
+    await checkEmergency(db, by.orgId, by.userId, { id, houseId: task.address.houseId, receivedAt: new Date(task.receivedAt).toISOString() });
   }
   return (await repo.getTask(db, id))!;
+}
+
+/**
+ * Житель дописал к обращению, закрытому отключением. Опасность, своя неисправность, другой ресурс или воды нет и после
+ * восстановления — то же обращение идёт в работу; непонятное ждёт диспетчера; то же самое и вежливость ничего не открывают.
+ * Дом и заявка заняты вызывающим (lockForResident).
+ */
+export async function returnFromOutage(db: PoolClient, actorId: string | null, taskId: string, said: { about: Addition; danger: boolean }): Promise<AfterLink> {
+  const task = (await repo.getTaskForUpdate(db, taskId))!;
+  const { houseId, entrance } = await claimOf(db, task);
+  const verdict = said.danger || !houseId ? 'repair' : await afterLink(db, task.outage!.id, { houseId, entrance }, said.about);
+  if (verdict !== 'stays') await reopen(db, { orgId: task.orgId, userId: actorId }, task, verdict === 'repair' ? null : verdict);
+  return verdict;
 }
 
 /** Пока связь с отключением не проверена, исполнителя не назначают: сначала решение диспетчера. */

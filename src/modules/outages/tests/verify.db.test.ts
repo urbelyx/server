@@ -31,7 +31,7 @@ beforeAll(async () => {
 afterAll(async () => k?.close());
 
 describe.skipIf(!url)('подтвердить нельзя', () => {
-  it('опасность: заявка и сигнал остаются, причина не помогает, остальные в списке связаны; снял человек — можно', async () => {
+  it('опасность: заявка и сигнал остаются, причина не помогает, остальные в списке связаны; снял человек — можно с причиной', async () => {
     const gas = (await k.phone('h1', 'нет воды, пахнет газом')).id;
     const plain = (await k.phone('h1', 'нет воды')).id;
     expect(await signals(gas)).toMatchObject([{ open: true }]);
@@ -43,7 +43,9 @@ describe.skipIf(!url)('подтвердить нельзя', () => {
     expect(await k.task(gas)).toMatchObject({ status: 'new', hazard: 'gas', resolution: null });
     expect(await k.task(plain)).toMatchObject({ status: 'closed', resolution: 'outage' });
     await k.ok('disp', 'POST', `/signals/${s!.id}/dismiss`);
-    expect(await link([gas])).toMatchObject([{ linked: true }]);
+    // Слова о газе остались, поэтому списком не закрывается и после «Не авария».
+    expect(await link([gas])).toMatchObject([{ linked: false, code: 'reason_needed' }]);
+    expect(await link([gas], 'Выезжали, газа нет')).toMatchObject([{ linked: true }]);
   });
 
   it.each([

@@ -14,6 +14,8 @@ import { emptyDraft, type DialogState, type HouseRef, type Outcome, type Ports, 
 const HOUR = 3_600_000;
 const TALK_STEPS = new Set<Step>(['note', 'rate_comment', 'jeu']);
 export const PHOTO_LIMIT = 10;
+/** Обращение только что закрыто отключением: следующие слова жителя — ещё о нём. */
+export const afterOutage = (number: number) => ({ number, until: until(HOUR), outage: true });
 /** Сколько ждём ответа жителя на вопрос сотрудника. */
 export const ASK_MS = 3 * 24 * HOUR;
 const until = (ms: number) => new Date(Date.now() + ms).toISOString();
@@ -68,8 +70,11 @@ async function add(ports: Ports, state: DialogState, number: number, a: RequestA
   if (r === 'closed' && detectHazard(normalize(a.text))) return dangerAsNew(ports, state, number, a);
   const s = leaveTalk(state);
   if (r === 'closed' || r === 'none') return { state: { ...s, ask: undefined }, replies: [REASON[r](number)] };
+  if (r === 'noted') return { state: { ...s, ask: afterOutage(number) }, replies: [TT.outageNoted(number)] };
   // Житель часто дописывает следом: ещё час его слова идут в эту же заявку.
   const next: DialogState = { ...s, ask: { number, until: until(HOUR) } };
+  if (r === 'returned') return { state: next, replies: [TT.outageReturned(number, detectHazard(normalize(a.text)) !== null)] };
+  if (r === 'asked') return { state: next, replies: [TT.outageAsked(number)] };
   if (a.kind === 'call_request') return { state: next, replies: [r === 'already' ? TT.callAlready(number) : TT.callAsked(number)] };
   return { state: next, replies: [TT.added(number, Boolean(s.draft))] };
 }
@@ -104,7 +109,8 @@ export async function talkButton(ports: Ports, state: DialogState, resident: Res
   if (m[1] === 'rate') return m[3] ? rate(ports, state, number, Number(m[3])) : null;
   if (state.held) return add(ports, state, number, { kind: 'message', ...state.held });
   const mine = (await ports.myRequests()).find((r) => r.number === number);
-  if (mine && openRequests([mine]).length === 0) return { state, replies: [TT.requestClosed(number)] };
+  // Закрытое отключением дополнить можно: там может оказаться и другая неисправность.
+  if (mine && !mine.outage && openRequests([mine]).length === 0) return { state, replies: [TT.requestClosed(number)] };
   return { state: enter(state, 'note', number), replies: [TT.askAddition(number)] };
 }
 
@@ -173,6 +179,7 @@ async function asksToAdd(ports: Ports, state: DialogState, raw: string, n: strin
 async function answersStaff(ports: Ports, state: DialogState, raw: string, n: string, photos: string[]): Promise<Outcome | null> {
   if (!state.ask || state.draft || state.step !== 'idle') return null;
   if (COMMANDS.has(intentOf(n)) || n === 'справка' || n === 'мои заявки') return null;
+  if (state.ask.outage && photos.length === 0 && looksLikeQuestion(raw) && !looksLikeProblem(n) && !detectHazard(n)) return null;
   const p = await parse(ports, raw);
   if (p.houses.length > 0 && looksLikeProblem(normalize(p.rest))) return null;
   return add(ports, state, state.ask.number, { kind: 'message', text: raw, photos });

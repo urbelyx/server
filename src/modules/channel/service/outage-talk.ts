@@ -4,6 +4,7 @@ import { detectHazard } from '../../hazard/index.ts';
 import { ownFault, saysWholeHouse } from '../../outages/index.ts';
 import { advance } from './flow.ts';
 import { B, btn, reply } from './replies.ts';
+import { afterOutage } from './talk.ts';
 import { normalize } from './text.ts';
 import type { DialogState, Draft, Input, OutageAnswer, OutageInfo, Outcome, Ports, Reply, Resident } from './types.ts';
 
@@ -29,6 +30,8 @@ const askScale = (o: OutageInfo): Reply => reply(`${told(o)}\n\nТак во вс
 const saved = (n: number, o: OutageInfo): Reply => reply(
   `Обращение №${n} сохранил и связал с этим отключением. Мастера вызывать не нужно. Если после восстановления ${BACK[o.resource]} у вас не будет, напишите сюда.`, [B.my], [B.menu]);
 
+const TO_PERSON = reply('Оформлю заявку, чтобы её посмотрел диспетчер.');
+
 const OVERDUE = (o: OutageInfo): Reply => reply(
   `По вашему адресу было отключение ${WHAT[o.resource]}, срок восстановления уже прошёл. Передам обращение диспетчеру, чтобы он проверил.`);
 
@@ -39,6 +42,18 @@ export function plainFault(d: Draft): boolean {
 
 const BUTTON: Record<string, OutageAnswer> = { 'out:house': 'house', 'out:unknown': 'house', 'out:own': 'own', 'out:part': 'part' };
 
+const OWN = /^(?:только )?(?:у меня|у нас|в квартире)$/u;
+const PART = /^(?:только )?(?:в (?:нашем )?подъезде|по стояку|стояк|подъезд)$/u;
+const UNSURE = /^(?:да )?(?:не знаю|незнаю|хз)$/u;
+const WHOLE = /^(?:во )?вс(?:ем|его) дом\p{L}*$/u;
+
+/** Что житель сказал сверх самого ответа о масштабе: эти слова остаются в обращении. */
+export function besideAnswer(input: Input): string | null {
+  if (input.kind !== 'text') return null;
+  const n = normalize(input.text);
+  return UNSURE.test(n) || WHOLE.test(n) || OWN.test(n) || PART.test(n) ? null : input.text.trim();
+}
+
 /** Ответ на вопрос о масштабе: кнопкой или словами. */
 export function scaleAnswer(state: DialogState, input: Input): OutageAnswer | null {
   if (state.step !== 'outage_scale' || !state.draft?.outage) return null;
@@ -47,24 +62,24 @@ export function scaleAnswer(state: DialogState, input: Input): OutageAnswer | nu
   const n = normalize(input.text);
   // Вместе с ответом назвал опасность или свою поломку: это обычная заявка, а не обращение об отключении.
   if (detectHazard(n) !== null || (saysWholeHouse(input.text) && ownFault(input.text))) return null;
-  if (/^(?:да )?(?:не знаю|незнаю|хз)$/u.test(n) || /^(?:во )?вс(?:ем|его) дом\p{L}*$/u.test(n) || saysWholeHouse(input.text)) return 'house';
-  if (/^(?:только )?(?:у меня|у нас|в квартире)$/u.test(n)) return 'own';
-  if (/^(?:только )?(?:в (?:нашем )?подъезде|по стояку|стояк|подъезд)$/u.test(n)) return 'part';
+  if (UNSURE.test(n) || WHOLE.test(n) || saysWholeHouse(input.text)) return 'house';
+  if (OWN.test(n)) return 'own';
+  if (PART.test(n)) return 'part';
   return null;
 }
 
 async function report(ports: Ports, state: DialogState, resident: Resident, o: OutageInfo, before: Reply[]): Promise<Outcome> {
   const d = state.draft!;
   const done = await ports.report(d, state.seq + 1);
-  // Отключение завершили, пока житель отвечал: воды нет уже не из-за него — обычная заявка.
-  if (!done) return advance({ ...state, draft: { ...d, outage: undefined } }, resident, before);
+  // В словах не всё понятно, или отключение завершили, пока житель отвечал: обычная заявка, связь проверят при сохранении.
+  if (!done) return advance({ ...state, draft: { ...d, outage: { id: o.id, answer: 'check' } } }, resident, [...before, TO_PERSON]);
   const known: Partial<Resident> = { lastAddress: d.house, ...(d.phone ? { phone: d.phone } : {}) };
-  return { state: { step: 'idle', draft: null, seq: state.seq + 1 }, replies: [...before, saved(done.number, o)], resident: known };
+  return { state: { step: 'idle', draft: null, seq: state.seq + 1, ask: afterOutage(done.number) }, replies: [...before, saved(done.number, o)], resident: known };
 }
 
 /** Житель ответил о масштабе. Часть дома отключена, а он говорит про подъезд — подходит ли, решит диспетчер. */
-export async function onScale(ports: Ports, state: DialogState, resident: Resident, answer: OutageAnswer): Promise<Outcome> {
-  const d = state.draft!;
+export async function onScale(ports: Ports, state: DialogState, resident: Resident, answer: OutageAnswer, said: string | null = null): Promise<Outcome> {
+  const d = { ...state.draft!, ...(said ? { problem: `${state.draft!.problem}. ${said}` } : {}) };
   const o = d.kind && d.house ? await ports.outage(d.kind, d.house.houseId) : null;
   if (!o) return advance({ ...state, draft: { ...d, outage: undefined } }, resident);
   if (answer === 'house' && !o.part) return report(ports, { ...state, draft: { ...d, outage: { id: o.id, answer } } }, resident, o, []);
