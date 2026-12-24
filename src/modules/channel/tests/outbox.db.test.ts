@@ -90,6 +90,7 @@ describe.skipIf(!url)('бот перезапускается', () => {
     await put('chat-z');
     await sleep(1500); // прежнее ожидание смотрит в очередь раз в секунду
     expect((await poll()).map((m) => m.text)).toEqual(['chat-z:1']);
+    app.server.closeAllConnections(); // fetch сразу открывает запасное соединение и держит его четыре секунды
     await app.close();
   });
 

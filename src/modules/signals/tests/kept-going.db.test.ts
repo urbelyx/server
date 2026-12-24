@@ -2,11 +2,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import type { Sender } from '../../push/index.ts';
-import { runSignals, sendSignals } from '../service/run.ts';
+import { runForOrg } from '../service/run.ts';
 import { Kit } from './kit.ts';
 
 let k: Kit;
 const quiet = { warn: () => undefined };
+/** Проверка сигналов без отправки: так она идёт в работе, отправка на телефоны — отдельно. Только своя организация: в базе проверок их сотни. */
+const settle = () => runForOrg(k.t.appPool, k.orgId, null, quiet);
 const danger = async (n: number) => {
   const { rows } = await k.sql(`insert into core.houses (org_id, address) values ($1, $2) returning id`, [k.orgId, { text: `ул. Выдуманная, ${n}` }]);
   return (await k.phoneCall('Пахнет газом', k.ids.wt, rows[0].id))!;
@@ -38,16 +40,16 @@ describe.skipIf(!url)('сигналы не встают', () => {
 
   it('Firebase не отвечает и держит отправку — новая авария всё равно сразу видна в панели', async () => {
     await danger(103);
-    await runSignals(k.t.appPool, null);
+    await settle();
     let release = () => undefined as void;
     const stuck = new Promise<void>((done) => { release = done; });
     let asked = () => undefined as void;
     const waiting = new Promise<void>((done) => { asked = done; });
     const sender: Sender = { send: async () => { asked(); await stuck; return { ok: true }; } };
-    const sending = sendSignals(k.t.appPool, sender, quiet);
+    const sending = runForOrg(k.t.appPool, k.orgId, sender, quiet);
     await waiting;
     const fresh = await danger(104);
-    await runSignals(k.t.appPool, null);
+    await settle();
     expect((await opened(fresh))!.step).toBe(0);
     release();
     await sending;
