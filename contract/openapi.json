@@ -4471,7 +4471,7 @@
       "post": {
         "operationId": "resolveTask",
         "summary": "Закрыть без выезда",
-        "description": "Когда работа не нужна: консультация или решено по телефону. Из статусов new и assigned.\nПовтор или ошибка — это отмена (`cancel`), устная передача аварийной — передача (`transfer`).\n",
+        "description": "Когда работа не нужна: консультация или решено по телефону. Из статусов new и assigned.\nПовтор или ошибка — это отмена (`cancel`), устная передача аварийной — передача (`transfer`).\nПо заявке идёт авария — 409 `emergency_active`: сначала `POST /signals/{signalId}/resolve` или `dismiss`.\n",
         "tags": [
           "tasks"
         ],
@@ -5539,7 +5539,7 @@
       "post": {
         "operationId": "dismissEmergency",
         "summary": "Это не авария",
-        "description": "Только для вида emergency. Снимает с задач пометку аварии, сигнал заканчивается. Задачи остаются и идут обычным порядком.\n",
+        "description": "Только для вида emergency. Снимает с задач пометку об указанных опасностях; не осталось ни одной — сигнал заканчивается.\nЗадачи остаются и идут обычным порядком. Об опасности сказали снова — новый сигнал.\n",
         "tags": [
           "signals"
         ],
@@ -5553,7 +5553,7 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -5572,6 +5572,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -5595,7 +5598,7 @@
       "post": {
         "operationId": "resolveEmergency",
         "summary": "Авария устранена",
-        "description": "Только для вида emergency. Человек решил, что опасности больше нет: сигнал всей группы обращений заканчивается.\nЗаявки остаются, пометка опасности на них — история; ремонт может продолжаться. Новая опасность откроет новый сигнал.\nПока авария не устранена и не снята (`dismiss`), работу по заявке принять нельзя — 409 `emergency_active`.\n",
+        "description": "Только для вида emergency. Человек решил, что указанных опасностей больше нет. Устранение одной не снимает остальные:\nсигнал всей группы обращений заканчивается, когда не осталось ни одной.\nЗаявки остаются, пометка опасности на них — история; ремонт может продолжаться. Об опасности сказали снова (в том числе о той же) — новый сигнал.\nПока авария не устранена и не снята (`dismiss`), работу по заявке не принять, саму заявку не закрыть без выезда и не отменить — 409 `emergency_active`.\n",
         "tags": [
           "signals"
         ],
@@ -5609,7 +5612,7 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -5628,6 +5631,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -5651,6 +5657,7 @@
       "post": {
         "operationId": "cancelTask",
         "summary": "Отменить задачу",
+        "description": "По заявке идёт авария — 409 `emergency_active`. Лишний дубль отменить можно, пока ту же аварию ведёт другая открытая заявка.\n",
         "tags": [
           "tasks"
         ],
@@ -12798,7 +12805,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed (не авария),\nemergency_resolved (авария устранена)\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, transfer, cancel, classify, escalate,\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed (не авария),\nemergency_resolved (авария устранена), danger_resolved и danger_dismissed (устранена или снята одна из опасностей, авария идёт)\n"
           },
           "actorId": {
             "oneOf": [
@@ -13238,6 +13245,40 @@
           "outage_check"
         ]
       },
+      "SignalDangerKind": {
+        "type": "string",
+        "description": "Виды опасности — как в HazardKind; requests — много обращений по одному дому без признака опасности в части из них",
+        "enum": [
+          "gas",
+          "carbon_monoxide",
+          "trapped",
+          "medical",
+          "fire",
+          "electric_water",
+          "burst",
+          "explosion",
+          "lift_trapped",
+          "reported",
+          "requests"
+        ]
+      },
+      "SignalDanger": {
+        "type": "object",
+        "required": [
+          "kind",
+          "at"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/SignalDangerKind"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Когда об этой опасности сказали в последний раз"
+          }
+        }
+      },
       "SignalTarget": {
         "type": "string",
         "description": "duty_dispatcher — дежурный диспетчер (никто не дежурит — все доступные диспетчеры); all_dispatchers — все доступные диспетчеры;\nservice_lead — начальник службы, а если его нет на месте — заместитель; chief — начальник; deputy — заместитель;\nmaster — мастера службы (нет мастеров — начальник); acceptor — кто вправе принять работу; dispatch_lead — начальник\nдиспетчерской службы или заместитель; director — директор; person — названный сотрудник (работник — по его отчёту, тот, кто вправе завершить, — по отключению); reserve — все ответственные,\nкогда по порядку не нашлось никого (в настройке не указывается)\n",
@@ -13425,7 +13466,14 @@
               "null"
             ],
             "format": "date-time",
-            "description": "Когда в последний раз назвали новую опасность. Верните в `resolve` и `dismiss`"
+            "description": "Когда в последний раз назвали опасность. Верните в `resolve` и `dismiss`"
+          },
+          "dangers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignalDanger"
+            },
+            "description": "Названные и ещё не снятые опасности аварии. Пусто — сигнал закончился или не об аварии"
           },
           "reports": {
             "type": "integer",
@@ -13570,6 +13618,9 @@
       "EmergencyEnd": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "dangerAt"
+        ],
         "properties": {
           "dangerAt": {
             "type": [
@@ -13577,7 +13628,16 @@
               "null"
             ],
             "format": "date-time",
-            "description": "`Signal.dangerAt` из карточки, которую видел человек. За это время назвали новую опасность — 409 `new_danger`, ничего не меняется\n"
+            "description": "`Signal.dangerAt` из карточки, которую видел человек. Пусто, если там пусто. Нет поля — 400.\nЗа это время о какой-то опасности сказали снова или её сняли — 409 `new_danger`, ничего не меняется\n"
+          },
+          "kinds": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/SignalDangerKind"
+            },
+            "description": "Какие опасности закончились. Остальные остаются, и сигнал идёт дальше; он заканчивается с последней.\nМожно не указывать, если опасность одна; названо несколько — 400 `choose_dangers`\n"
           }
         }
       },

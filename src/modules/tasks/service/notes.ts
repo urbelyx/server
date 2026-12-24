@@ -7,6 +7,7 @@ import type { Principal } from '../../rights/index.ts';
 import { insertNote, notesOf, type NoteRow } from '../repo/notes.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, canView } from './access.ts';
+import { noticeDanger } from './danger.ts';
 import { notVisible } from './moved.ts';
 
 const iso = (v: string | Date) => new Date(v).toISOString();
@@ -32,7 +33,8 @@ export async function addProgress(db: PoolClient, me: Principal, taskId: string,
     throw conflict('Отчёт можно добавить только к задаче в работе', 'wrong_status');
   }
   const note = await insertNote(db, { orgId: me.orgId, taskId, authorId: me.userId, kind: 'progress', text });
-  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.note', objectType: 'task', objectId: taskId, details: { noteId: note.id } });
+  const danger = await noticeDanger(db, task, { said: text }, true);
+  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.note', objectType: 'task', objectId: taskId, details: { noteId: note.id, ...(danger ?? {}) } });
   return (await named(db, [note]))[0]!;
 }
 

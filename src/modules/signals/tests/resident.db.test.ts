@@ -88,8 +88,36 @@ describe.skipIf(!url)('житель дописал об опасности к с
     expect(fresh).toMatchObject({ status: 'done', hazard: 'gas' });
     const accept = () => k.call('chief', 'POST', `/tasks/${id}/confirm`, { expectedVersion: fresh.version });
     expect((await accept()).body.code).toBe('emergency_active');
-    await act(id, 'resolve');
+    expect((await k.end(id)).status).toBe(200);
     expect((await accept()).body.status).toBe('closed');
+  });
+});
+
+describe.skipIf(!url)('одно сообщение MAX доставили дважды', () => {
+  it('событие одно; такой же текст новым сообщением — ещё одно', async () => {
+    const named = async (id: string) => (await k.sql(
+      `select count(*)::int as n from audit.journal where object_id = $1 and action = 'tasks.resident_message' and details ? 'hazard'`, [id])).rows[0].n;
+    const flush = async () => {
+      await k.sql(`update channel.dialogs set process_after = now() where org_id = $1 and process_after is not null`, [k.orgId]);
+      await k.t.api.raw('GET', '/channel/outbox?wait=0', undefined, bot);
+    };
+    const id = await call('Капает кран');
+    await link(id);
+    await send({ kind: 'button', button: 'add:1' });
+    for (let i = 0; i < 2; i += 1) {
+      await send({ eventId: 'same-1', text: 'Пахнет газом' });
+      await flush();
+    }
+    expect(await named(id)).toBe(1);
+    const { dangerAt } = (await k.run()) && (await k.card(id));
+    await send({ eventId: 'same-1', text: 'Пахнет газом' });
+    await flush();
+    expect((await k.card(id)).dangerAt).toBe(dangerAt);
+    await send({ kind: 'button', button: 'add:1' });
+    await send({ eventId: 'same-2', text: 'Пахнет газом' });
+    await flush();
+    expect(await named(id)).toBe(2);
+    expect((await k.card(id)).dangerAt).not.toBe(dangerAt);
   });
 });
 
@@ -98,7 +126,7 @@ describe.skipIf(!url)('аварию устранили, заявка ещё от
     const id = await call('Пахнет газом');
     await link(id);
     await k.run();
-    await act(id, 'resolve');
+    expect((await k.end(id)).status).toBe(200);
     expect(await emergencies()).toEqual([]);
     await write('Опять пахнет газом');
     expect(await emergencies()).toEqual(BOTH);

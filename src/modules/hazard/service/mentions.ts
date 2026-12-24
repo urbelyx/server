@@ -1,0 +1,98 @@
+// Упоминания опасности в словах людей о заявке, которая уже есть: что сказано заново, а что только исправлено.
+// Неясно — считаем, что опасность есть: решит человек.
+import { detectHazards, type HazardKind } from './hazard.ts';
+import { isSameWord, normalize } from './normalize.ts';
+import * as w from './mention-words.ts';
+
+/** От самой опасной; «reported» — житель сказал, что опасно, без уточнения. */
+export const HAZARD_ORDER: HazardKind[] = [
+  'gas', 'carbon_monoxide', 'trapped', 'medical', 'fire', 'electric_water', 'burst', 'explosion', 'lift_trapped', 'reported',
+];
+
+const ordered = (kinds: Iterable<HazardKind>) => {
+  const set = new Set(kinds);
+  return HAZARD_ORDER.filter((k) => set.has(k));
+};
+
+/** Предложения; точка в «кв. 5» предложение не заканчивает. */
+const sentencesOf = (text: string) =>
+  text.replace(w.SHORT_FORMS, '$1 ').split(/(?<=[.!?;])\s*|\n+/u).filter((s) => normalize(s));
+
+/** Опасности, о которых в предложении сказано, что их больше нет: «запах газа устранён», «утечки газа не обнаружено». */
+function finished(sentence: string, all: string): Set<HazardKind> {
+  const n = normalize(sentence);
+  const over = new Set<HazardKind>();
+  if (sentence.includes('?') || w.UNSURE.test(n) || w.AGAIN.test(normalize(all))) return over;
+  for (const { kind, noun, absent } of w.FINISHED) {
+    if (absent?.test(n)) over.add(kind);
+    // Знаки препинания важны: «запах газа, устранили засор» — газ никто не устранял.
+    const rest = sentence.split(w.CLAUSES).map((c) => noun.reduce((t, re) => t.replace(re, ' '), normalize(c))).join(' ');
+    if (rest.trim() !== sentence.split(w.CLAUSES).map((c) => normalize(c)).join(' ').trim() && !detectHazards(rest).includes(kind as never)) over.add(kind);
+  }
+  return over;
+}
+
+/** Виды опасности в предложении. known — о чём по заявке уже говорили: тогда и «снова пахнет» без слова «газ» понятно. */
+function kindsIn(sentence: string, all: string, known: HazardKind[]): HazardKind[] {
+  const n = normalize(sentence);
+  const over = finished(sentence, all);
+  const back = w.AGAIN.test(n) && !w.DENIED.test(n) ? known.filter((k) => w.SIGNS[k]?.test(n)) : [];
+  return ordered([...detectHazards(n).filter((k) => !over.has(k)), ...back]);
+}
+
+interface Unit {
+  text: string;
+  kinds: HazardKind[];
+}
+
+/** Куски текста, в которых названа опасность: предложение, а если она видна только из соседних — оба вместе, иначе весь текст. */
+function unitsOf(text: string, known: HazardKind[]): Unit[] {
+  const list = sentencesOf(text);
+  const units: Unit[] = list.map((s) => ({ text: s, kinds: kindsIn(s, text, known) }));
+  const pairs = list.slice(1).map((s, i): Unit => {
+    const alone = new Set([...units[i]!.kinds, ...units[i + 1]!.kinds, ...finished(list[i]!, text), ...finished(s, text)]);
+    return { text: `${list[i]!} ${s}`, kinds: detectHazards(normalize(`${list[i]!} ${s}`)).filter((k) => !alone.has(k)) };
+  });
+  const found = [...units, ...pairs].filter((u) => u.kinds.length);
+  const seen = new Set([...found.flatMap((u) => u.kinds), ...list.flatMap((s) => [...finished(s, text)])]);
+  const whole = detectHazards(normalize(text)).filter((k) => !seen.has(k));
+  return whole.length ? [...found, { text, kinds: whole }] : found;
+}
+
+/** Новое сообщение (житель, исполнитель, причина): каждая названная опасность — новое упоминание, даже теми же словами. */
+export function saidDangers(text: string, known: HazardKind[] = []): HazardKind[] {
+  return ordered(unitsOf(text, known).flatMap((u) => u.kinds));
+}
+
+const wordsOf = (text: string) => normalize(text).split(' ').filter((x) => x.length > 2 || /\d/u.test(x));
+
+/**
+ * Правка текста: опасности, о которых сказано заново. Запятые, порядок слов, опечатки и слова в других предложениях — не новость;
+ * новые слова в предложении об опасности или ещё одно такое предложение — новость.
+ */
+export function newDangers(before: (string | null)[], after: string | null, known: HazardKind[] = []): HazardKind[] {
+  const had = new Set(before.flatMap((t) => (t ? saidDangers(t, known) : [])));
+  // Прежний текст бывает в двух видах (описание и первый текст): слово из обоих считается один раз.
+  const pool: string[] = [];
+  for (const t of before) {
+    const rest = [...pool];
+    for (const x of t ? wordsOf(t) : []) {
+      const at = rest.indexOf(x);
+      if (at < 0) pool.push(x);
+      else rest.splice(at, 1);
+    }
+  }
+  const take = (word: string, same: (a: string, b: string) => boolean): boolean => {
+    const at = pool.findIndex((x) => same(x, word));
+    if (at < 0) return false;
+    pool.splice(at, 1);
+    return true;
+  };
+  const fresh: HazardKind[] = [];
+  // «Снова пахнет» относится и к тому, что было названо в прежнем тексте.
+  for (const u of unitsOf(after ?? '', ordered([...known, ...had]))) {
+    const added = wordsOf(u.text).filter((x) => !take(x, (a, b) => a === b)).filter((x) => !take(x, isSameWord));
+    fresh.push(...u.kinds.filter((k) => added.length > 0 || !had.has(k)));
+  }
+  return ordered(fresh);
+}

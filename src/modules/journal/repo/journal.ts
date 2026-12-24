@@ -9,11 +9,14 @@ export interface JournalEntry {
   details: Record<string, unknown>;
 }
 
-/** Только дозапись: менять и удалять записи журнала запрещает сама база. */
+/**
+ * Только дозапись: менять и удалять записи журнала запрещает сама база.
+ * Время — самой записи, а не начала транзакции: кто ждал блокировку, записывается после того, кого ждал.
+ */
 export async function insertEntry(db: Queryable, e: JournalEntry): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `insert into audit.journal (org_id, actor_id, action, object_type, object_id, details)
-     values ($1, $2, $3, $4, $5, $6) returning id`,
+    `insert into audit.journal (org_id, actor_id, action, object_type, object_id, details, created_at)
+     values ($1, $2, $3, $4, $5, $6, clock_timestamp()) returning id`,
     [e.orgId, e.actorId, e.action, e.objectType, e.objectId, e.details],
   );
   return rows[0]!.id;
