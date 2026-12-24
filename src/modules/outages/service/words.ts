@@ -72,10 +72,10 @@ export interface Addition {
 }
 
 /** Вежливость и повтор той же жалобы связь с отключением не меняют; всё непонятное — в сторону решения человека. */
-export function additionOf(text: string, more: boolean): Addition {
+export function additionOf(text: string, more: boolean, place?: string | null): Addition {
   const said = text.trim();
   if (!said || courtesy(said)) return more ? { unclear: true } : {};
-  const c = complaintOf({ topics: [], text: said });
+  const c = complaintOf({ topics: [], text: said, place });
   const resources = c.anyWater ? c.resources.filter((r) => r !== 'cold_water') : c.resources;
   const clear = c.known && c.resources.length > 0 && (c.lack || asksWhen(said));
   return {

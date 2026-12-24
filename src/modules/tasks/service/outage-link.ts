@@ -11,6 +11,7 @@ import { additionsOf, setLinked, setRepair } from '../repo/outage-link.ts';
 import * as repo from '../repo/tasks.ts';
 import { ensure } from './access.ts';
 import { checkVersion, lockVisible } from './actions.ts';
+import { ensureNoEmergency } from './danger.ts';
 import { deliveryOf } from './deliver.ts';
 import { closeDispatch, restartDispatch } from './dispatch.ts';
 import { isUrgent } from './dispatch-rules.ts';
@@ -47,6 +48,7 @@ export async function linkToOutage(
   if (task.quiet) throw conflict('Задача из прошлого — только учёт', 'quiet_task');
   if (task.status !== 'new' && task.status !== 'assigned') throw conflict(`Задача ${statusRu(task.status)} — связать нельзя`, 'bad_status');
   const byHand = await verified(task);
+  await ensureNoEmergency(db, id);
   await setLinked(db, id, outageId);
   await closeDispatch(db, me.orgId, me.userId, id, 'outage');
   await closeOpen(db, me, id);

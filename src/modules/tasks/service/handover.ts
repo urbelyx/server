@@ -9,6 +9,7 @@ import * as repo from '../repo/handovers.ts';
 import { getTaskForUpdate, type Task } from '../repo/tasks.ts';
 import { canHandOver, settlesHandovers } from './access.ts';
 import { lockVisible } from './actions.ts';
+import { noticeDanger } from './danger.ts';
 import { isUrgent } from './dispatch-rules.ts';
 import { note, signal } from './handover-note.ts';
 import { refuseArea } from './insert.ts';
@@ -47,7 +48,9 @@ export async function request(db: PoolClient, me: Principal, taskId: string, inp
   await refuseArea(db, service, task.address.houseId, task.workTypeId);
   if (await repo.lockOpen(db, taskId)) throw conflict('По этой заявке передача уже открыта', 'handover_open');
   const cause = (await repo.answeredBefore(db, taskId)) ? 'repeat' : (await someoneAnswers(db, service.id)) ? null : 'nobody';
-  const emergency = isUrgent(task);
+  // Опасность могли назвать прямо в причине: тогда и срок ответа, и сообщение диспетчеру — аварийные.
+  const danger = await noticeDanger(db, task, { said: input.reason });
+  const emergency = danger !== null || isUrgent(task);
   const s = await getOrgSettings(db);
   const minutes = emergency ? s.handoverEmergencyMinutes : s.handoverMinutes;
   const row = { orgId: me.orgId, taskId, fromServiceId: task.serviceId, toServiceId: service.id, requestedBy: me.userId };
@@ -56,7 +59,7 @@ export async function request(db: PoolClient, me: Principal, taskId: string, inp
     respondBy: cause ? null : new Date(Date.now() + minutes * MINUTE).toISOString(), emergencyTold: emergency,
   }).catch((e) => Promise.reject(fromDbError(e) ?? e));
   await signal(db, me.orgId, { id, ...row }, taskId, cause ? 'dispute' : 'waiting');
-  await note(db, me, { id, ...row }, taskId, 'requested', { cause });
+  await note(db, me, { id, ...row }, taskId, 'requested', { cause, ...(danger ?? {}) });
   if (emergency && !cause) await note(db, me, { id, ...row }, taskId, 'emergency');
   return id;
 }
@@ -94,10 +97,10 @@ export async function accept(db: PoolClient, me: Principal, id: string): Promise
 }
 
 export async function decline(db: PoolClient, me: Principal, id: string, reason: string): Promise<void> {
-  const { h } = await lockAnswer(db, me, id, 'toServiceId');
+  const { h, task } = await lockAnswer(db, me, id, 'toServiceId');
   await repo.setAnswer(db, id, 'dispute', { by: me.userId, reason: reason.trim(), cause: 'declined' });
   await signal(db, me.orgId, h, h.taskId, 'dispute');
-  await note(db, me, h, h.taskId, 'declined');
+  await note(db, me, h, h.taskId, 'declined', (await noticeDanger(db, task, { said: reason })) ?? {});
 }
 
 export async function withdraw(db: PoolClient, me: Principal, id: string): Promise<void> {
@@ -119,8 +122,8 @@ export async function settle(db: PoolClient, me: Principal, id: string, input: {
   await signal(db, me.orgId, h, task.id, 'settled');
   if (service.id !== task.serviceId) {
     ensureMovable(task);
-    await moveToService(db, me, task, { service, reason, handoverId: id });
-  } else await note(db, me, h, h.taskId, 'kept', { requestedBy: h.requestedBy });
+    await moveToService(db, me, task, { service, reason, handoverId: id, said: reason });
+  } else await note(db, me, h, h.taskId, 'kept', { requestedBy: h.requestedBy, ...((await noticeDanger(db, task, { said: reason })) ?? {}) });
 }
 
 /** Диспетчер передаёт сам: открытую передачу этим решает, иначе оставляет запись о своей. */

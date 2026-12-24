@@ -86,6 +86,20 @@ export class Kit {
     return this.sent.filter((s) => s.data.type !== 'digest').map((s) => `${s.who}:${s.data.signalKind}`).sort();
   }
 
+  /** Карточка аварийного сигнала этой задачи (или её группы), какой её видит человек. */
+  card = async (taskId: string, who = 'duty') => {
+    const s = (await this.sql(`select s.id from core.signals s join core.tasks t on coalesce(t.emergency_group, t.id) = s.subject_id
+      where t.id = $1 and s.kind = 'emergency' order by s.opened_at desc limit 1`, [taskId])).rows[0];
+    const all = [...(await this.call(who, 'GET', '/signals?scope=all')).body.items, ...(await this.call(who, 'GET', '/signals?scope=all&state=ended')).body.items];
+    return all.find((x: { id: string }) => x.id === s?.id);
+  };
+  /** «Авария устранена» или «Не авария» по свежей карточке, обо всех опасностях сразу. */
+  end = async (taskId: string, how: 'resolve' | 'dismiss' = 'resolve', body: object = {}, who = 'duty') => {
+    const c = await this.card(taskId);
+    const kinds = c.dangers.map((d: { kind: string }) => d.kind);
+    return this.call(who, 'POST', `/signals/${c.id}/${how}`, { dangerAt: c.dangerAt, ...(kinds.length ? { kinds } : {}), ...body });
+  };
+
   signal = async (kind: string, taskId?: string) => (await this.sql(
     `select id, step, reports, accepted_by, accepted_at, ended_at, end_reason, unreached, no_duty, handover_from, next_at from core.signals
      where org_id = $1 and kind = $2 and ($3::uuid is null or task_id = $3) order by opened_at desc limit 1`, [this.orgId, kind, taskId ?? null])).rows[0];

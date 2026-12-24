@@ -1,7 +1,7 @@
 // Общее создание задачи для всех источников: ручная, из звонка внешней системы, позже из MAX.
 import type { PoolClient } from 'pg';
 import { badRequest, conflict, fromDbError } from '../../../http/errors.ts';
-import { detectHazard, normalize, type HazardKind } from '../../hazard/index.ts';
+import { detectHazards, HAZARD_ORDER, normalize, type HazardKind } from '../../hazard/index.ts';
 import { canonicalHouseId, isAreaService, placeOfHouse, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { getDefaultService, getService, type Service } from '../../services/index.ts';
@@ -83,10 +83,12 @@ export interface Planned {
   originalTopic?: string | null;
 }
 
-/** Признак опасности в тексте обращения. Работа, которую организация выдала сама, обращением не считается. */
-function hazardOf(p: Planned): HazardKind | null {
-  if (p.ownWork || p.finalStatus) return null;
-  return detectHazard(normalize(p.originalText ?? p.description)) ?? detectHazard(normalize(p.originalTopic ?? p.title)) ?? p.hazard ?? null;
+/** Признаки опасности в обращении, от самой опасной. Работа, которую организация выдала сама, обращением не считается. */
+function dangersOf(p: Planned): HazardKind[] {
+  if (p.ownWork || p.finalStatus) return [];
+  const found: HazardKind[] = [p.originalText ?? p.description, p.originalTopic ?? p.title].flatMap((t) => detectHazards(normalize(t)));
+  if (!found.length && p.hazard) return [p.hazard];
+  return HAZARD_ORDER.filter((k) => found.includes(k));
 }
 
 async function delivery(db: PoolClient, p: Planned): Promise<Delivery> {
@@ -103,7 +105,8 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   const p: Planned = { ...planned, address: { ...planned.address, houseId } };
   if (p.outage?.link === 'linked') p.finalStatus = 'closed';
   const d = await delivery(db, p);
-  const hazard = hazardOf(p);
+  const dangers = dangersOf(p);
+  const hazard = dangers[0] ?? null;
   // Признак опасности — аварийный порядок: заявка в очереди службы, людей зовёт сигнал, подбора нет.
   const dispatch = d.dispatch && !hazard;
   const id = await repo
@@ -117,7 +120,7 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
     .catch((e) => Promise.reject(fromDbError(e) ?? e));
   const details = {
     serviceId: p.service.id, delivery: p.service.deliveryMode, assigneeId: d.assigneeId, source: p.source.kind,
-    status: d.status, attentionReason: d.attentionReason, ...(dispatch ? { dispatch } : {}), ...(hazard ? { hazard } : {}), ...(p.outage ? { outageId: p.outage.id, outageLink: p.outage.link } : {}), ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
+    status: d.status, attentionReason: d.attentionReason, ...(dispatch ? { dispatch } : {}), ...(hazard ? { hazard, dangers } : {}), ...(p.outage ? { outageId: p.outage.id, outageLink: p.outage.link } : {}), ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
   if (dispatch) await restartDispatch(db, orgId, actorId, id, true);

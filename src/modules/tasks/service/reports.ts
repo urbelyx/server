@@ -13,6 +13,7 @@ import { fingerprint } from './fingerprint.ts';
 import { notVisible } from './moved.ts';
 import { lastAssignment } from './report-assignment.ts';
 import { contentStamp, type Seen } from './report-content.ts';
+import { lockHouseIfOver, reportDanger } from './report-danger.ts';
 import { assess, hold, log, settle, submitConfirmed } from './report-flow.ts';
 import { viewOne } from './report-view.ts';
 
@@ -28,9 +29,10 @@ export interface ReportInput {
 }
 
 /** Заявка и отчёт под блокировкой, всегда в этом порядке: действия над одной заявкой идут по очереди. */
-export async function lockReport(db: PoolClient, id: string): Promise<{ task: Task; report: repo.ReportRow }> {
+export async function lockReport(db: PoolClient, id: string, said?: string | null): Promise<{ task: Task; report: repo.ReportRow }> {
   const found = await repo.getReport(db, id);
   if (!found) throw notFound();
+  if (said) await lockHouseIfOver(db, found.taskId);
   const task = (await getTaskForUpdate(db, found.taskId))!;
   return { task, report: (await repo.getReport(db, id, true))! };
 }
@@ -69,6 +71,7 @@ async function repeated(db: PoolClient, me: Principal, taskId: string, id: strin
 }
 
 export async function create(db: PoolClient, me: Principal, taskId: string, input: ReportInput) {
+  if (input.text) await lockHouseIfOver(db, taskId);
   const task = await getTaskForUpdate(db, taskId);
   if (!task) throw notFound();
   const contentHash = fingerprint(input);
@@ -86,7 +89,9 @@ export async function create(db: PoolClient, me: Principal, taskId: string, inpu
   await repo.insertReport(db, row).catch((e) => Promise.reject(fromDbError(e) ?? e));
   await claimPhotos(db, row, assignment.former);
   const saved = (await repo.getReport(db, input.id))!;
-  await log(db, saved, me.userId, 'received', { photos: saved.photoIds.length, former: assignment.former });
+  // Тревога — сразу, не дожидаясь фото и решения по отчёту. Повтор отправки сюда не доходит.
+  const danger = await reportDanger(db, { orgId: me.orgId, actorId: me.userId }, task, saved.text);
+  await log(db, saved, me.userId, 'received', { photos: saved.photoIds.length, former: assignment.former, ...(danger ?? {}) });
   await settle(db, me, task, input.id);
   return viewOne(db, me, input.id);
 }
@@ -108,7 +113,7 @@ export interface ConfirmInput {
  * ещё раз — отказ, пусть прочитает снова. Заявку успели передать или закрыть — подтверждать нечего, отчёт на разбор.
  */
 export async function confirm(db: PoolClient, me: Principal, id: string, input: ConfirmInput) {
-  const { task, report } = await lockReport(db, id);
+  const { task, report } = await lockReport(db, id, input.otherWork);
   if (report.authorId !== me.userId) throw notFound();
   if (report.state !== 'awaiting_worker') throw conflict('Отчёт уже не ждёт подтверждения', 'bad_state');
   const otherWork = input.otherWork?.trim() || null;
@@ -119,7 +124,8 @@ export async function confirm(db: PoolClient, me: Principal, id: string, input: 
     throw conflict('Заявку изменили ещё раз. Проверьте, что в ней сейчас, и подтвердите заново', 'task_changed_again');
   }
   await repo.updateReport(db, id, { otherWork, changes, confirmedAt: new Date().toISOString() });
-  await log(db, r, me.userId, otherWork ? 'other_work' : 'confirmed', { fields: changes.map((c) => c.field) });
+  const danger = await reportDanger(db, { orgId: me.orgId, actorId: me.userId }, task, otherWork);
+  await log(db, r, me.userId, otherWork ? 'other_work' : 'confirmed', { fields: changes.map((c) => c.field), ...(danger ?? {}) });
   if (reason && reason !== 'content_changed') await hold(db, me.userId, task, r, reason, changes);
   else await submitConfirmed(db, me, task, r);
   return viewOne(db, me, id);

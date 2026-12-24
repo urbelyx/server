@@ -36,5 +36,5 @@ export async function transfer(db: PoolClient, me: Principal, id: string, input:
   if (same && !wt) throw conflict('Задача уже в этой службе', 'same_service');
   await refuseArea(db, service, task.address.houseId, wt?.id ?? task.workTypeId);
   const handoverId = same ? null : await recordDirect(db, me, task, service.id, input.reason);
-  return moveToService(db, me, task, { service, workType: wt, reason: input.reason, handoverId });
+  return moveToService(db, me, task, { service, workType: wt, reason: input.reason, handoverId, said: input.reason });
 }

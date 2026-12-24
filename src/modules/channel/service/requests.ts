@@ -4,13 +4,11 @@ import { getService } from '../../services/index.ts';
 import { contactsForHouse, placeOfHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { additionOf } from '../../outages/index.ts';
-import { dangerFromResident, lockForResident, recheckAddition, returnFromOutage, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
-import { detectHazard } from '../../hazard/index.ts';
+import { dangerSaid, lockForResident, recheckAddition, returnFromOutage, saysDanger, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
 import { markNotified } from '../repo/links.ts';
 import * as repo from '../repo/messages.ts';
 import { attachPhotos } from '../repo/photos.ts';
 import type { AddResult, RateResult, RequestAddition, TalkPorts } from './types.ts';
-import { normalize } from './text.ts';
 import type { DialogRef } from './ports.ts';
 
 const TEXT_MAX = 2000;
@@ -35,13 +33,13 @@ async function add(db: PoolClient, ref: DialogRef, number: number, a: RequestAdd
   const messageId = await repo.insertMessage(db, { orgId: ref.orgId, taskId: task.id, side: 'resident', kind: a.kind, text: cut(a.text) || null });
   const photos = await attachPhotos(db, messageId, a.photos);
   const about = additionOf(a.text, a.photos.length > 0 || a.kind === 'call_request');
-  const danger = detectHazard(normalize(a.text)) !== null;
+  const danger = byOutage && (await saysDanger(db, task.id, a.text));
   const verdict = byOutage ? await returnFromOutage(db, ref.actorId, task.id, { about, danger }) : null;
   // «Спасибо» к закрытому обращению читать некому и незачем.
   if (!byOutage || Object.keys(about).length || danger) await setResidentWaiting(db, task.id, true);
-  const hazard = await dangerFromResident(db, ref.actorId, task.id, a.text);
+  const named = await dangerSaid(db, task.id, a.text);
   // Текст жителя в журнал не пишется — только что он был, есть ли признак опасности и о чём он для отключения.
-  await journal(db, ref, task.id, 'tasks.resident_message', { kind: a.kind, length: a.text.length, photos, about, ...(hazard ? { hazard } : {}) });
+  await journal(db, ref, task.id, 'tasks.resident_message', { kind: a.kind, length: a.text.length, photos, about, ...(named ?? {}) });
   if (verdict === 'stays') return 'noted';
   if (verdict) {
     // О новом закрытии жителю сообщат снова.
