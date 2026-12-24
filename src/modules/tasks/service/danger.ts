@@ -17,6 +17,8 @@ export interface Words {
   said?: string | null;
   /** Об опасности сказали, а какая — из слов не видно. */
   reported?: boolean;
+  /** Другие заявки того же человека: «запах ещё чувствуется» понятно и по опасности, которую он называл в них. */
+  near?: string[];
 }
 
 /** Для сведений записи журнала: `{ ...(danger ?? {}) }`. По ним открывается сигнал и меняется dangerAt. */
@@ -43,8 +45,15 @@ function kindsOf(task: Task, next: Words, known: HazardKind[]): HazardKind[] {
   return HAZARD_ORDER.filter((k) => found.includes(k));
 }
 
-const knownOf = async (db: PoolClient, task: Task): Promise<HazardKind[]> =>
-  [...new Set([...(task.hazard ? [task.hazard] : []), ...(await everNamed(db, task.id))])];
+/** Что когда-либо называли в этих заявках. */
+async function namedIn(db: PoolClient, taskIds: string[]): Promise<HazardKind[]> {
+  const kinds = new Set<HazardKind>();
+  for (const id of new Set(taskIds)) for (const k of await everNamed(db, id)) kinds.add(k);
+  return [...kinds];
+}
+
+const knownOf = async (db: PoolClient, task: Task, near: string[] = []): Promise<HazardKind[]> =>
+  [...new Set([...(task.hazard ? [task.hazard] : []), ...(await namedIn(db, [task.id, ...near]))])];
 
 /**
  * Назвали опасность — пометить задачу и вернуть сведения для журнала; ничего нового — null. Строку задачи уже занял вызывающий,
@@ -55,7 +64,7 @@ const knownOf = async (db: PoolClient, task: Task): Promise<HazardKind[]> =>
  */
 export async function noticeDanger(db: PoolClient, task: Task, next: Words, keepVersion = false): Promise<Danger | null> {
   if (task.quiet) return null;
-  const dangers = kindsOf(task, next, await knownOf(db, task));
+  const dangers = kindsOf(task, next, await knownOf(db, task, next.near));
   if (!dangers.length) return null;
   const s = await dangerState(db, task.id);
   const isKnown = (k: HazardKind) => s.own.includes(k) || (s.near.includes(k) && !ABOUT_PEOPLE.includes(k));
@@ -97,16 +106,16 @@ export function bothDangers(a: Danger | null, b: Danger | null): Danger | null {
   return { hazard: a.hazard, dangers: HAZARD_ORDER.filter((k) => a.dangers.includes(k) || b.dangers.includes(k)) };
 }
 
-/** То же, когда известен только номер задачи: сообщение жителя, отчёт отключённого сотрудника. */
-export async function dangerSaid(db: PoolClient, taskId: string, text: string | null | undefined): Promise<Danger | null> {
+/** То же, когда известен только номер задачи: сообщение жителя, отчёт отключённого сотрудника. near — другие заявки того же человека. */
+export async function dangerSaid(db: PoolClient, taskId: string, text: string | null | undefined, near: string[] = []): Promise<Danger | null> {
   if (!text?.trim()) return null;
   const task = await getTaskForUpdate(db, taskId);
-  return task ? noticeDanger(db, task, { said: text }) : null;
+  return task ? noticeDanger(db, task, { said: text, near }) : null;
 }
 
 /** Есть ли в словах опасность — до того, как решено, что делать с закрытой заявкой. */
-export async function saysDanger(db: PoolClient, taskId: string, text: string): Promise<boolean> {
-  return saidDangers(text, await everNamed(db, taskId)).length > 0;
+export async function saysDanger(db: PoolClient, taskId: string, text: string, near: string[] = []): Promise<boolean> {
+  return saidDangers(text, await namedIn(db, [taskId, ...near])).length > 0;
 }
 
 const active = () =>

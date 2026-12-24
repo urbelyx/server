@@ -99,3 +99,20 @@ describe.skipIf(!url)('слова о прежней опасности без о
     expect([res.status, res.body.code]).toEqual([409, 'new_danger']);
   });
 });
+
+describe.skipIf(!url)('опасность из другой заявки жителя', () => {
+  it('[4-B5] газ был в отменённой заявке, а сотрудник спросил по другой: «запах ещё чувствуется» — ответ в ней, и тревога о газе', async () => {
+    const gas = await call('Пахнет газом');
+    await link(gas); await k.run(); await k.end(gas);
+    expect((await k.call('duty', 'POST', `/tasks/${gas}/cancel`, { reason: 'Проверили' })).status).toBe(200);
+    const other = await call('Течёт кран');
+    await k.sql(`insert into channel.task_links (org_id, task_id, channel, chat_id, resident_id, number)
+      select org_id, $2, channel, chat_id, resident_id, 2 from channel.task_links where task_id = $1`, [gas, other]);
+    await k.call('admin', 'PATCH', '/settings', { residentReplies: true });
+    expect((await k.call('duty', 'POST', `/tasks/${other}/resident-reply`, { text: 'Когда вас застать?' })).status).toBe(202);
+    await say('запах ещё чувствуется');
+    expect((await k.sql(`select text from channel.task_messages where task_id = $1 and side = 'resident'`, [other])).rows).toEqual([{ text: 'запах ещё чувствуется' }]);
+    await k.run();
+    expect((await k.card(other)).dangers.map((d: { kind: string }) => d.kind)).toEqual(['gas']);
+  });
+});

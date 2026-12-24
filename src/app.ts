@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { findOperation } from './contract/index.ts';
 import type { ModuleContext } from './http/context.ts';
 import { HttpError } from './http/errors.ts';
+import { addJsonParser } from './http/json.ts';
 import { contractSchema } from './http/schema.ts';
 import { createAuthenticator } from './http/authenticate.ts';
 import { addRateLimit, limitsFromEnv, type RateLimits } from './http/ratelimit.ts';
@@ -107,6 +108,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   const app = Fastify({ logger: false, ajv: { customOptions: { strict: false } }, trustProxy: opts.trustProxy ?? false });
   const ctx: ModuleContext = { pool: opts.pool ?? null };
   app.addSchema(contractSchema());
+  addJsonParser(app);
   const policy = opts.appVersion ?? policyFromEnv();
   addVersionHook(app, policy);
   addRateLimit(app, opts.rateLimits ?? limitsFromEnv());

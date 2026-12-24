@@ -27,17 +27,19 @@ async function add(db: PoolClient, ref: DialogRef, number: number, a: RequestAdd
   if (!id) return 'none';
   await lockForResident(db, id);
   const task = (await taskBriefs(db, [id]))[0]!;
+  // «Запах ещё чувствуется» в ответе по одной заявке бывает и о газе из другой: для тревоги важны все недавние заявки жителя.
+  const near = (await recentTasks(db, ref.residentId)).map((t) => t.taskId);
   const byOutage = task.status === 'closed' && task.resolution === 'outage';
-  if (!byOutage && (task.status === 'closed' || task.status === 'cancelled')) return (await saysDanger(db, task.id, a.text)) ? 'danger' : 'closed';
+  if (!byOutage && (task.status === 'closed' || task.status === 'cancelled')) return (await saysDanger(db, task.id, a.text, near)) ? 'danger' : 'closed';
   if (a.kind === 'call_request' && (await repo.callPending(db, task.id))) return 'already';
   const messageId = await repo.insertMessage(db, { orgId: ref.orgId, taskId: task.id, side: 'resident', kind: a.kind, text: cut(a.text) || null });
   const photos = await attachPhotos(db, messageId, a.photos);
   const about = additionOf(a.text, a.photos.length > 0 || a.kind === 'call_request');
-  const danger = byOutage && (await saysDanger(db, task.id, a.text));
+  const danger = byOutage && (await saysDanger(db, task.id, a.text, near));
   const verdict = byOutage ? await returnFromOutage(db, ref.actorId, task.id, { about, danger }) : null;
   // «Спасибо» к закрытому обращению читать некому и незачем.
   if (!byOutage || Object.keys(about).length || danger) await setResidentWaiting(db, task.id, true);
-  const named = await dangerSaid(db, task.id, a.text);
+  const named = await dangerSaid(db, task.id, a.text, near);
   // Текст жителя в журнал не пишется — только что он был, есть ли признак опасности и о чём он для отключения.
   await journal(db, ref, task.id, 'tasks.resident_message', { kind: a.kind, length: a.text.length, photos, about, ...(named ?? {}) });
   if (verdict === 'stays') return 'noted';
