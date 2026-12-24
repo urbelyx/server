@@ -51,23 +51,22 @@ describe.skipIf(!url)('наплыв обращений, среди них опа
   it('слова об опасности разбираются раньше слов тех, кто замолчал до неё', async () => {
     await send('gas', { text: 'Пахнет газом' });
     expect(await next()).toMatchObject([{ chatId: 'gas', text: HAZARD_REPLIES.gas }]);
+    expect(await next()).toMatchObject([{ chatId: 'gas', text: expect.stringContaining('Где это происходит?') }]);
     for (let i = 0; i < 25; i++) await send(`crowd-${i}`, { text: 'не горит лампочка' });
+    await send('gas', { text: 'Выдуманная 15 кв 9' });
     await silent('crowd-%', '1 minute');
     await silent('gas', '1 second');
     // За один раз разбираются двадцать разговоров, а раньше замолчали двадцать пять.
-    expect(await next()).toMatchObject([{ chatId: 'gas', text: expect.stringContaining('адрес') }]);
+    expect(await next()).toMatchObject([{ chatId: 'gas', text: expect.stringContaining('телефон') }]);
   });
 
-  it('ответы — тоже первыми, весь разговор: памятка, вопросы, проверка и номер заявки', async () => {
+  it('ответы — тоже первыми, весь разговор: памятка, вопросы и номер заявки', async () => {
     for (let i = 0; i < 30; i++) await say(`wait-${i}`, 'Номер квартиры?');
     await send('smoke', { text: 'Пахнет газом в подъезде, Выдуманная 15 кв 7' });
     expect(await next()).toMatchObject([{ chatId: 'smoke', text: HAZARD_REPLIES.gas }]);
-    await silent('smoke', '1 second');
     expect(await next()).toMatchObject([{ chatId: 'smoke', text: expect.stringContaining('телефон') }]);
     await send('smoke', { contact: { phone: '+79000000000', verified: true } });
-    expect(await next()).toMatchObject([{ chatId: 'smoke', text: expect.stringContaining('Проверьте заявку') }]);
-    await send('smoke', { kind: 'button', button: 'send' });
-    expect(await next()).toMatchObject([{ chatId: 'smoke', text: expect.stringMatching(/Заявка №\d+ принята/) }]);
+    expect(await next()).toMatchObject([{ chatId: 'smoke', text: expect.stringMatching(/Записал в заявку №\d+/) }]);
     expect((await next())[0]!.chatId).toBe('wait-0');
   });
 
@@ -79,12 +78,13 @@ describe.skipIf(!url)('наплыв обращений, среди них опа
     await next(20);
     for (let i = 0; i < 30; i++) await say(`wait-${i}`, 'Номер квартиры?');
     await send('leak', { kind: 'button', button: 'hz:yes' });
-    expect(await next()).toMatchObject([{ chatId: 'leak', text: expect.stringContaining('Проверьте заявку') }]);
+    expect(await next()).toMatchObject([{ chatId: 'leak', text: expect.stringMatching(/№\d+/) }]);
   });
 
   it('через полчаса после слов об опасности — в общей очереди', async () => {
     await send('old', { text: 'Пахнет газом' });
-    await next();
+    await next(); // памятка
+    await next(); // вопрос, где это
     await t.admin.query(`update channel.dialogs set process_after = null, state = state || $2 where org_id = $1 and chat_id = 'old'`, [orgId, { danger: new Date(Date.now() - 31 * 60_000).toISOString() }]);
     await say('wait-1', 'Номер квартиры?');
     await say('old', 'Заявка выполнена');

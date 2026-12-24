@@ -40,8 +40,11 @@ const portsOf = (db: PoolClient, orgId: string, actorId: string, row: DialogRow)
 
 async function save(db: PoolClient, orgId: string, row: DialogRow, out: Outcome, clearPending: boolean) {
   if (out.resident) await updateResident(db, row.residentId, out.resident);
+  const before = stateOf(row);
+  // Черновика может уже не быть: заявка ушла диспетчеру целиком, и разговор окончен. Об опасности ли она, видно по самой заявке.
+  const danger = out.state.draft?.hazard === 'yes' || (out.state.seq > before.seq && (await alarmTold(db, row.residentId)));
   // Заявка отправлена, разговор начат заново — а житель всё ещё первый: номер заявки он тоже получит сразу.
-  const state = { ...out.state, danger: out.state.draft?.hazard === 'yes' ? new Date().toISOString() : stateOf(row).danger };
+  const state = { ...out.state, danger: danger ? new Date().toISOString() : before.danger };
   await saveDialog(db, row.id, state, clearPending);
   await enqueue(db, orgId, row.channel, row.chatId, out.replies);
   row.state = state;

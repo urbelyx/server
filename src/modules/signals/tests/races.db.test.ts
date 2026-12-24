@@ -1,4 +1,5 @@
 // Гонки и обходы вокруг аварии после исправлений третьего ревью. Данные выдуманные.
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { Kit } from './kit.ts';
@@ -21,6 +22,7 @@ const card = async (id: string) => (await k.call('duty', 'GET', `/signals?scope=
 const get = async (id: string) => (await k.call('duty', 'GET', `/tasks/${id}`)).body;
 const live = async (id: string) => { await k.run(); return (await card(id))?.state; };
 const ROUNDS = 6;
+const basis = 'Проверили на месте';
 
 describe.skipIf(!url)('гонки и обходы вокруг аварии', () => {
   it('[3-F1] «Авария устранена» одновременно с новым упоминанием: опасность не теряется', async () => {
@@ -29,7 +31,7 @@ describe.skipIf(!url)('гонки и обходы вокруг аварии', ()
       await k.run();
       const c = await card(id);
       const [end, edit] = await Promise.all([
-        post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt }),
+        post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis }),
         k.call('duty', 'PATCH', `/tasks/${id}`, { description: 'Пахнет газом. Снова сильно пахнет газом' }),
       ]);
       expect([200, 409]).toContain(end.status);
@@ -67,16 +69,16 @@ describe.skipIf(!url)('обходы вокруг аварии', () => {
     const id = await k.phoneCall('Пахнет газом, искрит щиток, вода течёт на щиток', k.ids.wt!, await house());
     await k.run();
     let c = await card(id);
-    const kinds = c.dangers.map((d: { kind: string }) => d.kind);
-    expect(kinds.length).toBeGreaterThan(1);
-    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt })).status).toBe(400);
-    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, kinds: ['medical'] })).status).toBe(409);
-    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, kinds: [] })).status).toBeGreaterThanOrEqual(400);
-    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, kinds: [kinds[0]] })).status).toBe(200);
+    const ids = c.dangers.map((d: { id: string }) => d.id);
+    expect(ids.length).toBeGreaterThan(1);
+    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis })).status).toBe(400);
+    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis, dangers: [randomUUID()] })).status).toBe(409);
+    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis, dangers: [] })).status).toBeGreaterThanOrEqual(400);
+    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis, dangers: [ids[0]] })).status).toBe(200);
     expect(await live(id)).toMatch(/open|accepted/);
     expect((await post('duty', `/tasks/${id}/cancel`, { reason: 'Ошибка' })).status).toBe(409);
     c = await card(id);
-    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, kinds: kinds.slice(1) })).status).toBe(200);
+    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis, dangers: ids.slice(1) })).status).toBe(200);
     await k.run();
     expect((await k.signal('emergency', id)).ended_at).not.toBeNull();
   });
