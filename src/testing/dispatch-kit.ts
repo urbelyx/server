@@ -76,8 +76,8 @@ export class Kit {
   /** Ответ на последнее предложение; offerId — на то, что было на старой карточке. */
   accept = async (who: string, id: string, offerId?: string) =>
     this.call(who, 'POST', `/tasks/${id}/offer/accept`, { offerId: offerId ?? (await this.offerId(who, id)) });
-  decline = async (who: string, id: string, reason = 'busy', offerId?: string) =>
-    this.call(who, 'POST', `/tasks/${id}/offer/decline`, { offerId: offerId ?? (await this.offerId(who, id)), reason });
+  decline = async (who: string, id: string, reason = 'busy', offerId?: string, comment?: string) =>
+    this.call(who, 'POST', `/tasks/${id}/offer/decline`, { offerId: offerId ?? (await this.offerId(who, id)), reason, comment });
   async alerts(id: string): Promise<string[]> {
     const { rows } = await this.t.admin.query(
       `select details->>'reason' as r from audit.journal where object_id = $1 and action = 'tasks.dispatch_alerted' order by created_at`, [id]);
@@ -87,7 +87,8 @@ export class Kit {
   async clear() {
     const { rows } = await this.t.admin.query(`select id from core.tasks where org_id = $1 and status in ('new','assigned','in_progress')`, [this.orgId]);
     for (const x of rows) await this.call('disp', 'POST', `/tasks/${x.id}/cancel`, { reason: 'проверка' });
-    await this.t.admin.query(`update core.tasks set status = 'cancelled' where org_id = $1 and status in ('assigned','in_progress')`, [this.orgId]);
+    // Аварию через ядро не отменить, взятую заявку — тоже не всегда: остаток снимается прямо в базе.
+    await this.t.admin.query(`update core.tasks set status = 'cancelled' where org_id = $1 and status in ('new','assigned','in_progress')`, [this.orgId]);
     await this.t.admin.query(`delete from core.task_offers where org_id = $1`, [this.orgId]);
   }
 }

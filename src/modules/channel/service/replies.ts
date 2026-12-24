@@ -112,7 +112,8 @@ export function myRequests(items: MyRequest[]): Reply {
 /** Сообщение жителю о ходе работ. Только смена статуса, без имени исполнителя и без фото. */
 export function statusNotice(number: number, title: string, status: string, resolution: string | null = null, partner: PartnerContacts | null = null): Reply | null {
   if (status === 'closed' && resolution === 'outage') {
-    return reply(`Обращение №${number} (${title}) связано с отключением по вашему адресу. Когда ресурс восстановят, а у вас его не будет, напишите сюда.`, [B.my]);
+    return reply(`Обращение №${number} (${title}) связано с отключением по вашему адресу. Когда ресурс восстановят, а у вас его не будет, напишите сюда. Есть и другая неисправность — допишите к обращению.`,
+      [btn(`Дополнить №${number}`, `add:${number}`)], [B.my]);
   }
   if (status === 'closed' && partner) {
     const what = resolution === 'passed_to_partner'

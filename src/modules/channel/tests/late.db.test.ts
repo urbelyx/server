@@ -99,14 +99,11 @@ describe.skipIf(!url)('дописанное и подтверждение свя
     expect((await state(id)).status).toBe('new');
   });
 
-  it('дописал и подтвердили одновременно: либо заявка открыта, либо жителю сказали, что она закрыта', async () => {
+  it('дописал и подтвердили одновременно: заявка в работе при любом порядке', async () => {
     for (let i = 0; i < 6; i++) {
       const { p, id } = await waiting();
-      const [reply, [item]] = await Promise.all([p.add({ text: 'Течёт кран только у меня' }), link([id])]);
-      const t = await state(id);
-      expect(t.status === 'closed').toBe(item!.linked);
-      if (item!.linked) expect(reply).not.toContain('Добав');
-      else expect(t.outage).toBeNull();
+      await Promise.all([p.add({ text: 'Течёт кран только у меня' }), link([id])]);
+      expect(await state(id)).toMatchObject({ status: 'new', outage: null, residentWaiting: true });
     }
   });
 });

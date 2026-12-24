@@ -32,3 +32,26 @@ export function normalize(value: string | null | undefined): string {
     .trim()
     .replace(/\s+/g, ' ');
 }
+
+/** Расстояние между словами с учётом перестановки соседних букв. */
+function distance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0]![j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let v = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, d[i - 2]![j - 2]! + 1);
+      d[i]![j] = v;
+    }
+  }
+  return d[a.length]![b.length]!;
+}
+
+/** Одно слово с опечаткой или другим окончанием. Числа и короткие слова сравниваются точно. */
+export function isSameWord(a: string, b: string): boolean {
+  if (a === b) return true;
+  const len = Math.min(a.length, b.length);
+  if (len < 4 || /\d/u.test(a + b)) return false;
+  return Math.abs(a.length - b.length) <= 2 && distance(a, b) <= (len >= 7 ? 2 : 1);
+}

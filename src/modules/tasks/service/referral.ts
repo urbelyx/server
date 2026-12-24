@@ -10,6 +10,7 @@ import { insertReferral } from '../repo/referrals.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
+import { ensureNoEmergency } from './danger.ts';
 import { closeDispatch } from './dispatch.ts';
 import { isUrgent } from './dispatch-rules.ts';
 import { closeOpen } from './handover-note.ts';
@@ -44,6 +45,8 @@ function acceptedAt(task: repo.Task, i: ReferralInput): string {
 }
 
 async function close(db: PoolClient, w: { orgId: string; actorId: string | null; by: string | null }, task: repo.Task, partner: Partner, i: ReferralInput) {
+  // Любое закрытие: пока авария идёт, её заканчивает человек в сигнале.
+  await ensureNoEmergency(db, task.id);
   const passed = i.kind === 'passed';
   const status = nextStatus('resolve', task.status);
   const note = i.note?.trim() || null;
