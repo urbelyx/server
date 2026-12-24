@@ -2,6 +2,7 @@
 // нечего, отчёт уходит на разбор; заявка ушла в другую службу — решают её ответственные. Работника отключили — то же, даже если дошли не все фото.
 import type pg from 'pg';
 import type { PoolClient } from 'pg';
+import { apart } from '../../../db/apart.ts';
 import { withOrg } from '../../../db/pool.ts';
 import { organizationIds } from '../repo/escalation.ts';
 import { misplacedReports, updateReport } from '../repo/reports.ts';
@@ -31,8 +32,8 @@ export async function runReportSweep(pool: pg.Pool): Promise<number> {
   let moved = 0;
   for (const orgId of await organizationIds(pool)) {
     const found = await withOrg(pool, orgId, (db) => misplacedReports(db, BATCH));
-    // Каждый отчёт — своей короткой транзакцией: одна занятая заявка не держит остальные.
-    for (const r of found) if (await withOrg(pool, orgId, (db) => moveOne(db, r.id))) moved++;
+    // Каждый отчёт — своей короткой транзакцией: ни занятая заявка, ни ошибка на одном отчёте не держат остальные.
+    for (const { id } of found) await withOrg(pool, orgId, (db) => apart(db, `отчёт ${id}`, async () => { if (await moveOne(db, id)) moved++; }));
   }
   return moved;
 }

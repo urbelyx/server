@@ -79,6 +79,23 @@ describe.skipIf(!url)('уведомления сотрудникам', () => {
 });
 
 describe.skipIf(!url)('сигнал не теряется', () => {
+  it('на одной записи ядро ошибается: остальные уходят, и ни одно уведомление не повторяется', async () => {
+    await device('nm', 'master-token-cccccccccccccccc');
+    await run();
+    sent.length = 0;
+    const create = async () => (await call('nd', 'POST', '/tasks', { workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Четвёртая, 1' } })).body.id as string;
+    const tasks = [await create(), await create(), await create()];
+    const { rows } = await t.admin.query(`select id from audit.journal where object_id = $1 and action = 'tasks.created'`, [tasks[1]]);
+    await t.admin.query(`create function test_bad_push() returns trigger language plpgsql as $$ begin raise exception 'сбой'; end $$`);
+    await t.admin.query(`create trigger test_bad_push before update on core.push_handled for each row when (new.journal_id = '${rows[0].id}') execute function test_bad_push()`);
+    try {
+      for (let i = 0; i < 3; i++) await run().catch(() => undefined);
+    } finally {
+      await t.admin.query('drop function test_bad_push cascade');
+    }
+    expect(sent.filter((s) => s.token.includes('cccc')).map((s) => s.data.taskId).sort()).toEqual([...tasks].sort());
+  });
+
   it('больше тысячи событий за полчаса не закрывают дорогу новым', async () => {
     await device('nm', 'master-token-bbbbbbbbbbbbbbbb');
     const { rows } = await t.admin.query(`select org_id from core.services where id = $1`, [ids.svc]);

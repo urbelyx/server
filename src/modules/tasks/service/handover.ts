@@ -1,6 +1,7 @@
 // Передача задачи между службами (решения владельца 23.12): просьба, ответ службы, решение диспетчера.
 // Пока передачу не приняли, задача целиком у прежней службы: исполнитель, срок и подъём не меняются.
 import type { PoolClient } from 'pg';
+import { apart } from '../../../db/apart.ts';
 import { badRequest, conflict, forbidden, fromDbError, notFound } from '../../../http/errors.ts';
 import type { Principal } from '../../rights/index.ts';
 import { dutyChain, getService } from '../../services/index.ts';
@@ -141,21 +142,23 @@ export async function recordDirect(db: PoolClient, me: Principal, task: Task, se
 }
 
 /** Служба не ответила в срок — решает диспетчер; задача стала «возможной аварией» — он узнаёт сразу. */
+async function pastDue(db: PoolClient, orgId: string, now: Date, d: { taskId: string; late: boolean }): Promise<void> {
+  const who = { orgId, userId: null };
+  const h = await repo.lockOpen(db, d.taskId);
+  if (h?.state !== 'waiting') return;
+  if (d.late) {
+    await repo.setAnswer(db, h.id, 'dispute', { by: null, cause: 'no_answer' });
+    await signal(db, orgId, h, d.taskId, 'dispute');
+    await note(db, who, h, d.taskId, 'dispute', { cause: 'no_answer' });
+  } else {
+    const { handoverEmergencyMinutes } = await getOrgSettings(db);
+    await repo.setEmergencyTold(db, h.id, new Date(now.getTime() + handoverEmergencyMinutes * MINUTE).toISOString());
+    await note(db, who, h, d.taskId, 'emergency');
+  }
+}
+
 export async function checkDue(db: PoolClient, orgId: string, now: Date): Promise<number> {
   const due = await repo.lockDue(db, now);
-  const who = { orgId, userId: null };
-  for (const d of due) {
-    const h = await repo.lockOpen(db, d.taskId);
-    if (h?.state !== 'waiting') continue;
-    if (d.late) {
-      await repo.setAnswer(db, h.id, 'dispute', { by: null, cause: 'no_answer' });
-      await signal(db, orgId, h, d.taskId, 'dispute');
-      await note(db, who, h, d.taskId, 'dispute', { cause: 'no_answer' });
-    } else {
-      const { handoverEmergencyMinutes } = await getOrgSettings(db);
-      await repo.setEmergencyTold(db, h.id, new Date(now.getTime() + handoverEmergencyMinutes * MINUTE).toISOString());
-      await note(db, who, h, d.taskId, 'emergency');
-    }
-  }
+  for (const d of due) await apart(db, `передача заявки ${d.taskId}`, () => pastDue(db, orgId, now, d));
   return due.length;
 }

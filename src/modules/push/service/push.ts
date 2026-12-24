@@ -4,6 +4,7 @@
 // Старые события после простоя не шлются. «Тихие», закрытые и отменённые задачи не уведомляют.
 import type pg from 'pg';
 import type { PoolClient } from 'pg';
+import { apart } from '../../../db/apart.ts';
 import { withOrg } from '../../../db/pool.ts';
 import { liveSessionIds } from '../../auth/index.ts';
 import { recentEntries, type RecentEntry } from '../../journal/index.ts';
@@ -64,8 +65,22 @@ export async function sendTo(db: PoolClient, sender: Sender, people: string[], d
   return (await sendAll(db, sender, people, data, KINDS[kind], log)).sent;
 }
 
-async function handle(db: PoolClient, orgId: string, e: RecentEntry, task: PushBrief | undefined, sender: Sender, log: PushLog) {
-  if (!(await claim(db, orgId, e.id))) return 0;
+/**
+ * Записи журнала по одной, каждая своей короткой транзакцией: ошибка ядра или его остановка посреди работы не повторит уже ушедшие
+ * уведомления и не остановит остальные. Отметка «разобрано» остаётся, даже если ядро на записи ошиблось.
+ */
+export async function eachOnce(pool: pg.Pool, orgId: string, entries: RecentEntry[], work: (db: PoolClient, e: RecentEntry) => Promise<number>): Promise<number> {
+  let sent = 0;
+  for (const e of entries) {
+    await withOrg(pool, orgId, async (db) => {
+      if (!(await claim(db, orgId, e.id))) return;
+      await apart(db, `уведомление по записи ${e.id}`, async () => { sent += await work(db, e); });
+    });
+  }
+  return sent;
+}
+
+async function handle(db: PoolClient, e: RecentEntry, task: PushBrief | undefined, sender: Sender, log: PushLog) {
   // Отзыв предложения убирает уведомление с телефона — нужен и по уже закрытой заявке.
   // Отчёт важен и по закрытой, и по отменённой заявке: он как раз пришёл после этого.
   const report = REPORT_ACTIONS.includes(e.action);
@@ -85,16 +100,14 @@ async function handle(db: PoolClient, orgId: string, e: RecentEntry, task: PushB
 }
 
 async function runForOrg(pool: pg.Pool, orgId: string, sender: Sender, log: PushLog, now: Date): Promise<number> {
-  return withOrg(pool, orgId, async (db) => {
+  const { todo, tasks } = await withOrg(pool, orgId, async (db) => {
+    await forgetOld(db);
     const since = new Date(now.getTime() - WINDOW_MS).toISOString();
     // Разобранные исключает сама выборка: иначе после тысячи событий за полчаса новые в неё не попадали бы.
-    const todo = (await recentEntries(db, [...ACTIONS, ...REPORT_ACTIONS], since, BATCH, await handledSince(db, since))).filter((e) => e.objectId);
-    const tasks = await pushBriefs(db, [...new Set(todo.map((e) => e.objectId!))]);
-    let sent = 0;
-    for (const e of todo) sent += await handle(db, orgId, e, tasks.get(e.objectId!), sender, log);
-    await forgetOld(db);
-    return sent;
+    const entries = (await recentEntries(db, [...ACTIONS, ...REPORT_ACTIONS], since, BATCH, await handledSince(db, since))).filter((e) => e.objectId);
+    return { todo: entries, tasks: await pushBriefs(db, [...new Set(entries.map((e) => e.objectId!))]) };
   });
+  return eachOnce(pool, orgId, todo, (db, e) => handle(db, e, tasks.get(e.objectId!), sender, log));
 }
 
 /** Свежие события одной организации. */

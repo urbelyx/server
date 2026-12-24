@@ -14,7 +14,7 @@ import { prepareMessage } from './text.ts';
 /** Ждём, пока соседи напишут: разбор через 3 минуты после первого сообщения; опасность или много сообщений — сразу. */
 export const PAUSE_MS = 3 * 60_000;
 export const FULL_BATCH = 12;
-/** От потока сообщений: столько ждут разбора от одного жителя и по чату всего. */
+/** От потока сообщений: столько ждут разбора от одного жителя и по чату всего. Опасность принимаем всегда. */
 const MAX_PER_AUTHOR = 10;
 const MAX_PENDING = 200;
 
@@ -38,7 +38,7 @@ export async function acceptGroupEvent(db: PoolClient, orgId: string, e: Channel
   const key = authorKey(chat, e.sender.id);
   const queue = await pendingStats(db, chat.id, key, text);
   const urgent = detectHazard(normalize(text)) !== null;
-  if (queue.same || queue.own >= MAX_PER_AUTHOR || (queue.total >= MAX_PENDING && !urgent)) return;
+  if (queue.same || (!urgent && (queue.own >= MAX_PER_AUTHOR || queue.total >= MAX_PENDING))) return;
   await addMessage(db, orgId, chat.id, { authorKey: key, text, sentAt: new Date(at).toISOString() });
   await schedule(db, chat.id, urgent || queue.total + 1 >= FULL_BATCH ? 0 : PAUSE_MS, urgent);
 }

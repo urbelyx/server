@@ -1,6 +1,7 @@
 // Фоновая раздача заявок: раз в несколько секунд по всем организациям (src/jobs/scheduler.ts).
 import type pg from 'pg';
 import type { PoolClient } from 'pg';
+import { apart } from '../../../db/apart.ts';
 import { withOrg } from '../../../db/pool.ts';
 import { getOrgSettings } from '../../settings/index.ts';
 import { enterOfferGate, lockDue, lockOpen, tryLockDispatch, urgentOpen } from '../repo/dispatch.ts';
@@ -10,6 +11,8 @@ import { afterAnswer, closeDispatch, dropUnfit, over, Round, step, switchOff } f
 import { whyUnfit } from './dispatch-rules.ts';
 
 const BATCH = 200;
+/** Ошибка на одной заявке раздачу остальных не останавливает: к этой ядро вернётся в следующий раз. */
+const alone = (db: PoolClient, taskId: string, work: () => Promise<unknown>) => apart(db, `подбор по заявке ${taskId}`, work);
 
 /** Предложения, которые человек больше не может принять: сначала найти без блокировок, потом перепроверить под ними. */
 async function sweepUnfit(round: Round): Promise<void> {
@@ -19,16 +22,20 @@ async function sweepUnfit(round: Round): Promise<void> {
     if (whyUnfit(await round.work(o.workTypeId), worker, round.now)) taskIds.add(o.taskId);
   }
   for (const id of taskIds) {
-    const d = await lockOpen(round.db, id);
-    if (d) await dropUnfit(round, d);
+    await alone(round.db, id, async () => {
+      const d = await lockOpen(round.db, id);
+      if (d) await dropUnfit(round, d);
+    });
   }
 }
 
 /** Предложение отозвали вместе с отключением сотрудника — предложить следующему, не дожидаясь таймера. */
 async function replaceWithdrawn(round: Round): Promise<void> {
   for (const id of await withoutReplacement(round.db)) {
-    const d = await lockOpen(round.db, id);
-    if (d?.onDuty && !over(d)) await afterAnswer(round, d);
+    await alone(round.db, id, async () => {
+      const d = await lockOpen(round.db, id);
+      if (d?.onDuty && !over(d)) await afterAnswer(round, d);
+    });
   }
 }
 
@@ -37,14 +44,16 @@ async function runForOrg(db: PoolClient, orgId: string, now: Date): Promise<numb
   await enterOfferGate(db, orgId);
   const on = (await getOrgSettings(db)).taskOffers;
   const round = new Round(db, orgId, now);
-  for (const id of await urgentOpen(db)) if (await lockOpen(db, id)) await closeDispatch(db, orgId, null, id, 'emergency');
+  for (const id of await urgentOpen(db)) {
+    await alone(db, id, async () => { if (await lockOpen(db, id)) await closeDispatch(db, orgId, null, id, 'emergency'); });
+  }
   if (on) {
     await sweepUnfit(round);
     await replaceWithdrawn(round);
   }
   const due = await lockDue(db, now, BATCH, !on);
   // По очереди и в порядке срочности: загрузка каждого меняется с каждым предложением.
-  for (const d of due) await ((on && d.onDuty) || over(d) ? step(round, d) : switchOff(round, d));
+  for (const d of due) await alone(db, d.taskId, () => ((on && d.onDuty) || over(d) ? step(round, d) : switchOff(round, d)));
   return due.length;
 }
 

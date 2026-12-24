@@ -99,4 +99,36 @@ describe.skipIf(!url)('4: опасность в домовом чате', () => 
     expect(last.id).not.toBe(id);
     expect(last.hazard).not.toBeNull();
   });
+
+});
+
+describe.skipIf(!url)('опасность в домовом чате не пропадает', () => {
+  it('помощник молчит, а на одном чате ядро ошибается — опасность в другом чате всё равно становится заявкой', async () => {
+    await linked(4);
+    const bad = chat;
+    for (const w of ['1', '2']) await say(w, 'пахнет газом в подъезде');
+    await linked(5);
+    for (const w of ['1', '2']) await say(w, 'сильно пахнет газом');
+    const { id } = (await sql(`select id from channel.house_chats where org_id = $1 and chat_id = $2`, [orgId, bad]))[0];
+    await sql(`update channel.house_chats set process_after = now() - interval '5 minutes' where org_id = $1 and process_after is not null`, [orgId]);
+    await sql(`create function test_bad_chat() returns trigger language plpgsql as $$ begin raise exception 'сбой'; end $$`);
+    await sql(`create trigger test_bad_chat before insert on channel.house_chat_topics for each row when (new.house_chat_id = '${id}') execute function test_bad_chat()`);
+    const before = (await tasks()).length;
+    try {
+      await withOrg(t.appPool, orgId, (db) => houseChatStep(db, orgId));
+    } finally {
+      await sql('drop function test_bad_chat cascade');
+    }
+    expect((await tasks()).slice(before).map((x) => x.hazard)).toEqual(['gas']);
+    await withOrg(t.appPool, orgId, (db) => houseChatStep(db, orgId));
+    expect((await tasks()).slice(before)).toHaveLength(2);
+  });
+
+  it('разговорчивый житель пишет об опасности — его сообщение не отбрасывается вместе с лишними', async () => {
+    await linked(6);
+    for (let i = 0; i < 12; i++) await say('1', `сообщение номер ${'о'.repeat(i + 1)}`);
+    await say('1', 'сильно пахнет газом');
+    const { urgent } = await row();
+    expect(urgent).toBe(true);
+  });
 });

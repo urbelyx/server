@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { apart } from '../../../db/apart.ts';
 import { dbNow } from '../../../db/clock.ts';
 import { withOrg } from '../../../db/pool.ts';
 import type { PushLog, Sender } from '../../push/index.ts';
@@ -15,12 +16,11 @@ const BATCH = 50;
 /** Порций за один запуск: остальное — через несколько секунд, первыми всегда аварии. */
 const MAX_BATCHES = 20;
 
-/**
- * Одна организация: причины по задачам, ступени, отправка на телефоны, сводка. Время — по часам базы, одно на весь проход:
- * ими записаны сроки, смены и замещения, а часы ядра могут отставать.
- */
-export async function runForOrg(pool: pg.Pool, orgId: string, sender: Sender | null, log: PushLog, at?: Date): Promise<number> {
-  const now = at ?? new Date(await dbNow(pool));
+/** Время — по часам базы, одно на весь проход: ими записаны сроки, смены и замещения, а часы ядра могут отставать. */
+const clock = async (pool: pg.Pool) => new Date(await dbNow(pool));
+
+/** Причины по задачам и ступени. Сигнал, на котором ядро ошиблось, остальных не держит: он повторится через несколько секунд. */
+async function settle(pool: pg.Pool, orgId: string, now: Date): Promise<void> {
   await withOrg(pool, orgId, async (db) => {
     await sweep(db, now);
     await followMoved(db, { orgId, rules: (await getOrgSettings(db)).signalRules, now });
@@ -33,26 +33,32 @@ export async function runForOrg(pool: pg.Pool, orgId: string, sender: Sender | n
       const { signalRules: rules } = await getOrgSettings(db);
       for (const s of due) {
         seen.push(s.id);
-        await advanceSignal(db, s, { orgId, rules, now });
+        await apart(db, `сигнал ${s.id}`, () => advanceSignal(db, s, { orgId, rules, now }));
       }
       return due.length;
     });
     if (n < BATCH) break;
   }
-  if (!sender) return 0;
-  return (await deliver(pool, orgId, sender, log, now)) + (await sendDigest(pool, orgId, sender, log, now));
 }
 
-/**
- * Сигналы всех организаций. Работает и без уведомлений на телефон: в панели и приложении сигнал виден всё равно.
- * Сбой в одной организации не останавливает остальные.
- */
-export async function runSignals(pool: pg.Pool, sender: Sender | null, log: PushLog = console, at?: Date): Promise<number> {
+/** Отправка на телефоны и сводка. */
+const send = async (pool: pg.Pool, orgId: string, sender: Sender, log: PushLog, now: Date): Promise<number> =>
+  (await deliver(pool, orgId, sender, log, now)) + (await sendDigest(pool, orgId, sender, log, now));
+
+/** Одна организация: причины, ступени и, если есть чем, отправка. */
+export async function runForOrg(pool: pg.Pool, orgId: string, sender: Sender | null, log: PushLog, at?: Date): Promise<number> {
+  const now = at ?? (await clock(pool));
+  await settle(pool, orgId, now);
+  return sender ? send(pool, orgId, sender, log, now) : 0;
+}
+
+/** Все организации: сбой в одной не останавливает остальные. */
+async function everyOrg(pool: pg.Pool, work: (orgId: string) => Promise<number>): Promise<number> {
   let sent = 0;
   let failure: unknown = null;
   for (const orgId of await organizationIds(pool)) {
     try {
-      sent += await runForOrg(pool, orgId, sender, log, at);
+      sent += await work(orgId);
     } catch (err) {
       failure ??= err;
     }
@@ -60,3 +66,14 @@ export async function runSignals(pool: pg.Pool, sender: Sender | null, log: Push
   if (failure) throw failure;
   return sent;
 }
+
+/** Сигналы всех организаций. Работает и без уведомлений на телефон: в панели и приложении сигнал виден всё равно. */
+export const runSignals = (pool: pg.Pool, sender: Sender | null, log: PushLog = console, at?: Date): Promise<number> =>
+  everyOrg(pool, (orgId) => runForOrg(pool, orgId, sender, log, at));
+
+/**
+ * Только отправка — своей фоновой проверкой (src/jobs/scheduler.ts). Firebase без интернета молчит по 10 секунд на каждый телефон;
+ * в одной проверке с сигналами это на минуты задержало бы новые аварии и в панели, и в приложении.
+ */
+export const sendSignals = (pool: pg.Pool, sender: Sender, log: PushLog = console): Promise<number> =>
+  everyOrg(pool, async (orgId) => send(pool, orgId, sender, log, await clock(pool)));

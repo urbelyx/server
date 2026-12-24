@@ -28,7 +28,7 @@ export interface Todo {
 }
 
 /**
- * Взять в отправку то, что ещё не ушло на телефон. Попытка записывается заранее: упадёт сервер — повторит следующий запуск.
+ * Взять в отправку то, что ещё не ушло на телефон, аварийное — первым. Попытка записывается заранее: упадёт сервер — повторит следующий запуск.
  * Принятый сигнал остальным больше не шлётся, кроме обращений уже после приёма (аварию передали в новую службу); человеку идёт только последнее обращение, старые гаснут.
  */
 export async function claimTodo(db: Queryable, now: Date, limit: number): Promise<Todo[]> {
@@ -39,15 +39,15 @@ export async function claimTodo(db: Queryable, now: Date, limit: number): Promis
          or exists (select 1 from core.signal_recipients n where n.signal_id = r.signal_id and n.person_id = r.person_id and n.round > r.round))`);
   const { rows } = await db.query<Todo>(
     `with todo as (
-       select r.id from core.signal_recipients r where r.outcome is null and r.try_at <= $1
-       order by r.try_at limit $2 for update skip locked)
+       select r.id from core.signal_recipients r join core.signals s on s.id = r.signal_id where r.outcome is null and r.try_at <= $1
+       order by (s.kind = 'emergency') desc, r.try_at limit $2 for update of r skip locked)
      update core.signal_recipients r set attempts = r.attempts + 1,
        try_at = $1::timestamptz + make_interval(secs => least(300, 10 * power(2, least(r.attempts, 5))::int))
      from todo, core.signals s where r.id = todo.id and s.id = r.signal_id
      returning r.id, r.signal_id as "signalId", r.person_id as "personId", s.kind, s.task_id as "taskId", s.subject_id as "subjectId", r.step, s.reports,
        s.handover_from is not null as handover`,
     [now.toISOString(), limit]);
-  return rows;
+  return rows.sort((a, b) => Number(b.kind === 'emergency') - Number(a.kind === 'emergency'));
 }
 
 export async function setOutcome(db: Queryable, ids: string[], outcome: 'sent' | 'no_device', now: Date): Promise<void> {
