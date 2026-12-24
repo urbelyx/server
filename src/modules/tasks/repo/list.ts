@@ -7,6 +7,8 @@ import { SELECT, type Task } from './tasks.ts';
 export interface ListScope {
   serviceIds: string[] | null;
   assigneeId: string | null;
+  /** Или службы, или свои: заместитель видит задачи службы и свои задачи в остальных. */
+  either?: boolean;
 }
 
 export interface TaskFilters {
@@ -74,6 +76,10 @@ function search(w: Where, raw: string): void {
 }
 
 function scope(w: Where, s: ListScope): void {
+  if (s.either && s.serviceIds && s.assigneeId) {
+    w.add((n) => `(service_id = any(${n(s.serviceIds)}::uuid[]) or assignee_id = ${n(s.assigneeId)})`);
+    return;
+  }
   if (s.serviceIds) w.add((n) => `service_id = any(${n(s.serviceIds)}::uuid[])`);
   if (s.assigneeId) w.add((n) => `assignee_id = ${n(s.assigneeId)}`);
 }

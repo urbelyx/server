@@ -50,6 +50,11 @@ export async function getPerson(db: Queryable, id: string): Promise<Person | nul
   return rows[0] ?? null;
 }
 
+/** Замок на сотрудника: два изменения ролей идут по очереди. */
+export async function lockPerson(db: Queryable, id: string): Promise<void> {
+  await db.query(`select id from core.people where id = $1 for update`, [id]);
+}
+
 export interface PersonFields {
   name?: string;
   phone?: string | null;
