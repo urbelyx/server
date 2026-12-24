@@ -10,9 +10,10 @@ import { isRecipient } from '../repo/recipients.ts';
 import { onShift } from '../repo/shifts.ts';
 import * as repo from '../repo/signals.ts';
 import { factsOf } from '../repo/sweep.ts';
-import { clearEmergency, dangerAt, groupTasks } from '../repo/triage.ts';
+import { groupTasks } from '../repo/triage.ts';
 import { plus } from './clock.ts';
 import { log, openAgain } from './engine.ts';
+import { finish, type EmergencyEnd } from './finish.ts';
 import { mayAccept, one } from './view.ts';
 
 /** Сигнал под блокировкой. Чужой — «не найдено», закончился — отказ. */
@@ -57,20 +58,6 @@ export async function release(db: PoolClient, me: Principal, id: string) {
   return one(db, me, id);
 }
 
-/** Что человек видел на карточке сигнала, когда решал закончить аварию. */
-export interface EmergencyEnd {
-  dangerAt?: string | null;
-}
-
-/** За это время назвали новую опасность: решение было о прежней. */
-async function ensureSeen(db: PoolClient, subjectId: string, seen: EmergencyEnd | undefined): Promise<void> {
-  if (seen?.dangerAt === undefined) return;
-  const last = await dangerAt(db, subjectId);
-  if ((last?.getTime() ?? null) !== (seen.dangerAt === null ? null : Date.parse(seen.dangerAt))) {
-    throw conflict('Пока вы смотрели сигнал, назвали новую опасность. Обновите карточку и решите ещё раз', 'new_danger');
-  }
-}
-
 async function lockEmergency(db: PoolClient, me: Principal, id: string) {
   const s = await lock(db, me, id);
   if (s.kind !== 'emergency') throw conflict('Это действие только для аварии', 'not_emergency');
@@ -90,21 +77,17 @@ export async function confirmEmergency(db: PoolClient, me: Principal, id: string
   return one(db, me, id);
 }
 
-/** Опасности больше нет: сигнал всей группы закончен. Заявки идут дальше, пометка на них остаётся историей. */
-export async function resolveEmergency(db: PoolClient, me: Principal, id: string, seen?: EmergencyEnd) {
+/** Опасности больше нет: сигнал всей группы закончен, заявки идут дальше. Назвали не все опасности — сигнал держится об остальных. */
+export async function resolveEmergency(db: PoolClient, me: Principal, id: string, end: EmergencyEnd) {
   const { s, tasks } = await lockEmergency(db, me, id);
-  await ensureSeen(db, s.subjectId, seen);
-  await repo.endSignal(db, id, 'resolved');
-  await log(db, me.orgId, me.userId, s, 'emergency_resolved', { tasks: tasks.length });
+  await finish(db, me, s, tasks.map((t) => t.id), 'resolved', end);
   return one(db, me, id);
 }
 
-export async function dismissEmergency(db: PoolClient, me: Principal, id: string, seen?: EmergencyEnd) {
+/** Это была не авария: пометки сняты, заявки остаются. */
+export async function dismissEmergency(db: PoolClient, me: Principal, id: string, end: EmergencyEnd) {
   const { s, tasks } = await lockEmergency(db, me, id);
-  await ensureSeen(db, s.subjectId, seen);
-  await clearEmergency(db, tasks.map((t) => t.id));
-  await repo.endSignal(db, id, 'dismissed');
-  await log(db, me.orgId, me.userId, s, 'emergency_dismissed', { tasks: tasks.length });
+  await finish(db, me, s, tasks.map((t) => t.id), 'dismissed', end);
   return one(db, me, id);
 }
 

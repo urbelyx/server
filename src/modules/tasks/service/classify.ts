@@ -6,7 +6,7 @@ import type { Principal } from '../../rights/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, ensure } from './access.ts';
-import { newDanger, raiseDanger } from './danger.ts';
+import { noticeDanger } from './danger.ts';
 import { notVisible } from './moved.ts';
 import { joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { resolveService } from './insert.ts';
@@ -31,13 +31,12 @@ async function apply(
   const d = extra?.quiet ? QUIET : decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
   // Заголовок — по новому виду работ (уточнение от прежнего вида работ к новому не относится).
   const title = titleWithHint(wt.title, extra?.hint);
-  const danger = extra?.byPerson && !extra.quiet ? await newDanger(db, task, { title }) : null;
+  const danger = extra?.byPerson && !extra.quiet ? await noticeDanger(db, task, { title }) : null;
   await repo.setClassification(db, task.id, {
     workTypeId: wt.id, serviceId: service.id, dueAt: dueAt(new Date(task.receivedAt), wt.dueMinutes), ...d,
     title, quiet: extra?.quiet ?? false,
   });
-  if (danger) await raiseDanger(db, task, danger);
-  const details = { ...(danger ? { hazard: danger } : {}), from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId, quiet: extra?.quiet ?? false };
+  const details = { ...(danger ?? {}), from: task.workTypeId, to: wt.id, serviceId: service.id, assigneeId: d.assigneeId, quiet: extra?.quiet ?? false };
   await record(db, { orgId, actorId, action: 'tasks.classify', objectType: 'task', objectId: task.id, details });
 }
 
