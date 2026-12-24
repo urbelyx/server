@@ -26,10 +26,15 @@ interface Who {
   actorId: string;
 }
 
-/** Открытая заявка, которой уже продолжили эту. */
-async function continuation(db: PoolClient, taskId: string): Promise<repo.Task | null> {
+/** Последняя заявка, которой уже продолжили эту, в любом состоянии. */
+export async function lastContinuation(db: PoolClient, taskId: string): Promise<repo.Task | null> {
   const ids = (await entriesFor(db, 'task', taskId)).map((e) => e.details.continuedAs).filter((id) => typeof id === 'string');
-  const next = ids.length ? await repo.getTaskForUpdate(db, ids.at(-1)!) : null;
+  return ids.length ? repo.getTaskForUpdate(db, ids.at(-1)!) : null;
+}
+
+/** Она же, если ещё открыта. */
+async function continuation(db: PoolClient, taskId: string): Promise<repo.Task | null> {
+  const next = await lastContinuation(db, taskId);
   return next && !isOver(next) ? next : null;
 }
 

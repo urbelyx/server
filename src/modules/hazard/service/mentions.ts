@@ -45,7 +45,10 @@ function remaining(sentence: string, over: Set<HazardKind>): HazardKind[] {
 function kindsIn(sentence: string, all: string, known: HazardKind[]): HazardKind[] {
   const n = normalize(sentence);
   const over = finished(sentence, all);
-  const back = w.AGAIN.test(n) && !w.DENIED.test(n) ? known.filter((k) => w.SIGNS[k]?.test(n)) : [];
+  // «На 1 этаже не пахнет, на 3 пахнет»: отрицание снимает только свои слова.
+  const rest = n.replace(new RegExp(w.DENIED, 'gu'), ' ');
+  const present = (w.AGAIN.test(n) && rest === n) || (w.NOW.test(rest) && !w.OTHER_SMELL.test(n));
+  const back = present ? known.filter((k) => w.SIGNS[k]?.test(rest)) : [];
   const overAll = new Set(sentencesOf(all).flatMap((s) => [...finished(s, all)]));
   return ordered([...detectHazards(n).filter((k) => !over.has(k)), ...back, ...remaining(sentence, overAll)]);
 }
