@@ -3,7 +3,7 @@ import type { SignalKind } from '../settings/index.ts';
 import { endSignals, insertSignal, type NewSignal } from './repo/signals.ts';
 
 export { signalsRoutes } from './routes/signals.ts';
-export { runSignals } from './service/run.ts';
+export { runForOrg as runSignalsFor, runSignals } from './service/run.ts';
 
 /**
  * Открыть сигнал о деле, которое ведёт другая часть ядра (отчёт, передача, распределение, отключение) — в её же транзакции.
