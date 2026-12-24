@@ -22,13 +22,15 @@ async function own(db: PoolClient, ref: DialogRef, number: number) {
 const journal = (db: PoolClient, ref: DialogRef, taskId: string, action: string, details: Record<string, unknown>) =>
   record(db, { orgId: ref.orgId, actorId: ref.actorId, action, objectType: 'task', objectId: taskId, details });
 
+/** «Запах ещё чувствуется» в словах по одной заявке бывает и о газе из другой: для тревоги важны все недавние заявки жителя. */
+const recentIds = async (db: PoolClient, ref: DialogRef) => (await recentTasks(db, ref.residentId)).map((t) => t.taskId);
+
 async function add(db: PoolClient, ref: DialogRef, number: number, a: RequestAddition): Promise<AddResult> {
   const id = await repo.ownTask(db, ref.residentId, number);
   if (!id) return 'none';
   await lockForResident(db, id);
   const task = (await taskBriefs(db, [id]))[0]!;
-  // «Запах ещё чувствуется» в ответе по одной заявке бывает и о газе из другой: для тревоги важны все недавние заявки жителя.
-  const near = (await recentTasks(db, ref.residentId)).map((t) => t.taskId);
+  const near = await recentIds(db, ref);
   const byOutage = task.status === 'closed' && task.resolution === 'outage';
   if (!byOutage && (task.status === 'closed' || task.status === 'cancelled')) return (await saysDanger(db, task.id, a.text, near)) ? 'danger' : 'closed';
   if (a.kind === 'call_request' && (await repo.callPending(db, task.id))) return 'already';
@@ -75,7 +77,7 @@ async function rateComment(db: PoolClient, ref: DialogRef, number: number, text:
   const comment = cut(text);
   if (!task || !comment) return false;
   if (await repo.setRatingComment(db, task.id, comment)) await setResidentWaiting(db, task.id, true);
-  return saysDanger(db, task.id, text);
+  return saysDanger(db, task.id, text, await recentIds(db, ref));
 }
 
 async function dangerNear(db: PoolClient, ref: DialogRef, text: string): Promise<number | null> {

@@ -6,6 +6,7 @@ import { referenceList } from './engine-buttons.ts';
 import { hintHazard, hintIntent, hintKind, hintReference, hintRefines, hintSaysProblem, hintSaysQuestion } from './engine-hint.ts';
 import { faultBeside } from './fault-beside.ts';
 import { advance } from './flow.ts';
+import { namesDanger } from './hazard.ts';
 import { intentOf, type Intent } from './intent.ts';
 import { looksLikeProblem, problemKind, type ProblemKind } from './problem.ts';
 import { humanReply, openRequests } from './talk-replies.ts';
@@ -75,9 +76,12 @@ function merge(d: Draft, p: Parsed, step: DialogState['step'], hint: Hint | null
   const rest = normalize(p.rest);
   const words = rest.split(' ').filter(Boolean).length;
   // На шаге «что случилось» и рядом с вопросом об отключении подходит любой текст; на других шагах — только похожий на неисправность (не адрес с опечаткой).
-  const detail = (intentOf(rest) === null || faultBeside(p.rest, null))
-    && (step === 'problem' || step === 'idle' || step === 'outage_scale' ? words >= 1 : looksLikeProblem(rest) || words >= 5 || (hintSaysProblem(hint) && words >= 2));
+  const danger = namesDanger(p.rest);
+  const detail = danger || ((intentOf(rest) === null || faultBeside(p.rest, null))
+    && (step === 'problem' || step === 'idle' || step === 'outage_scale' ? words >= 1 : looksLikeProblem(rest) || words >= 5 || (hintSaysProblem(hint) && words >= 2)));
   if (detail) out.problem = out.problem ? `${out.problem}. ${p.rest}` : p.rest;
+  // Опасность уже назвал — спрашивать о ней незачем.
+  if (danger) out.hazard = 'yes';
   if (out.problem) {
     // Правила главнее; помощник — только если правила вид не определили или если он уверенно уточняет вид правил.
     const byRules = problemKind(normalize(out.problem));
@@ -100,13 +104,14 @@ async function withoutDraft(ports: Ports, state: DialogState, resident: Resident
   const problem = (looksLikeProblem(n) && !aiQuestion) || hintSaysProblem(hint);
   const asked = looksLikeQuestion(raw) || aiQuestion;
   const outage = ref !== null && OUTAGE_TOPICS.has(ref.code);
+  const danger = namesDanger(raw);
   if (ref && (asked || !problem || outage || REFERENCE_FIRST.has(ref.code))) {
-    const fault = faultBeside(p.rest || raw, ref.code, hint) || (outage && problem && !asked);
+    const fault = danger || faultBeside(p.rest || raw, ref.code, hint) || (outage && problem && !asked);
     if (!fault) return { state, replies: [reply(ref.answer.text, ...topicButtons(ref.answer.buttons))] };
     // И вопрос, и неисправность: ответ справки и сразу заявка. Кнопок у ответа нет — бот ждёт следующий шаг заявки.
     return introduce(advance({ ...state, draft: merge(emptyDraft(), p, 'problem', hint) }, resident, [reply(ref.answer.text)]), T.faultToo);
   }
-  if (problem || p.houses.length > 0) {
+  if (danger || problem || p.houses.length > 0) {
     const draft = merge(emptyDraft(), p, 'problem', hint);
     const out = advance({ ...state, draft }, resident);
     return ASKS_WHEN.test(n) && RESOURCE_KINDS.has(draft.kind) ? introduce(out, draft.house ? T.noTerm : T.termByAddress) : out;
@@ -143,7 +148,15 @@ async function faultFirst(ports: Ports, state: DialogState, intent: Intent, raw:
   return openRequests(await ports.myRequests()).length === 0;
 }
 
+/** Опасность: правила её увидели, и заявка будет в любом случае. Ни помощник (ИИ), ни справка, ни вопрос бота её не отменяют. */
+async function onDanger(ports: Ports, state: DialogState, resident: Resident, raw: string): Promise<Outcome> {
+  const s = state.step.startsWith('acc_') ? { ...state, step: 'idle' as const, acc: undefined, rd: undefined } : state;
+  const p = await parse(ports, raw);
+  return s.draft ? advance({ ...s, draft: merge(s.draft, p, s.step) }, resident) : withoutDraft(ports, s, resident, raw, p, null);
+}
+
 export async function onText(ports: Ports, state: DialogState, resident: Resident, raw: string, hint: Hint | null = null): Promise<Outcome> {
+  if (namesDanger(raw)) return onDanger(ports, state, resident, raw);
   const n = normalize(raw);
   const acc = await accountText(ports, state, resident, raw, n);
   if (acc) return acc;

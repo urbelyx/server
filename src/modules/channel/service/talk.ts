@@ -3,7 +3,7 @@
 import { parse } from './absorb.ts';
 import { faultBeside } from './fault-beside.ts';
 import { advance } from './flow.ts';
-import { continuesDanger, detectHazard } from './hazard.ts';
+import { continuesDanger, detectHazard, namesDanger } from './hazard.ts';
 import { intentOf, type Intent } from './intent.ts';
 import { looksLikeProblem, problemKind } from './problem.ts';
 import { T } from './replies.ts';
@@ -177,6 +177,7 @@ const MY_SERVICE_ASK = /(?:^|\s)(?:мое|моего|наше|нашего|ка�
 const WHO_SERVES = /кто\s+(?:\p{L}+\s+){0,3}обслуживает|обслуживающ\p{L}+\s+организац/u;
 
 function asksService(raw: string, n: string): boolean {
+  if (namesDanger(raw)) return false;
   if (WHO_SERVES.test(n)) return !faultBeside(raw, 'jeu_contacts');
   return n.split(' ').length <= 9 && MY_SERVICE.test(n) && MY_SERVICE_ASK.test(n) && !looksLikeProblem(n);
 }

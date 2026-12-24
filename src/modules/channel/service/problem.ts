@@ -1,5 +1,5 @@
 // Вид неисправности по словам жителя. Один вид — уверенно; несколько или ни одного — вид не определён (решит диспетчер).
-import { detectHazard } from './hazard.ts';
+import { detectHazard, namesDanger } from './hazard.ts';
 import { ALL_CLEAR, ALL_CLEAR_CONTRAST, PROBLEM_CUES, PROBLEM_KINDS, type ProblemKind } from './problem-words.ts';
 
 export type { ProblemKind } from './problem-words.ts';
@@ -18,9 +18,9 @@ function matches(n: string): ProblemKind[] {
   return out;
 }
 
-/** «Вода уже есть», «всё починили» — не жалоба. Если рядом другая неисправность — жалоба. */
+/** «Вода уже есть», «всё починили» — не жалоба. Если рядом другая неисправность или опасность — жалоба. */
 export function isAllClear(n: string): boolean {
-  if (!ALL_CLEAR.test(n) || ALL_CLEAR_CONTRAST.test(n)) return false;
+  if (!ALL_CLEAR.test(n) || ALL_CLEAR_CONTRAST.test(n) || namesDanger(n)) return false;
   return matches(n.replace(new RegExp(ALL_CLEAR.source, 'gu'), ' ')).length === 0;
 }
 
