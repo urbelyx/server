@@ -105,7 +105,7 @@ describe.skipIf(!url)('права по всем затронутым заявк�
     const z = await Kit.create('Чужая организация');
     await z.person('duty', ['dispatcher']);
     expect((await z.call('duty', 'POST', `/dangers/${joined.id}/split`, { reports: [joined.reports[0].id], reason: 'Не наше' })).status).toBe(404);
-    expect((await z.call('duty', 'POST', `/dangers/${joined.id}/merge`, { into: joined.id.replace(/^./u, 'a'), reason: 'Не наше' })).status).toBe(404);
+    expect((await z.call('duty', 'POST', `/dangers/${joined.id}/merge`, { into: crypto.randomUUID(), reason: 'Не наше' })).status).toBe(404);
     expect((await z.call('duty', 'GET', `/tasks/${a}/dangers`)).status).toBe(404);
     await z.close();
     expect(await only(b)).toEqual(joined);
