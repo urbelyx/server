@@ -12,7 +12,7 @@ export interface About {
   serviceIds: string[];
   /** Названные прямо. */
   personIds: string[];
-  /** Кто делал работу или писал отчёт: свою работу никто не принимает, даже если заявку потом передали другому. */
+  /** Только у приёмки и разбора отчёта. Кто делал работу или писал отчёт: свою работу никто не принимает, даже если заявку потом передали другому. */
   authorIds: string[];
   at: Date;
 }
@@ -44,7 +44,7 @@ async function inService(db: PoolClient, target: SignalTarget, serviceId: string
     return masters.length ? masters : leadOf(db, serviceId, about.at);
   }
   const c = await dutyChain(db, serviceId, about.at.toISOString());
-  if (target === 'acceptor') return free(c.acceptors).filter((id) => !about.authorIds.includes(id));
+  if (target === 'acceptor') return free(c.acceptors);
   return free(target === 'chief' ? c.chiefs : c.deputies);
 }
 
@@ -93,7 +93,8 @@ export async function find(db: PoolClient, targets: SignalTarget[], about: About
   for (const target of targets) {
     const r = await resolveOne(db, target, about);
     noDuty ||= r.noDuty ?? false;
-    people.push(...r.ids.map((personId) => ({ personId, reason: target as Reason })));
+    // Автору решать нечего, на какой бы ступени он ни стоял: не осталось никого — сигнал пойдёт тем, кто оформит замещение.
+    people.push(...r.ids.filter((id) => !about.authorIds.includes(id)).map((personId) => ({ personId, reason: target as Reason })));
   }
   const list = unique(people);
   if (!onShiftOnly) return { people: list, noDuty };
@@ -123,5 +124,5 @@ export async function reserve(db: PoolClient, about: About): Promise<Recipient[]
     const c = await dutyChain(db, id, about.at.toISOString());
     ids.push(...[...c.chiefs, ...c.deputies].map((p) => p.personId));
   }
-  return [...new Set(ids)].filter((id) => !review || !about.authorIds.includes(id)).map((personId) => ({ personId, reason: 'reserve' }));
+  return [...new Set(ids)].filter((id) => !about.authorIds.includes(id)).map((personId) => ({ personId, reason: 'reserve' }));
 }
