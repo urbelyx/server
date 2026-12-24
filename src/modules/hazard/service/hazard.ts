@@ -23,7 +23,8 @@ const has = (t: string, re: RegExp) => re.test(t);
 const near = (t: string, a: RegExp, b: RegExp, win = 40) =>
   new RegExp(`(?:${a.source}).{0,${win}}(?:${b.source})|(?:${b.source}).{0,${win}}(?:${a.source})`, 'u').test(t);
 
-function withoutDenied(n: string): string {
+/** Без отрицаний: «дыма нет», «газом не пахнет». */
+export function withoutDenied(n: string): string {
   return w.NEGATED_DANGER.reduce((t, re) => t.replace(re, ' '), n);
 }
 

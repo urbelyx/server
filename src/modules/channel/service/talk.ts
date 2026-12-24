@@ -63,9 +63,9 @@ async function dangerAsNew(ports: Ports, state: DialogState, old: number, a: Req
   const s: DialogState = { ...leaveTalk(state), ask: undefined };
   const place = await placeOf(ports, old, a.text);
   // «Опять пахнет» понятно только рядом с прежней заявкой: новая на неё ссылается и считается опасной со слов жителя.
-  const alone = detectHazard(normalize(a.text)) !== null;
+  const alone = namesDanger(a.text);
   const problem = alone ? a.text : `К заявке №${old}: ${a.text}`;
-  const said = { problem, kind: problemKind(normalize(a.text)), photos: a.photos, ...(alone ? {} : { hazard: 'yes' as const }) };
+  const said = { problem, kind: problemKind(a.text), photos: a.photos, ...(alone ? {} : { hazard: 'yes' as const }) };
   if (!place) {
     const whole = s.draft?.problem ? `${s.draft.problem}. ${problem}` : problem;
     const draft = { ...withPhotos(s, a.photos), problem: whole, kind: said.kind ?? s.draft?.kind ?? null, hazard: 'yes' as const };
@@ -78,7 +78,7 @@ async function dangerAsNew(ports: Ports, state: DialogState, old: number, a: Req
 }
 
 /** Опасность в словах к завершённой заявке. */
-const isNewDanger = (r: AddResult, text: string) => r === 'danger' || (r === 'closed' && detectHazard(normalize(text)) !== null);
+const isNewDanger = (r: AddResult, text: string) => r === 'danger' || (r === 'closed' && namesDanger(text));
 
 async function add(ports: Ports, state: DialogState, number: number, a: RequestAddition): Promise<Outcome> {
   const r = await ports.addToRequest(number, a);
@@ -92,7 +92,7 @@ function noted(state: DialogState, number: number, a: RequestAddition, r: AddRes
   if (r === 'noted') return { state: { ...s, ask: afterOutage(number) }, replies: [TT.outageNoted(number)] };
   // Житель часто дописывает следом: ещё час его слова идут в эту же заявку.
   const next: DialogState = { ...s, ask: { number, until: until(HOUR) } };
-  if (r === 'returned') return { state: next, replies: [TT.outageReturned(number, detectHazard(normalize(a.text)) !== null)] };
+  if (r === 'returned') return { state: next, replies: [TT.outageReturned(number, namesDanger(a.text))] };
   if (r === 'asked') return { state: next, replies: [TT.outageAsked(number)] };
   if (a.kind === 'call_request') return { state: next, replies: [r === 'already' ? TT.callAlready(number) : TT.callAsked(number)] };
   return { state: next, replies: [TT.added(number, Boolean(s.draft))] };
@@ -115,7 +115,7 @@ async function toClosed(ports: Ports, state: DialogState, a: RequestAddition): P
  */
 export async function knownDanger(ports: Ports, state: DialogState, text: string, photos: string[]): Promise<Outcome | null> {
   const n = normalize(text);
-  if (!continuesDanger(text) || (problemKind(n) && !detectHazard(n))) return null;
+  if (!continuesDanger(text) || (problemKind(text) && !detectHazard(n))) return null;
   const number = await ports.dangerNear(text);
   if (number === null) return null;
   const known = (await ports.requestPlace(number))?.house.houseId;
@@ -196,7 +196,7 @@ async function stepText(ports: Ports, state: DialogState, raw: string, photos: s
   if (state.step === 'note') return add(ports, state, number, { kind: 'message', text: raw, photos });
   if (!raw.trim()) return null;
   const danger = intent !== 'no' && (await ports.rateComment(number, raw));
-  if (danger || detectHazard(normalize(raw))) return dangerAsNew(ports, state, number, { kind: 'message', text: raw, photos });
+  if (danger || namesDanger(raw)) return dangerAsNew(ports, state, number, { kind: 'message', text: raw, photos });
   return { state: leaveTalk(state), replies: [intent === 'no' ? TT.rateThanks : TT.rateSaved] };
 }
 function talkCancel(state: DialogState): Outcome {

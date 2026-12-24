@@ -1,6 +1,6 @@
 // Упоминания опасности в словах людей о заявке, которая уже есть: что сказано заново, а что только исправлено.
 // Неясно — считаем, что опасность есть: решит человек.
-import { detectHazards, type HazardKind } from './hazard.ts';
+import { detectHazards, withoutDenied, type HazardKind } from './hazard.ts';
 import { isSameWord, normalize } from './normalize.ts';
 import * as w from './mention-words.ts';
 
@@ -75,6 +75,20 @@ function unitsOf(text: string, known: HazardKind[]): Unit[] {
 /** Новое сообщение (житель, исполнитель, причина): каждая названная опасность — новое упоминание, даже теми же словами. */
 export function saidDangers(text: string, known: HazardKind[] = []): HazardKind[] {
   return ordered(unitsOf(text, known).flatMap((u) => u.kinds));
+}
+
+/**
+ * Слова без того, чего уже нет: «газом не пахнет» и «запах газа устранили» убраны, остальное на месте. Для правил, которые узнают
+ * опасность по теме обращения, — чтобы отрицание они понимали так же.
+ */
+export function withoutOver(text: string): string {
+  const left = sentencesOf(text).map((s) => {
+    const over = finished(s, text);
+    const gone = w.FINISHED.filter((f) => over.has(f.kind)).flatMap((f) => [...f.noun, ...(f.absent ? [f.absent] : [])]);
+    // Запятые важны и здесь: в «запах газа устранили, дверь скрипит» дверь к газу не относится.
+    return s.split(w.CLAUSES).map((c) => gone.reduce((t, re) => t.replace(re, ' '), normalize(c))).join(' ');
+  });
+  return withoutDenied(left.join(' '));
 }
 
 /** Говорят о продолжении: «опять пахнет», «запах ещё чувствуется», «снова пахнет газом». Опасность ли это и какая, видно рядом с прежней заявкой. */

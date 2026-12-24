@@ -1,6 +1,8 @@
 // Опасность видят правила ядра. Помощник (ИИ) молчит, ошибся или уверен, что это вопрос, — заявка об опасности всё равно будет.
 import { describe, expect, it } from 'vitest';
 import { handle } from '../service/engine.ts';
+import { dangerNow } from '../service/hazard.ts';
+import { problemKind } from '../service/problem.ts';
 import { emptyDraft, emptyState, type DialogState, type Hint, type Resident } from '../service/types.ts';
 import { fakePorts } from './fake-ports.ts';
 
@@ -62,5 +64,18 @@ describe('опасность важнее справки, вопросов и ш
 
   it('[4-G2] без опасности всё по-прежнему: справка, статус, «всё в порядке»', async () => {
     for (const text of ['не работает домофон', 'где мастер?', 'свет уже есть', 'кто обслуживает наш дом']) expect(await heard(text, null), text).toMatchObject({ problem: null });
+  });
+});
+
+describe('тема «Запах газа» в словах жителя', () => {
+  it('[4-G6] отрицание, «устранили» и другие слова с «газ» внутри темой не считаются', () => {
+    for (const text of ['газом не пахнет, просто дверь скрипит', 'запаха газа нет, конфорка плохо зажигается', 'Запах газа устранили, дверь скрипит',
+      'воняет из магазина на первом этаже', 'из магазина воняет рыбой', 'газон воняет', 'нет газа в квартире']) expect([problemKind(text), dangerNow(text)], text).toEqual([null, null]);
+    expect(problemKind('газом не пахнет, течёт кран')).toBe('pipe_leak');
+  });
+
+  it('[4-G6] слова стоят свободно, общее правило их не видит, а тема видит: это тоже опасность сейчас', async () => {
+    expect(dangerNow('запах какой-то странный, газ')).toBe('gas');
+    expect(await heard('запах какой-то странный, газ', null)).toMatchObject({ hazard: 'yes' });
   });
 });

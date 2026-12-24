@@ -1,7 +1,7 @@
 // Общее создание задачи для всех источников: ручная, из звонка внешней системы, позже из MAX.
 import type { PoolClient } from 'pg';
 import { badRequest, conflict, fromDbError } from '../../../http/errors.ts';
-import { detectHazards, HAZARD_ORDER, normalize, type HazardKind } from '../../hazard/index.ts';
+import { detectHazards, HAZARD_ORDER, normalize, saidDangers, type HazardKind } from '../../hazard/index.ts';
 import { canonicalHouseId, isAreaService, placeOfHouse, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { getDefaultService, getService, type Service } from '../../services/index.ts';
@@ -85,10 +85,13 @@ export interface Planned {
   originalTopic?: string | null;
 }
 
-/** Признаки опасности в обращении, от самой опасной. Работа, которую организация выдала сама, обращением не считается. */
+/**
+ * Признаки опасности в обращении, от самой опасной. Работа, которую организация выдала сама, обращением не считается.
+ * «Запах газа устранили» в словах — не новая авария, как и в дополнении к заявке; тема «Запах газа» — всегда опасность.
+ */
 function dangersOf(p: Planned): HazardKind[] {
   if (p.ownWork || p.finalStatus) return [];
-  const said = [p.originalText ?? p.description, p.originalTopic ?? p.title].flatMap((t) => detectHazards(normalize(t)));
+  const said = [...saidDangers(p.originalText ?? p.description ?? ''), ...detectHazards(normalize(p.originalTopic ?? p.title))];
   const found: HazardKind[] = [...said, ...(p.dangers ?? [])];
   if (!found.length && p.hazard) return [p.hazard];
   return HAZARD_ORDER.filter((k) => found.includes(k));

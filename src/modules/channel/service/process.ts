@@ -9,11 +9,10 @@ import { photosOfEvent } from '../repo/photos.ts';
 import { getResident, updateResident, upsertResident } from '../repo/residents.ts';
 import { assist } from './assist.ts';
 import { handle } from './engine.ts';
-import { detectHazard, HAZARD_REPLIES } from './hazard.ts';
+import { dangerNow, HAZARD_REPLIES } from './hazard.ts';
 import { acceptGroupEvent } from './house-chat/intake.ts';
 import { dbPorts, type DialogRef } from './ports.ts';
 import { skipsAssistant } from './talk.ts';
-import { normalize } from './text.ts';
 import { emptyState, type DialogState, type Input } from './types.ts';
 
 export const PAUSE_MS = 6000;
@@ -62,8 +61,8 @@ async function flush(db: PoolClient, orgId: string, actorId: string, row: Dialog
 
 /** Предупреждение об опасности — сразу и не чаще раза в 10 минут на вид опасности. */
 async function warn(db: PoolClient, orgId: string, row: DialogRow, text: string) {
-  const kind = detectHazard(normalize(text));
-  if (!kind) return;
+  const kind = dangerNow(text);
+  if (!kind || kind === 'reported') return;
   const state = stateOf(row);
   const last = state.warned?.[kind];
   if (last && Date.now() - Date.parse(last) < WARN_EVERY_MS) return;

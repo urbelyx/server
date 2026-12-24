@@ -84,7 +84,7 @@ function merge(d: Draft, p: Parsed, step: DialogState['step'], hint: Hint | null
   if (danger) out.hazard = 'yes';
   if (out.problem) {
     // Правила главнее; помощник — только если правила вид не определили или если он уверенно уточняет вид правил.
-    const byRules = problemKind(normalize(out.problem));
+    const byRules = problemKind(out.problem);
     const refined = byRules ? hintRefines(byRules, hint) : null;
     const byAi = byRules ? null : hintKind(hint);
     if (refined) Object.assign(out, { kind: refined, kindByAi: true });
@@ -96,12 +96,13 @@ function merge(d: Draft, p: Parsed, step: DialogState['step'], hint: Hint | null
 }
 
 async function withoutDraft(ports: Ports, state: DialogState, resident: Resident, raw: string, p: Parsed, hint: Hint | null): Promise<Outcome> {
-  const n = normalize(p.rest || raw);
+  const said = p.rest || raw;
+  const n = normalize(said);
   const aiRef = hintReference(hint);
   const ref = (await ports.reference(normalize(raw))) ?? (aiRef ? await referenceByCode(ports, aiRef) : null);
   // Помощник уверенно видит вопрос, а правила — лишь слова-приметы без вида неисправности: это вопрос, не заявка.
-  const aiQuestion = hintSaysQuestion(hint) && problemKind(n) === null;
-  const problem = (looksLikeProblem(n) && !aiQuestion) || hintSaysProblem(hint);
+  const aiQuestion = hintSaysQuestion(hint) && problemKind(said) === null;
+  const problem = (looksLikeProblem(said) && !aiQuestion) || hintSaysProblem(hint);
   const asked = looksLikeQuestion(raw) || aiQuestion;
   const outage = ref !== null && OUTAGE_TOPICS.has(ref.code);
   const danger = namesDanger(raw);
