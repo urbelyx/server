@@ -11,7 +11,7 @@ import { additionsOf, setLinked, setRepair } from '../repo/outage-link.ts';
 import * as repo from '../repo/tasks.ts';
 import { ensure } from './access.ts';
 import { checkVersion, lockVisible } from './actions.ts';
-import { ensureNoEmergency } from './danger.ts';
+import { ensureNoDangerSaid, ensureNoEmergency } from './danger.ts';
 import { deliveryOf } from './deliver.ts';
 import { closeDispatch, restartDispatch } from './dispatch.ts';
 import { isUrgent } from './dispatch-rules.ts';
@@ -38,7 +38,7 @@ export async function claimOf(db: PoolClient, t: repo.Task): Promise<Claim> {
  * Повтор для уже связанного с ним же — не ошибка (false).
  */
 export async function linkToOutage(
-  db: PoolClient, me: Principal, id: string, to: { outageId: string; version?: number }, verified: (task: repo.Task) => Promise<boolean>,
+  db: PoolClient, me: Principal, id: string, to: { outageId: string; version?: number; note?: string | null }, verified: (task: repo.Task) => Promise<boolean>,
 ): Promise<boolean> {
   const { outageId } = to;
   const task = await lockVisible(db, me, id);
@@ -49,6 +49,7 @@ export async function linkToOutage(
   if (task.status !== 'new' && task.status !== 'assigned') throw conflict(`Задача ${statusRu(task.status)} — связать нельзя`, 'bad_status');
   const byHand = await verified(task);
   await ensureNoEmergency(db, id);
+  await ensureNoDangerSaid(db, task, to.note);
   await setLinked(db, id, outageId);
   await closeDispatch(db, me.orgId, me.userId, id, 'outage');
   await closeOpen(db, me, id);
