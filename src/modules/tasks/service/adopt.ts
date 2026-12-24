@@ -3,7 +3,7 @@
 // чего в них нет, и закончить то, что закончили там. Всё, что записала эта версия, второй раз не переносится.
 import type pg from 'pg';
 import type { PoolClient } from 'pg';
-import { withOrgRetry } from '../../../db/pool.ts';
+import { withOrgRetry, type Queryable } from '../../../db/pool.ts';
 import {
   countRequests, endFormer, formerKind, insertFormer, leaveFormer, markOf, plainOf, requestsOf, saidBefore, type FormerEnd, type News, type Source,
 } from '../../dangers/index.ts';
@@ -115,7 +115,7 @@ export async function adoptDangers(db: PoolClient, orgId: string): Promise<void>
 }
 
 /** Что предыдущая версия сочла бы незаконченным в этих заявках. */
-export async function openFormerly(db: PoolClient, taskIds: string[]): Promise<Map<string, JournalKind[]>> {
+export async function openFormerly(db: Queryable, taskIds: string[]): Promise<Map<string, JournalKind[]>> {
   const facts = await repo.factsOf(db, taskIds);
   return new Map([...facts].map(([id, list]) => [id, [...openByJournal(list).keys()]]));
 }
