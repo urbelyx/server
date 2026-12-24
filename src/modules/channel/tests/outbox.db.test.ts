@@ -100,3 +100,38 @@ describe.skipIf(!url)('бот перезапускается', () => {
     expect((await poll()).map((m) => m.text)).toEqual(['chat-w:1']);
   });
 });
+
+describe.skipIf(!url)('MAX или наш интернет недоступны', () => {
+  const refused = (id: string, retry = true) => t.api.raw('POST', `/channel/outbox/${id}/result`, { ok: false, error: 'MAX: ответ 503', retry }, bot);
+  const row = async (id: string) =>
+    (await t.admin.query(`select failed_at is not null as failed, extract(epoch from leased_until - clock_timestamp())::int as pause from channel.outbox where id = $1`, [id])).rows[0];
+  const tried = (id: string, times: number) => t.admin.query(`update channel.outbox set attempts = $2, leased_until = null where id = $1`, [id, times]);
+
+  it('ответ жителю не снимается ни через минуту, ни через полчаса: пробуем дальше не реже раза в две минуты, и он уходит', async () => {
+    await put('chat-m');
+    const [m] = await poll();
+    for (const times of [1, 5, 20, 100]) {
+      await tried(m!.id, times);
+      await refused(m!.id);
+      const { failed, pause } = await row(m!.id);
+      expect([times, failed]).toEqual([times, false]);
+      expect(pause).toBeGreaterThan(0);
+      expect(pause).toBeLessThanOrEqual(120);
+    }
+    await tried(m!.id, 100);
+    expect((await poll()).map((x) => x.text)).toEqual(['chat-m:1']);
+    expect((await ack(m!.id)).status).toBe(204);
+  });
+
+  it('около восьми часов подряд не принимает — в «Неотправленные», чтобы позвонил человек; отказ окончательный — туда сразу', async () => {
+    await put('chat-n');
+    const [m] = await poll();
+    await tried(m!.id, 250);
+    await refused(m!.id);
+    expect((await row(m!.id)).failed).toBe(true);
+    await put('chat-k');
+    const [k] = await poll();
+    await refused(k!.id, false);
+    expect((await row(k!.id)).failed).toBe(true);
+  });
+});

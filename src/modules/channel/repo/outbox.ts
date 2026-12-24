@@ -14,7 +14,8 @@ export interface OutgoingRow {
 type DbRow = Omit<OutgoingRow, 'createdAt'> & { createdAt: Date };
 
 const LEASE = '2 minutes';
-const MAX_ATTEMPTS = 5;
+/** Пауза растёт на 5 секунд с каждой попыткой, но не больше двух минут, поэтому 250 попыток — это около восьми часов. */
+const MAX_ATTEMPTS = 250;
 
 /** taskId — сообщение о заявке: в списке неотправленных показывается её номер. */
 export async function enqueue(
@@ -57,13 +58,16 @@ export async function lease(db: Queryable, limit: number): Promise<OutgoingRow[]
   return rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
 }
 
-/** Результат отправки. Временный отказ — выдать снова позже; после 5 попыток или постоянного отказа — сообщение снято. */
+/**
+ * Результат отправки. Временный отказ (MAX или наш интернет недоступны, тогда не уходит никому) — выдать снова позже, и так около восьми
+ * часов. Дальше, а при окончательном отказе сразу, сообщение видит сотрудник в «Неотправленных».
+ */
 export async function settle(db: Queryable, id: string, ok: boolean, error: string | null, retry: boolean): Promise<boolean> {
   const { rowCount } = await db.query(
     `update channel.outbox set
        sent_at = case when $2 then clock_timestamp() end,
        failed_at = case when not $2 and (not $4 or attempts >= ${MAX_ATTEMPTS}) then clock_timestamp() end,
-       leased_until = case when not $2 and $4 then clock_timestamp() + make_interval(secs => 5 * attempts) else leased_until end,
+       leased_until = case when not $2 and $4 then clock_timestamp() + make_interval(secs => least(120, 5 * attempts)) else leased_until end,
        error = $3
      where id = $1 and sent_at is null and failed_at is null`,
     [id, ok, error?.slice(0, 200) ?? null, retry],
