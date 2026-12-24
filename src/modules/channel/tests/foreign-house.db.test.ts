@@ -87,14 +87,21 @@ describe.skipIf(!url)('бот и дом другой организации', ()
     // Второй раз о закрытии не пишем.
     expect(await withOrg(t.appPool, orgId, (db) => notifyStatuses(db, orgId))).toBe(0);
   });
+});
 
+describe.skipIf(!url)('чужой дом и опасность', () => {
   it('опасность есть, не знает или видна из слов — контактами не отделываемся, заявка у диспетчера', async () => {
-    for (const steps of [['течёт батарея, Выдуманная 3 кв 5', '[hz:yes]'], ['течёт батарея, Выдуманная 3 кв 5', '[hz:unknown]'],
-      ['пахнет газом в квартире, Выдуманная 3 кв 5']]) {
-      const all = await talk(...steps, '[nophone]', '[hz:yes]', '[send]');
-      expect(all.at(-1)).toContain('принята');
+    const PLACE = 'течёт батарея, Выдуманная 3 кв 5';
+    for (const steps of [['пахнет газом в квартире, Выдуманная 3 кв 5'], [PLACE, '[nophone]', '[hz:unknown]', '[send]'], [PLACE, '[hz:yes]']]) {
+      const before = await total();
+      const all = await talk(...steps);
+      expect(all.join('\n')).toMatch(/сообщил в диспетчерскую|принята/u);
+      expect(all.join('\n')).not.toContain('0-00-02');
+      expect(await total()).toBe(before + 1);
       expect(await last()).toMatchObject({ status: 'new', needs_attention: true, resolution_kind: null });
     }
+    // Следующим проверкам нужна последняя заявка, а разговор по ней доводится до конца как обычно.
+    expect((await say('[nophone]')).at(-1)).toContain('Записал в заявку');
   });
 
   it('контакты дал диспетчер — житель получает их, а не «выполнена»', async () => {

@@ -1,10 +1,11 @@
 // Что житель делает с поданной заявкой: дописать, приложить фото, попросить связаться, оценить. Чужие номера не открываются.
 import type { PoolClient } from 'pg';
+import { continuesDanger } from '../../hazard/index.ts';
 import { getService } from '../../services/index.ts';
 import { contactsForHouse, placeOfHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { additionOf } from '../../outages/index.ts';
-import { dangerSaid, lockForResident, recheckAddition, returnFromOutage, saysDanger, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
+import { dangerSaid, dangersIn, lockForResident, recheckAddition, returnFromOutage, saysDanger, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
 import { markNotified, recentTasks } from '../repo/links.ts';
 import * as repo from '../repo/messages.ts';
 import { attachPhotos } from '../repo/photos.ts';
@@ -25,7 +26,7 @@ const journal = (db: PoolClient, ref: DialogRef, taskId: string, action: string,
 /** «Запах ещё чувствуется» в словах по одной заявке бывает и о газе из другой: для тревоги важны все недавние заявки жителя. */
 const recentIds = async (db: PoolClient, ref: DialogRef) => (await recentTasks(db, ref.residentId)).map((t) => t.taskId);
 
-async function add(db: PoolClient, ref: DialogRef, number: number, a: RequestAddition): Promise<AddResult> {
+export async function addToRequest(db: PoolClient, ref: DialogRef, number: number, a: RequestAddition): Promise<AddResult> {
   const id = await repo.ownTask(db, ref.residentId, number);
   if (!id) return 'none';
   await lockForResident(db, id);
@@ -80,14 +81,18 @@ async function rateComment(db: PoolClient, ref: DialogRef, number: number, text:
   return saysDanger(db, task.id, text, await recentIds(db, ref));
 }
 
-async function dangerNear(db: PoolClient, ref: DialogRef, text: string): Promise<number | null> {
-  for (const t of await recentTasks(db, ref.residentId)) if (await saysDanger(db, t.taskId, text)) return t.number;
+async function dangerNear(db: PoolClient, ref: DialogRef, text: string) {
+  if (!continuesDanger(text)) return null;
+  for (const { taskId, number } of await recentTasks(db, ref.residentId)) {
+    const [kind] = await dangersIn(db, taskId, text);
+    if (kind) return { number, kind };
+  }
   return null;
 }
 
 export function dbTalkPorts(db: PoolClient, ref: DialogRef): TalkPorts {
   return {
-    addToRequest: (number, a) => add(db, ref, number, a),
+    addToRequest: (number, a) => addToRequest(db, ref, number, a),
     dangerNear: (text) => dangerNear(db, ref, text),
     rate: (number, score) => rate(db, ref, number, score),
     rateComment: (number, text) => rateComment(db, ref, number, text),

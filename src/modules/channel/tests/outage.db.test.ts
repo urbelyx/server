@@ -65,13 +65,24 @@ describe.skipIf(!url)('житель и отключение', () => {
 });
 
 describe.skipIf(!url)('вместе с ответом об отключении житель назвал опасность или поломку', () => {
-  it.each([['во всём доме, и пахнет газом', 'gas'], ['у соседей тоже нет, и кран течёт', null]])('%s — заявка не закрыта', async (answer, hazard) => {
+  it('у соседей тоже нет, и кран течёт — заявка не закрыта', async () => {
     const p = resident();
     expect(await p.text('Выдуманная 15 кв 5, нет воды')).toContain('во всём доме или только у вас');
-    expect(await p.text(answer)).not.toContain('связал с этим отключением');
+    expect(await p.text('у соседей тоже нет, и кран течёт')).not.toContain('связал с этим отключением');
     await p.finish();
     const [task] = await p.tasks();
-    expect(task).toMatchObject({ status: 'new', outage: null, hazard });
+    expect(task).toMatchObject({ status: 'new', outage: null, hazard: null });
+  });
+
+  it('во всём доме, и пахнет газом — заявка сразу, с адресом, к отключению не привязана', async () => {
+    const p = resident();
+    await p.text('Выдуманная 15 кв 5, нет воды');
+    expect(await p.text('во всём доме, и пахнет газом')).not.toContain('связал с этим отключением');
+    const [task, ...more] = await p.tasks();
+    expect(more).toEqual([]);
+    expect(task).toMatchObject({ status: 'new', outage: null, hazard: 'gas', address: { houseId: k.ids.h1, premise: '5' } });
+    await p.contact();
+    expect(await p.tasks()).toEqual([expect.objectContaining({ id: task.id, status: 'new', outage: null, hazard: 'gas', applicantPhone: '+79000000000' })]);
   });
 });
 

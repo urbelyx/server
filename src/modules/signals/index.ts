@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import type { SignalKind } from '../settings/index.ts';
+import { continueEmergency } from './repo/groups.ts';
 import { endSignals, insertSignal, type NewSignal } from './repo/signals.ts';
 
 export { signalsRoutes } from './routes/signals.ts';
@@ -15,3 +16,6 @@ export const openSignal = (db: PoolClient, s: NewSignal): Promise<string> => ins
 /** Дело решено — закрыть. Возвращает, сколько закрыто (0 — открытого не было). */
 export const closeSignals = (db: PoolClient, s: { kind: SignalKind; subjectId: string; reason: string }): Promise<number> =>
   endSignals(db, s.kind, s.subjectId, s.reason);
+
+/** Заявки с живыми авариями вошли в группу обращений дома или группу распустили: тревога продолжается, а не начинается заново. */
+export const moveEmergency = (db: PoolClient, from: string[], to: string): Promise<void> => continueEmergency(db, from, to);

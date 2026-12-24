@@ -6,6 +6,7 @@ import { ABOUT_PEOPLE, carriedByOthers, dangerState, everNamed, hasNeighbours, l
 import { emergencyActive } from '../repo/emergency.ts';
 import { getTaskForUpdate, type Task } from '../repo/tasks.ts';
 import { closeDispatch } from './dispatch.ts';
+import { noPlace } from './no-place.ts';
 import { rematch, waitsCheck } from './outage-move.ts';
 
 /** Что изменилось или сказано. Правка сравнивается с прежним текстом, сказанное — всегда новое упоминание. */
@@ -83,7 +84,8 @@ export async function noticeDanger(db: PoolClient, task: Task, next: Words, keep
 /**
  * У заявки с живой аварией исправили дом. Принявший сигнал поехал бы по прежнему адресу, а соседи по группе — о другом доме:
  * заявка выходит со своими опасностями, о новом месте зовёт новый сигнал, прежний остаётся за остальными.
- * Ещё никто не принял и заявка одна — сигнал тот же, но закончить его по старой карточке нельзя.
+ * Ещё никто не принял и заявка одна — сигнал тот же, но закончить его по старой карточке нельзя. Адреса до этого не было вовсе —
+ * тоже тот же: принявший его и ждал.
  * left — заявка была в группе только из-за числа обращений по прежнему дому: дальше она обычная.
  */
 export async function dangerMoved(db: PoolClient, task: Task): Promise<{ danger: Danger | null; left: boolean }> {
@@ -96,7 +98,7 @@ export async function dangerMoved(db: PoolClient, task: Task): Promise<{ danger:
     if (neighbours) await setHazard(db, task.id, null, true);
     return { danger: null, left: neighbours };
   }
-  await markDanger(db, task.id, dangers[0]!, s.heard || neighbours, true);
+  await markDanger(db, task.id, dangers[0]!, !noPlace(task.address) && (s.heard || neighbours), true);
   return { danger: { hazard: dangers[0]!, dangers }, left: false };
 }
 
@@ -113,10 +115,13 @@ export async function dangerSaid(db: PoolClient, taskId: string, text: string | 
   return task ? noticeDanger(db, task, { said: text, near }) : null;
 }
 
+/** Какие опасности в словах, если читать их рядом с этими заявками; от самой страшной. */
+export const dangersIn = async (db: PoolClient, taskId: string, text: string, near: string[] = []): Promise<HazardKind[]> =>
+  saidDangers(text, await namedIn(db, [taskId, ...near]));
+
 /** Есть ли в словах опасность — до того, как решено, что делать с закрытой заявкой. */
-export async function saysDanger(db: PoolClient, taskId: string, text: string, near: string[] = []): Promise<boolean> {
-  return saidDangers(text, await namedIn(db, [taskId, ...near])).length > 0;
-}
+export const saysDanger = async (db: PoolClient, taskId: string, text: string, near: string[] = []): Promise<boolean> =>
+  (await dangersIn(db, taskId, text, near)).length > 0;
 
 const active = () =>
   conflict('По заявке идёт авария. Сначала решите это в сигнале: «Авария устранена» или «Не авария»', 'emergency_active');

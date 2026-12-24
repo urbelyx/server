@@ -7,28 +7,35 @@ const { LIVE, OPEN_SIGNAL, OPENS, RESOLVED, URGENT } = EMERGENCY;
 
 export interface HouseRequest {
   id: string;
-  /** null и тогда, когда прежняя авария устранена или работа по подтверждённой вся сдана: новые обращения — новая авария. */
+  /** null и тогда, когда прежняя авария позади: устранена или вся работа по ней сдана. Новые обращения — новая авария. */
   group: string | null;
+  /** Предмет её аварийного сигнала — группа или сама заявка; null в тех же случаях. */
+  subject: string | null;
   reports: number;
   open: boolean;
   /** Входит в аварию, которую уже подтвердил человек. */
   confirmed: boolean;
+  /** Сигнал о ней кто-то принял: он знает только то, что в сигнале названо. */
+  heard: boolean;
 }
 
 const OPEN = (x: string) => `${x}.status in ('new', 'assigned', 'in_progress')`;
 
-/** Человек подтвердил аварию, к которой относится задача x, и сигнал о ней ещё идёт. */
-const KNOWN = (x: string) => `exists (select 1 from core.signals s where s.kind = 'emergency' and s.ended_at is null
-  and s.confirmed_at is not null and s.subject_id = coalesce(${x}.emergency_group, ${x}.id))`;
+/** Идёт сигнал об аварии задачи x, который человек подтвердил или хотя бы принял (confirmed_at, accepted_by). */
+const SIGNAL = (x: string, how: string) => `exists (select 1 from core.signals s where s.kind = 'emergency' and s.ended_at is null
+  and s.${how} is not null and s.subject_id = coalesce(${x}.emergency_group, ${x}.id))`;
 
-/** Работа по аварии задачи x ещё идёт. Всё сдано и ждёт приёмки — новое обращение значит, что беда вернулась. */
+/** Работа по аварии задачи x ещё идёт. */
 const UNDER_WAY = (x: string) => `exists (select 1 from core.tasks w
   where coalesce(w.emergency_group, w.id) = coalesce(${x}.emergency_group, ${x}.id) and ${OPEN('w')})`;
 
-const CONFIRMED = (x: string) => `(${KNOWN(x)} and ${UNDER_WAY(x)})`;
+const CONFIRMED = (x: string) => `(${SIGNAL(x, 'confirmed_at')} and ${UNDER_WAY(x)})`;
+
+/** Авария задачи x позади: её устранили, или ею занимались и вся работа сдана. Новое обращение после этого значит, что беда вернулась. */
+const OVER = (x: string) => `(${RESOLVED(x)} or ((${SIGNAL(x, 'confirmed_at')} or ${SIGNAL(x, 'accepted_by')}) and not ${UNDER_WAY(x)}))`;
 
 /** Обращение людей, а не работа, которую организация выдала сама (отключение и подключение электроэнергии). */
-const IS_REQUEST = `not exists (select 1 from core.task_field_work f where f.task_id = core.tasks.id)`;
+const IS_REQUEST = `not exists (select 1 from core.task_field_work f where f.task_id = t.id)`;
 
 /**
  * Обращения (задачи) по дому в окне времени вокруг момента, кроме отменённых и тихих — под блокировкой строк.
@@ -42,10 +49,11 @@ export async function houseRequests(
   to: string,
 ): Promise<HouseRequest[]> {
   const { rows } = await db.query<HouseRequest>(
-    `select id, case when ${RESOLVED('core.tasks')} or (${KNOWN('core.tasks')} and not ${UNDER_WAY('core.tasks')}) then null else emergency_group end as "group", reports, status in ('new', 'assigned', 'in_progress') as open,
-       ${CONFIRMED('core.tasks')} as confirmed from core.tasks
-     where house_id = $1::uuid and received_at between $2 and $3 and status <> 'cancelled' and not quiet and outage_link is null and ${IS_REQUEST}
-     order by received_at, id for no key update`,
+    `select t.id, case when not x.over then t.emergency_group end as "group", case when not x.over then coalesce(t.emergency_group, t.id) end as subject,
+       t.reports, ${OPEN('t')} as open, ${CONFIRMED('t')} as confirmed, not x.over and ${SIGNAL('t', 'accepted_by')} as heard
+     from core.tasks t cross join lateral (select ${OVER('t')} as over) x
+     where t.house_id = $1::uuid and t.received_at between $2 and $3 and t.status <> 'cancelled' and not t.quiet and t.outage_link is null and ${IS_REQUEST}
+     order by t.received_at, t.id for no key update of t`,
     [houseId, from, to],
   );
   return rows;
@@ -138,9 +146,12 @@ export async function groupSize(db: Queryable, group: string): Promise<number> {
   return rows[0]!.n;
 }
 
-/** Снять группу со всех её задач. Уровень подъёма пересчитает фоновая проверка. */
-export async function dissolveGroup(db: Queryable, group: string): Promise<void> {
-  await db.query(`update core.tasks set emergency_group = null, updated_at = now() where emergency_group = $1`, [group]);
+/** Снять группу со всех её задач. Уровень подъёма пересчитает фоновая проверка. Возвращает заявки, где названа опасность: у них авария продолжается. */
+export async function dissolveGroup(db: Queryable, group: string): Promise<string[]> {
+  const { rows } = await db.query<{ id: string }>(
+    `with gone as (update core.tasks set emergency_group = null, updated_at = now() where emergency_group = $1 returning id, hazard, status, quiet, received_at)
+     select id from gone where hazard is not null and status not in ('closed', 'cancelled') and not quiet order by received_at, id`, [group]);
+  return rows.map((r) => r.id);
 }
 
 /** Жителей стало больше: поднять число обращений открытой задачи (никогда не уменьшается). null — менять нечего. */

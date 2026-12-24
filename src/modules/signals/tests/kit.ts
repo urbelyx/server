@@ -86,6 +86,9 @@ export class Kit {
     return this.sent.filter((s) => s.data.type !== 'digest').map((s) => `${s.who}:${s.data.signalKind}`).sort();
   }
 
+  /** Карточка заявки, какой её видит диспетчер. */
+  task = async (id: string, who = 'duty') => (await this.call(who, 'GET', `/tasks/${id}`)).body;
+
   /** Карточка аварийного сигнала этой задачи (или её группы), какой её видит человек. */
   card = async (taskId: string, who = 'duty') => {
     const s = (await this.sql(`select s.id from core.signals s join core.tasks t on coalesce(t.emergency_group, t.id) = s.subject_id

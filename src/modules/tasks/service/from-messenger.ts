@@ -3,7 +3,8 @@ import type { PoolClient } from 'pg';
 import type { HazardKind } from '../../hazard/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
-import { insertPlanned, notOurs, placeFor } from './insert.ts';
+import { insertPlanned, notOurs, placeFor, placeUnknown } from './insert.ts';
+import { noPlace } from './no-place.ts';
 import { dueAt, type TaskStatus } from './rules.ts';
 
 const DAY_MIN = 24 * 60;
@@ -23,6 +24,8 @@ export interface MessengerTaskInput {
   /** Слова жителя без строк, которые добавила программа. */
   originalText?: string;
   hazard?: HazardKind | null;
+  /** Опасность увидел помощник (ИИ), а не правила. */
+  hazardByAi?: boolean;
   reports?: number;
   outage?: repo.TaskOutage | null;
   /** Почему нужен человек, если тема распознана (outage_check, outage_overdue). */
@@ -33,13 +36,13 @@ export interface MessengerTaskInput {
 export async function taskFromMessenger(db: PoolClient, orgId: string, actorId: string | null, m: MessengerTaskInput): Promise<string> {
   const wt = m.workTypeId ? await getWorkType(db, m.workTypeId) : null;
   // Тема не распознана — к диспетчеру (служба по умолчанию); распознана — участок дома, как у звонков.
-  const { service, attention } = await placeFor(db, wt, null, wt ? m.address.houseId : null);
+  const { service, attention } = noPlace(m.address) ? await placeUnknown(db, wt) : await placeFor(db, wt, null, wt ? m.address.houseId : null);
   const received = new Date(m.receivedAt);
   return insertPlanned(db, orgId, actorId, {
     workTypeId: wt?.id ?? null, service, title: wt?.title ?? m.fallbackTitle, description: m.text, address: m.address,
     applicantPhone: m.applicantPhone, source: { kind: 'messenger', externalId: m.sourceId },
     dueAt: dueAt(received, wt?.dueMinutes ?? DAY_MIN), receivedAt: m.receivedAt, externalDueAt: null,
-    aiCreated: m.aiCreated, reports: m.reports, originalText: m.originalText, hazard: m.hazard, outage: m.outage,
+    aiCreated: m.aiCreated, reports: m.reports, originalText: m.originalText, hazard: m.hazard, hazardByAi: m.hazardByAi, outage: m.outage,
     // Чей это дом — важнее отключения: связь с ним видна отдельно, а заявка в любом случае у диспетчера.
     attention: notOurs(attention) ? attention : (m.attention ?? (wt ? attention : 'unknown_topic')),
   });

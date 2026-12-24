@@ -43,10 +43,11 @@ export async function addPending(db: Queryable, id: string, text: string | null,
   );
 }
 
-/** Диалог, где пауза прошла раньше других; занятые другим запросом пропускаются. */
-export async function dueDialog(db: Queryable): Promise<DialogRow | null> {
+/** Диалог, где пауза прошла раньше других, причём не меньше lateMs назад; занятые другим запросом пропускаются. */
+export async function dueDialog(db: Queryable, lateMs: number): Promise<DialogRow | null> {
   const { rows } = await db.query<DialogRow>(
-    `select ${COLS} from channel.dialogs where process_after <= clock_timestamp() order by process_after limit 1 for update skip locked`);
+    `select ${COLS} from channel.dialogs where process_after <= clock_timestamp() - make_interval(secs => $1::float / 1000)
+     order by process_after limit 1 for update skip locked`, [lateMs]);
   return rows[0] ?? null;
 }
 

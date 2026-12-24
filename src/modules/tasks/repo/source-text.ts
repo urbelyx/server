@@ -25,10 +25,23 @@ export async function addressEdits(db: Queryable, taskId: string): Promise<Addre
   return rows;
 }
 
+/** Адрес заявки указал или исправил сотрудник, а не бот и не внешняя система: его слово последнее. */
+export async function placedByStaff(db: Queryable, taskId: string): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `select 1 from audit.journal j join core.people p on p.id = j.actor_id
+     where j.object_type = 'task' and j.object_id = $1 and j.action = 'tasks.edit' and j.details->'changes' @> '[{"field": "address"}]' limit 1`, [taskId]);
+  return (rowCount ?? 0) > 0;
+}
+
 /** Телефон исправили во внешней записи. Открытая карточка от этого не устаревает: версия прежняя. */
 export async function setPhone(db: Queryable, id: string, phone: string | null): Promise<boolean> {
   const { rowCount } = await db.query(
     `update core.tasks set applicant_phone = $2, updated_at = now()
      where id = $1 and status not in ('closed', 'cancelled') and $2::text is not null and applicant_phone is distinct from $2`, [id, phone]);
   return (rowCount ?? 0) > 0;
+}
+
+/** Описание дополнила сама программа: версия прежняя, открытая карточка не устаревает. */
+export async function setDescription(db: Queryable, id: string, description: string): Promise<void> {
+  await db.query(`update core.tasks set description = $2, updated_at = now() where id = $1`, [id, description]);
 }

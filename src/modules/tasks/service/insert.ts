@@ -10,6 +10,7 @@ import * as repo from '../repo/tasks.ts';
 import { checkEmergency, lockHousesForRecheck } from './emergency.ts';
 import { deliveryOf } from './deliver.ts';
 import { restartDispatch } from './dispatch.ts';
+import { noPlace } from './no-place.ts';
 import type { Delivery } from './rules.ts';
 
 export interface Place {
@@ -28,6 +29,11 @@ export async function placeFor(db: PoolClient, wt: WorkType | null, serviceId?: 
   const house = await placeOfHouse(db, houseId, wt?.id ?? null);
   if (house.attention) return { service: await resolveService(db, null), attention: house.attention };
   return { service: await resolveService(db, house.serviceId ?? wt?.serviceId) };
+}
+
+/** Адреса ещё нет: заявка у диспетчера. Службу, которой дом не важен (газ, лифт), она уже знает, исполнителя — нет. */
+export async function placeUnknown(db: PoolClient, wt: WorkType | null): Promise<Place & { attention: string }> {
+  return { service: await resolveService(db, wt?.overHouse ? wt.serviceId : null), attention: wt ? 'no_area' : 'unknown_topic' };
 }
 
 /** Дом другой организации или неясно чей: решает только диспетчер, что бы ещё ни было известно. */
@@ -78,6 +84,8 @@ export interface Planned {
   ownWork?: boolean;
   /** Опасность, о которой сообщил сам житель; признаки в тексте ядро находит само. */
   hazard?: HazardKind | null;
+  /** Её увидел помощник (ИИ): в истории видно, чья это догадка. */
+  hazardByAi?: boolean;
   /** Опасности прежней заявки, которую эта продолжает: из текста они могут быть и не видны. */
   dangers?: HazardKind[];
   /** Обращение, каким оно пришло; не указано — описание и заголовок. */
@@ -107,7 +115,8 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   // Дом не указан — пробуем определить по тексту адреса (для «возможной аварии» и карточки дома).
   // Склеенный дом (миграция 0034) ведёт к главному: бот и старые ссылки могут помнить прежний номер.
   const given = planned.address.houseId;
-  const houseId = given ? await canonicalHouseId(db, given) : await resolveHouse(db, planned.address.text);
+  const byText = () => (noPlace(planned.address) ? null : resolveHouse(db, planned.address.text));
+  const houseId = given ? await canonicalHouseId(db, given) : await byText();
   const p: Planned = { ...planned, address: { ...planned.address, houseId } };
   if (p.outage?.link === 'linked') p.finalStatus = 'closed';
   const d = await delivery(db, p);
@@ -130,7 +139,7 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
     .catch((e) => Promise.reject(fromDbError(e) ?? e));
   const details = {
     serviceId: p.service.id, delivery: p.service.deliveryMode, assigneeId: d.assigneeId, source: p.source.kind,
-    status: d.status, attentionReason: d.attentionReason, ...(dispatch ? { dispatch } : {}), ...(hazard ? { hazard, dangers } : {}), ...(p.outage ? { outageId: p.outage.id, outageLink: p.outage.link } : {}), ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
+    status: d.status, attentionReason: d.attentionReason, ...(dispatch ? { dispatch } : {}), ...(hazard ? { hazard, dangers, ...(p.hazardByAi ? { dangerBy: 'assistant' } : {}) } : {}), ...(p.outage ? { outageId: p.outage.id, outageLink: p.outage.link } : {}), ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
   if (dispatch) await restartDispatch(db, orgId, actorId, id, true);

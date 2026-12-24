@@ -62,3 +62,11 @@ export async function isRecipient(db: Queryable, signalId: string, personId: str
   const { rowCount } = await db.query(`select 1 from core.signal_recipients where signal_id = $1 and person_id = $2 limit 1`, [signalId, personId]);
   return (rowCount ?? 0) > 0;
 }
+
+/** Все, кому сигнал уже уходил, кроме отключённых. */
+export async function calledSoFar(db: Queryable, signalId: string): Promise<Recipient[]> {
+  const { rows } = await db.query<Recipient>(
+    `select distinct on (r.person_id) r.person_id as "personId", r.reason from core.signal_recipients r join core.people p on p.id = r.person_id and p.active
+     where r.signal_id = $1 order by r.person_id, r.round desc`, [signalId]);
+  return rows;
+}

@@ -11,7 +11,6 @@ import { menuTopics } from '../../reference/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
 import * as repo from '../repo/ai-requests.ts';
 import type { DialogRow } from '../repo/dialogs.ts';
-import { namesDanger } from './hazard.ts';
 import { intentOf } from './intent.ts';
 import { PROBLEM_KINDS, type ProblemKind } from './problem-words.ts';
 import { prepareForAssistant } from './privacy.ts';
@@ -49,13 +48,12 @@ const none: AssistStep = { wait: false, hint: null };
 /**
  * Перед разбором накопленного текста: есть готовый ответ помощника — подсказка; ждём ответа — отложить;
  * иначе поставить запрос (если галочка включена, помощник работает и текст можно обезличить).
+ * Слова об опасности сюда не доходят: их разбирают раньше и помощника о них не спрашивают (process.ts, flush).
  */
 export async function assist(db: PoolClient, orgId: string, row: DialogRow, state: DialogState, mayWait = true): Promise<AssistStep> {
   const batch = row.pending.length;
   if (batch === 0 || !(await getOrgSettings(db)).residentAi) return none;
   const text = row.pending.join('\n');
-  // Опасность правила видят сами: ждать ответа помощника нельзя, а отменить её он всё равно не может.
-  if (namesDanger(text)) return none;
   const cur = state.ai;
   if (cur && cur.batch === batch) {
     const r = await repo.getRequest(db, cur.id);

@@ -3,6 +3,7 @@
 import { detectHazard } from '../../hazard/index.ts';
 import { ownFault, saysWholeHouse } from '../../outages/index.ts';
 import { advance } from './flow.ts';
+import { dangerWith } from './hazard.ts';
 import { B, btn, reply } from './replies.ts';
 import { afterOutage } from './talk.ts';
 import { normalize } from './text.ts';
@@ -61,7 +62,7 @@ export function scaleAnswer(state: DialogState, input: Input): OutageAnswer | nu
   if (input.kind !== 'text' || input.photos?.length) return null;
   const n = normalize(input.text);
   // Вместе с ответом назвал опасность или свою поломку: это обычная заявка, а не обращение об отключении.
-  if (detectHazard(n) !== null || (saysWholeHouse(input.text) && ownFault(input.text))) return null;
+  if (dangerWith(state.draft, input.text) || (saysWholeHouse(input.text) && ownFault(input.text))) return null;
   if (UNSURE.test(n) || WHOLE.test(n) || saysWholeHouse(input.text)) return 'house';
   if (OWN.test(n)) return 'own';
   if (PART.test(n)) return 'part';

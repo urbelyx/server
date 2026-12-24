@@ -1,34 +1,38 @@
-// Аварийные заявки, сменившие службу: по журналу, чтобы не важно было, чем её сменили — передачей, видом работ или адресом.
+// Аварийные заявки, сменившие службу или получившие адрес: по журналу, чтобы не важно было, чем их изменили — передачей, видом работ,
+// правкой диспетчера или ответом жителя боту.
 import type { Queryable } from '../../../db/pool.ts';
 import { lockSignal, type SignalRow } from './signals.ts';
 
 export interface Moved {
   signal: SignalRow;
-  /** Записи журнала о смене службы, которые ещё не разобраны. */
+  /** Записи журнала о смене службы и о новом адресе, которые ещё не разобраны. */
   entryIds: string[];
   /** Службы, куда заявки пришли и где они сейчас. */
   serviceIds: string[];
-  /** Кто сменил службу: ему сообщать не о чем. */
+  /** Адреса у заявки не было, и вот он назван. */
+  placed: boolean;
+  /** Кто это сделал: ему сообщать не о чем. */
   actorIds: string[];
 }
 
-/** Разобранное отмечено в журнале самого сигнала (signals.moved), поэтому смена не теряется и не сообщается дважды. */
+/** Разобранное отмечено в журнале самого сигнала (signals.moved), поэтому ничего не теряется и не сообщается дважды. */
 export async function lockMoved(db: Queryable): Promise<Moved[]> {
   const { rows } = await db.query<Omit<Moved, 'signal'> & { id: string }>(
     `select s.id, array_agg(distinct j.id) as "entryIds", array_agg(distinct j.actor_id) filter (where j.actor_id is not null) as "actorIds",
-       array_agg(distinct t.service_id) filter (where t.service_id::text = j.details->>'serviceId' and t.status in ('new', 'assigned', 'in_progress')) as "serviceIds"
+       array_agg(distinct t.service_id) filter (where t.service_id::text = j.details->>'serviceId' and t.status in ('new', 'assigned', 'in_progress')) as "serviceIds",
+       bool_or(j.details ? 'placed') as placed
      from core.signals s
      join core.tasks t on coalesce(t.emergency_group, t.id) = s.subject_id
      join audit.journal j on j.object_type = 'task' and j.object_id = t.id::text
      where s.kind = 'emergency' and s.ended_at is null and j.created_at > s.opened_at
-       and j.action in ('tasks.transfer', 'tasks.classify', 'tasks.edit') and j.details->>'serviceId' <> j.details->>'fromServiceId'
+       and j.action in ('tasks.transfer', 'tasks.classify', 'tasks.edit') and (j.details->>'serviceId' <> j.details->>'fromServiceId' or j.details ? 'placed')
        and not exists (select 1 from audit.journal d where d.object_type = 'signal' and d.object_id = s.id::text
          and d.action = 'signals.moved' and d.details->'entryIds' ? j.id::text)
      group by s.id`);
   const list: Moved[] = [];
   for (const { id, ...r } of rows) {
     const signal = await lockSignal(db, id);
-    if (signal && !signal.endedAt) list.push({ signal, entryIds: r.entryIds, serviceIds: r.serviceIds ?? [], actorIds: r.actorIds ?? [] });
+    if (signal && !signal.endedAt) list.push({ signal, entryIds: r.entryIds, serviceIds: r.serviceIds ?? [], placed: r.placed, actorIds: r.actorIds ?? [] });
   }
   return list;
 }

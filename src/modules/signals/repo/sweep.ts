@@ -139,7 +139,7 @@ export async function sweep(db: Queryable, now: Date): Promise<void> {
   for (const kind of Object.keys(CAUSES) as TaskKind[]) await openTaskSignals(db, kind, at);
 }
 
-/** Действия, по которым видно, что делом занимаются. */
+/** Действия, по которым видно, что делом занимаются, — если их сделал сотрудник, а не бот, агент или само ядро. */
 const PROGRESS = ['tasks.assign', 'tasks.take', 'tasks.start', 'tasks.edit', 'tasks.note', 'tasks.transfer', 'tasks.classify',
   'tasks.outage_repair'];
 
@@ -163,8 +163,8 @@ export async function isMoving(db: Queryable, s: { kind: string; subjectId: stri
   }
   if (s.kind !== 'overdue' && s.kind !== 'not_taken') return false;
   const { rowCount } = await db.query(
-    `select 1 from audit.journal where object_type = 'task' and object_id = $1 and action = any($2::text[])
-       and actor_id is not null and created_at > $3 limit 1`, [s.taskId, PROGRESS, since.toISOString()]);
+    `select 1 from audit.journal j join core.people p on p.id = j.actor_id
+     where j.object_type = 'task' and j.object_id = $1 and j.action = any($2::text[]) and j.created_at > $3 limit 1`, [s.taskId, PROGRESS, since.toISOString()]);
   return (rowCount ?? 0) > 0;
 }
 

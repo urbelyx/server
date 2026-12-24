@@ -1,5 +1,6 @@
 // Состояние диалога и порты движка. Движок не знает о базе: всё внешнее — через порты.
 import type { AccountPorts, AmountField } from './account-check.ts';
+import type { HazardKind } from '../../hazard/index.ts';
 import type { SubmitResult } from '../../readings/index.ts';
 import type { Intake } from '../../settings/index.ts';
 import type { ProblemKind } from './problem.ts';
@@ -58,12 +59,35 @@ export interface Draft {
   hazard: HazardAnswer | null;
   /** Вид неисправности определил помощник (ИИ), а не правила. */
   kindByAi?: boolean;
-  /** Помощник видит возможную опасность — пометка для диспетчера (вопрос жителю задают правила). */
+  /** Опасность увидел помощник (ИИ), а не правила: тревога та же, диспетчеру видно, чья это догадка. */
   aiHazard?: boolean;
   /** По адресу действует отключение: какое и что ответил житель. check — срок прошёл, решает диспетчер. */
   outage?: { id: string; answer: OutageAnswer | null };
   /** Номера присланных фото. */
   photos?: string[];
+  /** Опасность: заявка уже у диспетчера под этим номером, бот только уточняет место и телефон (service/alarm.ts). */
+  number?: number;
+  /** Когда её завели. */
+  raisedAt?: string;
+  /** Житель замолчал, и в заявке это отмечено. */
+  silent?: boolean;
+  /** Номер квартиры не назвал, а сказанное вместо него ушло диспетчеру: дальше спрашиваем телефон. */
+  noFlat?: boolean;
+}
+
+/** Что житель уточнил по заявке об опасности, которая уже у диспетчера. Указано только новое. */
+export interface Clarification {
+  house?: HouseRef;
+  flat?: string;
+  common?: boolean;
+  phone?: string;
+  /** Под его слова подходит несколько домов: диспетчеру видны все. */
+  options?: string[];
+  /** Слова, которые ответом на вопрос бота не стали. */
+  said?: string;
+  photos?: string[];
+  /** Молчал и снова пишет. */
+  back?: boolean;
 }
 
 export type Step =
@@ -172,7 +196,7 @@ export interface TalkPorts {
   /** true — по словам к этой заявке видно опасность («опять пахнет» к закрытой о газе). */
   rateComment(number: number, text: string): Promise<boolean>;
   /** Последняя заявка жителя, рядом с которой эти слова значат опасность («опять пахнет», а в ней был газ). null — такой нет или она давняя. */
-  dangerNear(text: string): Promise<number | null>;
+  dangerNear(text: string): Promise<{ number: number; kind: HazardKind } | null>;
   /** Кто обслуживает дом. null — дом ни за кем не закреплён. */
   houseService(houseId: string): Promise<HouseService | null>;
 }
@@ -185,8 +209,10 @@ export interface Ports extends AccountPorts, TalkPorts {
   reference(normalized: string): Promise<{ code: string; answer: Answer } | null>;
   topic(code: string): Promise<Answer | null>;
   topics(): Promise<{ code: string; title: string }[]>;
-  /** contacts — обращение записано, но ремонт ведёт другая организация: жителю дали её контакты. */
+  /** contacts — обращение записано, но ремонт ведёт другая организация: жителю дали её контакты. Дом бывает неизвестен только у опасности. */
   submit(draft: Draft, seq: number): Promise<{ number: number; contacts?: PartnerContacts | null }>;
+  /** Дополнить заявку об опасности, пока житель отвечает боту. closed и danger — её уже закрыли. */
+  clarify(number: number, c: Clarification): Promise<AddResult>;
   /** Действующее отключение того, на что жалуется житель, по его дому. */
   outage(kind: ProblemKind, houseId: string): Promise<OutageInfo | null>;
   /** Сохранить обращение и связать с отключением, без заявки на ремонт. null — отключение завершили или в словах не всё понятно. */

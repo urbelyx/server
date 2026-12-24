@@ -3,22 +3,31 @@ import { expect } from 'vitest';
 import type { Kit } from './outages.ts';
 
 let n = 0;
+/** Ядро и база, с которыми говорит житель: подойдёт набор любой из проверок. */
+type Home = Pick<Kit, 't' | 'orgId' | 'sql' | 'task'>;
 
 /** Житель в личном чате с ботом: пишет, нажимает кнопки, читает ответы. */
 export class Resident {
   readonly id = `u-${++n}`;
-  private readonly k: Kit;
+  readonly chat = `chat-${this.id}`;
+  private readonly k: Home;
   private readonly bot: string;
-  constructor(k: Kit, bot: string) {
+  constructor(k: Home, bot: string) {
     this.k = k;
     this.bot = bot;
   }
-  async say(extra: object): Promise<string> {
+  /** Бот передал сообщение ядру — и всё: за ответами он не приходил. */
+  async send(extra: object): Promise<{ accepted: boolean; duplicate: boolean }> {
     const event = {
-      eventId: `e${++n}`, channel: 'max', kind: 'message', chat: { id: `chat-${this.id}`, kind: 'dialog' }, sender: { id: this.id, name: 'Тест Житель' },
+      eventId: `e${++n}`, channel: 'max', kind: 'message', chat: { id: this.chat, kind: 'dialog' }, sender: { id: this.id, name: 'Тест Житель' },
       sentAt: new Date().toISOString(), ...extra,
     };
-    expect((await this.k.t.api.raw('POST', '/channel/events', event, this.bot)).status).toBe(202);
+    const res = await this.k.t.api.raw('POST', '/channel/events', event, this.bot);
+    expect(res.status).toBe(202);
+    return res.body;
+  }
+  async say(extra: object): Promise<string> {
+    await this.send(extra);
     return this.read();
   }
   text = (text: string) => this.say({ text });
@@ -32,7 +41,7 @@ export class Resident {
   }
   async tasks() {
     const { rows } = await this.k.sql(
-      `select l.task_id as id from channel.task_links l where l.org_id = $1 and l.chat_id = $2 order by l.number`, [this.k.orgId, `chat-${this.id}`]);
+      `select l.task_id as id from channel.task_links l where l.org_id = $1 and l.chat_id = $2 order by l.number`, [this.k.orgId, this.chat]);
     return Promise.all(rows.map((r) => this.k.task(r.id)));
   }
   /** Дойти до конца обычной заявки. */
@@ -52,7 +61,7 @@ export class Resident {
   }
   /** «Дополнить» к последней своей заявке. */
   async add(extra: object): Promise<string> {
-    const { rows } = await this.k.sql(`select number from channel.task_links where org_id = $1 and chat_id = $2 order by number desc limit 1`, [this.k.orgId, `chat-${this.id}`]);
+    const { rows } = await this.k.sql(`select number from channel.task_links where org_id = $1 and chat_id = $2 order by number desc limit 1`, [this.k.orgId, this.chat]);
     await this.press(`add:${rows[0].number}`);
     return this.say(extra);
   }

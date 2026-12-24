@@ -26,10 +26,12 @@ export { checkNotice, ACTIONS as POWER_ACTIONS, type PowerKind } from './service
 export { FIELD_WORK_JSON } from './repo/field-work.ts';
 export { giveContacts, type GivenContacts } from './service/referral.ts';
 export { taskForAction, taskToView } from './service/lookup.ts';
-export { dangerSaid, ensureNoDangerSaid, ensureNoEmergency, noticeDanger, saysDanger, type Danger } from './service/danger.ts';
+export { dangerSaid, dangersIn, ensureNoDangerSaid, ensureNoEmergency, noticeDanger, saysDanger, type Danger } from './service/danger.ts';
 export { DANGERS_JSON, dangersByTask, listedDangers, setHazard, type DangerKind } from './repo/dangers.ts';
 export { reopenLinked, returnFromOutage } from './service/outage-link.ts';
 export { dangerInChat, lockForResident, recheckAddition } from './service/addition.ts';
+export { NO_PLACE, placeLines, withMaybe } from './service/no-place.ts';
+export { addLine, clarifyByResident, type ResidentPlace } from './service/resident-place.ts';
 export { setResidentWaiting } from './repo/tasks.ts';
 export { photosDir, readPhotoFile, removeFile, saveFile } from './service/storage.ts';
 export { smallOf, smallPath } from './service/small.ts';

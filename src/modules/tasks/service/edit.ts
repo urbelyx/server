@@ -11,8 +11,9 @@ import { ensure } from './access.ts';
 import { bothDangers, dangerMoved, noticeDanger } from './danger.ts';
 import { checkEmergency, joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { closeOpen, type Who } from './handover-note.ts';
-import { placeFor, type Place } from './insert.ts';
+import { placeFor, placeUnknown, type Place } from './insert.ts';
 import { raiseLeftBehind } from './left-behind.ts';
+import { noPlace, withoutPlaceLines } from './no-place.ts';
 import { deliveryOf } from './deliver.ts';
 import { restartDispatch } from './dispatch.ts';
 import { isUrgent } from './dispatch-rules.ts';
@@ -41,8 +42,10 @@ export function addressLine(a: repo.TaskAddress): string {
 async function serviceAfterMove(db: PoolClient, task: repo.Task, houseId: string | null): Promise<Place | null> {
   if (task.status !== 'new' || task.assigneeId || task.quiet || task.outage) return null;
   const wt = task.workTypeId ? await getWorkType(db, task.workTypeId) : null;
-  const before = await placeFor(db, wt, null, task.address.houseId ?? null);
-  if (before.service.id !== task.serviceId) return null;
+  const first = noPlace(task.address);
+  const before = first ? await placeUnknown(db, wt) : await placeFor(db, wt, null, task.address.houseId ?? null);
+  // Тема не распознана — заявка бота остаётся у диспетчера, какой бы дом ни назвали.
+  if (before.service.id !== task.serviceId || (first && !wt)) return null;
   const after = await placeFor(db, wt, null, houseId);
   if (after.service.id === before.service.id && after.attention === before.attention) return null;
   return { service: after.service, attention: after.attention ?? (wt ? undefined : 'unknown_topic') };
@@ -80,9 +83,12 @@ function changesOf(task: repo.Task, address: repo.TaskAddress, description: stri
  * source — дополнительные сведения для журнала.
  */
 export async function applyEdit(
-  db: PoolClient, by: Who, task: repo.Task, address: repo.TaskAddress, description: string | null, source: object = {},
+  db: PoolClient, by: Who, task: repo.Task, address: repo.TaskAddress, given: string | null, source: object = {},
 ): Promise<void> {
   const { id } = task;
+  // Адреса не было, и вот он назван: это не переезд, строки «адрес неизвестен» больше не нужны. Принявшему сигнал об этом сообщат.
+  const placed = noPlace(task.address) && !noPlace(address);
+  const description = placed ? withoutPlaceLines(given) : given;
   const changes = changesOf(task, address, description);
   if (!changes.length) return;
   const moved = houseOf(address) !== houseOf(task.address);
@@ -108,7 +114,7 @@ export async function applyEdit(
     await restartDispatch(db, by.orgId, by.userId, id, true);
   }
   const details = {
-    changes, ...source, ...(danger ?? {}),
+    changes, ...source, ...(placed ? { placed } : {}), ...(danger ?? {}),
     ...(service && service.id !== task.serviceId ? { fromServiceId: task.serviceId, serviceId: service.id, assigneeId } : {}),
   };
   await record(db, { orgId: by.orgId, actorId: by.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });

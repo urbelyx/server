@@ -6,11 +6,14 @@ import { getOrgSettings, intakeAt } from '../../settings/index.ts';
 import { residentMeters, submitReading } from '../../readings/index.ts';
 import { agreedTopic, matchTopic, menuTopics } from '../../reference/index.ts';
 import { matchOutage, PROGRAM_LINES, verify, type OutageMatch, type Resource } from '../../outages/index.ts';
-import { giveContacts, taskBriefs, taskFromMessenger, type TaskOutage } from '../../tasks/index.ts';
+import { giveContacts, NO_PLACE, placeLines, taskBriefs, taskFromMessenger, type TaskOutage } from '../../tasks/index.ts';
+import { knownPlaces } from '../repo/known-places.ts';
 import { addLink, markNotified, residentLinks } from '../repo/links.ts';
 import { verifiedPhone } from '../repo/residents.ts';
 import { dbAccountPorts } from './account-check.ts';
+import { clarify, COMMON_LINE } from './clarify.ts';
 import { dbTalkPorts, photosWithRequest } from './requests.ts';
+import { dangerNow } from './hazard.ts';
 import { isCalm } from './hours.ts';
 import { plainFault } from './outage-talk.ts';
 import { kindTitle, type ProblemKind } from './problem.ts';
@@ -35,12 +38,13 @@ const OUTAGE_LINE: Partial<Record<OutageAnswer, string>> = {
   part: 'По дому действует отключение, но житель пишет, что так только в подъезде или по стояку.',
 };
 
-function description(d: Draft): string {
-  const lines = [clip(d.problem ?? '', 1500)];
-  if (d.common) lines.push('Место: подъезд, подвал или двор.');
-  const hz = d.hazard ? HAZARD_LINE[d.hazard] : null;
+/** known — адреса жителя из прежних заявок и счетов: нужны, только пока он не назвал адрес опасности. */
+function description(d: Draft, known: string[]): string {
+  const lines = d.problem ? [clip(d.problem, 1500)] : [];
+  if (!d.house) lines.push(...placeLines(known, d.options.map((h) => h.text)));
+  if (d.common) lines.push(COMMON_LINE);
+  const hz = d.aiHazard ? PROGRAM_LINES.hazardByAi : d.hazard ? HAZARD_LINE[d.hazard] : null;
   if (hz) lines.push(hz);
-  if (d.aiHazard && d.hazard !== 'yes') lines.push('Помощник (ИИ): возможна опасность — уточнить.');
   if (d.outage?.answer && d.outage.answer in OUTAGE_LINE) lines.push(OUTAGE_LINE[d.outage.answer]!);
   if (d.kind && d.kindByAi) lines.push(PROGRAM_LINES.kindByAi);
   lines.push(PROGRAM_LINES.source);
@@ -92,11 +96,13 @@ type Link = { outage: TaskOutage; attention?: string } | null;
 
 async function save(db: PoolClient, ref: DialogRef, d: Draft, seq: number, link: Link) {
   const workTypeId = d.kind ? await workTypeOf(db, d.kind, d.problem ?? '') : null;
+  // Без адреса уходит только опасность (alarm.ts): где она, скажет житель или выяснит диспетчер.
+  const known = d.house ? [] : await knownPlaces(db, ref.residentId, (await getOrgSettings(db)).residentAccounts);
   const taskId = await taskFromMessenger(db, ref.orgId, ref.actorId, {
     sourceId: `${ref.channel}:${ref.dialogId}:${seq}`, receivedAt: new Date().toISOString(), workTypeId,
-    fallbackTitle: kindTitle(d.kind), text: description(d),
-    originalText: d.problem ?? undefined, hazard: d.hazard === 'yes' ? 'reported' : null,
-    address: { houseId: d.house!.houseId, text: d.house!.text, premise: d.flat }, applicantPhone: d.phone, ...link,
+    fallbackTitle: kindTitle(d.kind), text: description(d, known),
+    originalText: d.problem ?? undefined, hazard: d.hazard === 'yes' ? (dangerNow(d.problem ?? '') ?? 'reported') : null, hazardByAi: d.aiHazard,
+    address: { houseId: d.house?.houseId ?? null, text: d.house?.text ?? NO_PLACE, premise: d.flat }, applicantPhone: d.phone, ...link,
   });
   const number = await addLink(db, ref.orgId, { taskId, channel: ref.channel, chatId: ref.chatId, residentId: ref.residentId });
   // О связи с отключением бот говорит сразу — отдельного сообщения «закрыта» не нужно.
@@ -148,6 +154,7 @@ export function dbPorts(db: PoolClient, ref: DialogRef): Ports {
     topic: (code) => agreedTopic(db, code),
     topics: () => menuTopics(db),
     submit: (d, seq) => submit(db, ref, d, seq),
+    clarify: (number, c) => clarify(db, ref, number, c),
     outage: (kind, houseId) => outageInfo(db, kind, houseId),
     report: (d, seq) => report(db, ref, d, seq),
     myRequests: () => myRequests(db, ref.residentId),
