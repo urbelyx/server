@@ -52,7 +52,28 @@ describe.skipIf(!url)('звонки не доходят — люди это ви
     expect((await tasks())[0].description).toContain('пахнет газом');
   });
 
-  it('часы спешат, полный список идёт частями: первую часть вторая не снимает', async () => {
+  it('часы сервера спешили, их поправили назад: исправления доходят, а остановка звонков видна', async () => {
+    const houses = (street: string, extra: object = {}) =>
+      push('houses', { items: [{ externalId: 'д1', address: { text: `ул. ${street}, 1` }, active: true }], ...extra });
+    await push('calls', { cursor: '7', items: [call('1')] });
+    await houses('Прежняя', { full: true, fullEnd: true, cursor: 'ночь 1' });
+    await t.admin.query(`update integration.calls set read_at = now() + interval '5 hours' where org_id = $1`, [orgId]);
+    await t.admin.query(`update integration.houses set read_at = now() + interval '5 hours' where org_id = $1`, [orgId]);
+    await t.admin.query(`update integration.stream_state set last_read_at = now() + interval '5 hours' where org_id = $1`, [orgId]);
+    const fixed = await push('calls', { cursor: '8', items: [call('1', { text: 'Течёт в подвале, пахнет газом' })] });
+    expect(fixed.body).toMatchObject({ updated: 1 });
+    expect(Date.parse((await callsRow()).last_read_at)).toBeLessThanOrEqual(Date.now());
+    expect((await houses('Новая')).body).toMatchObject({ updated: 1 });
+  });
+
+  it('часы сервера спешили: дом, которого в новом полном списке нет, всё равно снимается', async () => {
+    const house = (id: string) => ({ externalId: id, address: { text: `ул. Выдуманная, ${id}` }, active: true });
+    await push('houses', { full: true, fullEnd: true, cursor: 'ночь 1', items: [house('1'), house('2')] });
+    await t.admin.query(`update integration.houses set read_at = now() + interval '5 hours' where org_id = $1`, [orgId]);
+    expect((await push('houses', { full: true, fullEnd: true, cursor: 'ночь 2', items: [house('1')] })).body.deactivated).toBe(1);
+  });
+
+  it('часы агента спешат, полный список идёт частями: первую часть вторая не снимает', async () => {
     const house = (id: string) => ({ externalId: id, address: { text: `ул. Выдуманная, ${id}` }, active: true });
     const readAt = minutes(60);
     await push('houses', { readAt, full: true, items: [house('1')] });

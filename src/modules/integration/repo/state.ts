@@ -13,7 +13,8 @@ export async function saveStream(
      values ($1, $2, $3, $4, $5, case when $6 then $5::timestamptz end)
      on conflict (org_id, connector, stream) do update set
        cursor = coalesce(excluded.cursor, stream_state.cursor),
-       last_read_at = greatest(stream_state.last_read_at, excluded.last_read_at),
+       last_read_at = case when stream_state.last_read_at > now() then excluded.last_read_at
+         else greatest(stream_state.last_read_at, excluded.last_read_at) end,
        last_full_at = coalesce(excluded.last_full_at, stream_state.last_full_at)`,
     [s.orgId, s.connector, s.stream, s.cursor, s.readAt, s.full],
   );

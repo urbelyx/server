@@ -12,7 +12,7 @@ import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import { findCall, lockDispatch, saveCall } from '../repo/calls.ts';
 import { workTypeForTopic } from '../repo/mappings.ts';
 import { saveStream } from '../repo/state.ts';
-import { eachItem, type BatchMeta, type BatchResult, type Outcome } from './batch.ts';
+import { eachItem, isNewer, type BatchMeta, type BatchResult, type Outcome } from './batch.ts';
 import { hintsFor, loadRules } from './hints.ts';
 import { serviceFor } from './route.ts';
 
@@ -88,7 +88,7 @@ async function toTask(db: PoolClient, w: Who, c: Call, wt: WorkType | null, hous
 
 async function acceptCall(db: PoolClient, w: Who, c: Call): Promise<Outcome> {
   const existing = await findCall(db, w.connector, c.externalId);
-  if (existing && Date.parse(existing.readAt) > Date.parse(w.readAt)) return 'unchanged';
+  if (existing && isNewer(existing.readAt, w.readAt)) return 'unchanged';
   const houseId = c.address.houseExternalId ? await houseByExternal(db, w.connector, c.address.houseExternalId) : null;
   const wtId = await workTypeForTopic(db, w.connector, c.topicCode);
   const wt = wtId ? await getWorkType(db, wtId) : null;
