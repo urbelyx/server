@@ -72,6 +72,21 @@ export class Kit {
       topicLabel: workTypeId ? 'Отопление' : 'Прочее', text, address: { text: 'ул. Выдуманная, 1', houseId }, applicantPhone: null, externalDueAt: null, state,
     }, null)).then((r) => r.taskId);
 
+  /** Свой дом для одной проверки: чужие обращения в его счёт не попадают. */
+  async home(text = 'ул. Выдуманная, 77') {
+    const id = (await this.sql(`insert into core.houses (org_id, address) values ($1, $2) returning id`, [this.orgId, { text }])).rows[0].id as string;
+    return {
+      id, text, call: (words: string, wt = this.ids.wt!) => this.phoneCall(words, wt, id),
+      done: () => this.sql(`update core.tasks set status = 'closed', closed_at = now() where house_id = $1`, [id]),
+    };
+  }
+
+  /** Кому ушло на телефон об авариях через столько минут. */
+  emergencies = async (afterMin = 0) => (await this.run(afterMin)).filter((x) => x.endsWith(':emergency'));
+
+  /** Опасности заявки, идущие и прошлые, глазами диспетчера. */
+  dangers = async (taskId: string, who = 'duty') => (await this.call(who, 'GET', `/tasks/${taskId}/dangers`)).body.items;
+
   /** Проверка сигналов через столько минут от сейчас ('as_scheduled' — время берёт само ядро, как в работе). Возвращает, кому что ушло на телефон. */
   async run(afterMin: number | 'as_scheduled' = 0): Promise<string[]> {
     this.sent.length = 0;
