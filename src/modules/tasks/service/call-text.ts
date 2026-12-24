@@ -9,6 +9,7 @@ import { seenSourceText } from '../repo/source-text.ts';
 import { noticeDanger } from './danger.ts';
 import { joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { returnFromOutage } from './outage-link.ts';
+import { isOver, lastContinuation } from './report-danger.ts';
 import { needsRematch, rematch } from './outage-move.ts';
 
 /** В журнал идёт только отпечаток: текста обращения там быть не должно. */
@@ -43,8 +44,14 @@ export async function callTextChanged(
   });
   const byOutage = task.status === 'closed' && task.outage?.link === 'linked';
   if (reopen && byOutage) return outageTextChanged(db, w, task, text, seen ?? '', log);
-  if (task.status === 'closed' || task.status === 'cancelled') {
-    const again = reopen && newDangers([task.description, task.originalText], text).length > 0;
+  if (isOver(task)) {
+    const next = await lastContinuation(db, task.id);
+    if (next && !isOver(next)) {
+      // Продолжение ещё открыто: исправленная запись — это его текст, вторая заявка о том же не нужна.
+      await log({ changes: [] });
+      return callTextChanged(db, w, next, continuedText(task.number, text), null);
+    }
+    const again = reopen && newDangers([task.description, task.originalText, next?.originalText ?? null], text).length > 0;
     await log({ changes: [], ...(again ? { continuedAs: await reopen(task) } : {}) });
     return Boolean(again);
   }
@@ -58,6 +65,9 @@ export async function callTextChanged(
   if (danger && !waiting && task.address.houseId) await joinAfterClassify(db, w.orgId, w.actorId, task.id, task.address.houseId);
   return true;
 }
+
+/** Текст заявки, которой продолжили закрытую. */
+export const continuedText = (closed: number, text: string) => `Дополнение к заявке №${closed}: ${text}`;
 
 const CHANGED = [{ field: 'description', from: null, to: null }];
 

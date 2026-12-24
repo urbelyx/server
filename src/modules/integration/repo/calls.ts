@@ -29,7 +29,7 @@ export async function findCall(
   return rows[0] ?? null;
 }
 
-/** Сохранить обращение. Возвращает true, если его сведения изменились. */
+/** Сохранить обращение; к черновику оповещения может добавиться заявка, прежние связи не меняются. Возвращает true, если его сведения изменились. */
 export async function saveCall(db: Queryable, c: CallRow): Promise<boolean> {
   const { rows } = await db.query<{ changed: boolean }>(
     `with old as (select row(topic_code, state, external_state_code, routed_to, external_due_at)::text as d
@@ -40,7 +40,7 @@ export async function saveCall(db: Queryable, c: CallRow): Promise<boolean> {
      on conflict (org_id, connector, external_id) do update set received_at = excluded.received_at,
        topic_code = excluded.topic_code, state = excluded.state, external_state_code = excluded.external_state_code,
        routed_to = excluded.routed_to, external_due_at = excluded.external_due_at, read_at = excluded.read_at,
-       updated_at = now()
+       task_id = coalesce(c.task_id, excluded.task_id), notice_id = coalesce(c.notice_id, excluded.notice_id), updated_at = now()
      returning (select d from old) is distinct from row(topic_code, state, external_state_code, routed_to, external_due_at)::text as changed`,
     [c.orgId, c.connector, c.externalId, c.receivedAt, c.topicCode, c.state, c.externalStateCode, c.routedTo,
       c.externalDueAt, c.taskId, c.readAt, c.noticeId],

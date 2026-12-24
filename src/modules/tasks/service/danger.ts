@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 import { conflict } from '../../../http/errors.ts';
 import { detectHazards, HAZARD_ORDER, newDangers, normalize, saidDangers, type HazardKind } from '../../hazard/index.ts';
-import { ABOUT_PEOPLE, carriedByOthers, dangerState, everNamed, lockSubject, markDanger } from '../repo/dangers.ts';
+import { ABOUT_PEOPLE, carriedByOthers, dangerState, everNamed, hasNeighbours, lockSubject, markDanger, setHazard } from '../repo/dangers.ts';
 import { emergencyActive } from '../repo/emergency.ts';
 import { getTaskForUpdate, type Task } from '../repo/tasks.ts';
 import { closeDispatch } from './dispatch.ts';
@@ -15,6 +15,8 @@ export interface Words {
   /** Прежний вид этого текста, кроме описания задачи. */
   before?: string | null;
   said?: string | null;
+  /** Об опасности сказали, а какая — из слов не видно. */
+  reported?: boolean;
 }
 
 /** Для сведений записи журнала: `{ ...(danger ?? {}) }`. По ним открывается сигнал и меняется dangerAt. */
@@ -37,6 +39,7 @@ function kindsOf(task: Task, next: Words, known: HazardKind[]): HazardKind[] {
     }
     if (next.description !== undefined) found.push(...newDangers([task.description, next.before ?? null], next.description, known));
   }
+  if (!found.length && next.reported) return ['reported'];
   return HAZARD_ORDER.filter((k) => found.includes(k));
 }
 
@@ -66,6 +69,32 @@ export async function noticeDanger(db: PoolClient, task: Task, next: Words, keep
   // и вида работ связь проверяет сам вызывающий: новых слов в задаче ещё нет.
   if (next.said && waitsCheck(task)) await rematch(db, { orgId: task.orgId, userId: null }, { ...task, hazard: stored }, task.address, task.description, false);
   return { hazard, dangers };
+}
+
+/**
+ * У заявки с живой аварией исправили дом. Принявший сигнал поехал бы по прежнему адресу, а соседи по группе — о другом доме:
+ * заявка выходит со своими опасностями, о новом месте зовёт новый сигнал, прежний остаётся за остальными.
+ * Ещё никто не принял и заявка одна — сигнал тот же, но закончить его по старой карточке нельзя.
+ * left — заявка была в группе только из-за числа обращений по прежнему дому: дальше она обычная.
+ */
+export async function dangerMoved(db: PoolClient, task: Task): Promise<{ danger: Danger | null; left: boolean }> {
+  const none = { danger: null, left: false };
+  if (task.quiet || !(await emergencyActive(db, task.id))) return none;
+  const s = await dangerState(db, task.id);
+  const neighbours = await hasNeighbours(db, task.id);
+  const dangers = HAZARD_ORDER.filter((k) => s.own.includes(k));
+  if (!dangers.length) {
+    if (neighbours) await setHazard(db, task.id, null, true);
+    return { danger: null, left: neighbours };
+  }
+  await markDanger(db, task.id, dangers[0]!, s.heard || neighbours, true);
+  return { danger: { hazard: dangers[0]!, dangers }, left: false };
+}
+
+/** Опасности двух событий одной правки — одной записью. */
+export function bothDangers(a: Danger | null, b: Danger | null): Danger | null {
+  if (!a || !b) return a ?? b;
+  return { hazard: a.hazard, dangers: HAZARD_ORDER.filter((k) => a.dangers.includes(k) || b.dangers.includes(k)) };
 }
 
 /** То же, когда известен только номер задачи: сообщение жителя, отчёт отключённого сотрудника. */

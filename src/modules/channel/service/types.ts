@@ -150,10 +150,10 @@ export interface RequestAddition {
   photos: string[];
 }
 /**
- * already — просьба связаться уже есть и без ответа; closed — заявка завершена; none — не его заявка. Обращение было закрыто
+ * already — просьба связаться уже есть и без ответа; closed — заявка завершена; danger — завершена, а в словах опасность; none — не его заявка. Обращение было закрыто
  * отключением: noted — записано, отключение то же; returned — снова в работе; asked — диспетчер прочитает и решит.
  */
-export type AddResult = 'added' | 'already' | 'closed' | 'none' | 'noted' | 'returned' | 'asked';
+export type AddResult = 'added' | 'already' | 'closed' | 'danger' | 'none' | 'noted' | 'returned' | 'asked';
 export type RateResult = 'saved' | 'already' | 'not_closed' | 'none';
 
 /** Куда и по какому телефону была прежняя заявка — чтобы об опасности не переспрашивать. */
@@ -168,7 +168,8 @@ export interface TalkPorts {
   /** null — заявка не его или дом в ней не определён. */
   requestPlace(number: number): Promise<RequestPlace | null>;
   rate(number: number, score: number): Promise<RateResult>;
-  rateComment(number: number, text: string): Promise<void>;
+  /** true — по словам к этой заявке видно опасность («опять пахнет» к закрытой о газе). */
+  rateComment(number: number, text: string): Promise<boolean>;
   /** Кто обслуживает дом. null — дом ни за кем не закреплён. */
   houseService(houseId: string): Promise<HouseService | null>;
 }

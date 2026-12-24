@@ -78,6 +78,14 @@ export async function dangerState(db: Queryable, taskId: string): Promise<Danger
   return rows[0]!;
 }
 
+/** Есть ли в аварии этой задачи другие незакрытые заявки. */
+export async function hasNeighbours(db: Queryable, taskId: string): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `select 1 from core.tasks n join core.tasks y on y.emergency_group = n.emergency_group and y.id <> n.id
+     where n.id = $1 and not y.quiet and y.status not in ('closed', 'cancelled') limit 1`, [taskId]);
+  return (rowCount ?? 0) > 0;
+}
+
 /** Отметить опасность на задаче; split — вывести задачу в свою группу, чтобы о ней сообщил новый сигнал. */
 export async function markDanger(db: Queryable, taskId: string, hazard: HazardKind, split: boolean, bump: boolean): Promise<void> {
   await db.query(

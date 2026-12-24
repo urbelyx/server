@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { getOrgSettings } from '../../settings/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
-import { callTextChanged } from './call-text.ts';
+import { callTextChanged, continuedText } from './call-text.ts';
 import { insertPlanned, notOurs, resolveService } from './insert.ts';
 import { dueAt, titleWithHint } from './rules.ts';
 
@@ -76,7 +76,7 @@ async function createFromCall(
 /** Заявка закрыта, а в запись дописали опасность: новая заявка со ссылкой на прежнюю. */
 function continueCall(db: PoolClient, orgId: string, actorId: string, c: CallTaskInput, closed: repo.Task): Promise<string> {
   const again = { ...c, sourceId: `${c.sourceId}#${closed.number}-${Date.now()}`, receivedAt: new Date().toISOString(), externalDueAt: null, workTypeId: null, hint: null, outage: null };
-  return createFromCall(db, orgId, actorId, { ...again, text: `Дополнение к заявке №${closed.number}: ${c.text}`, address: closed.address }, null, false);
+  return createFromCall(db, orgId, actorId, { ...again, text: continuedText(closed.number, c.text!.trim()), address: closed.address }, null, false);
 }
 
 /**
