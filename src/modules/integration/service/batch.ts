@@ -26,10 +26,24 @@ export interface BatchMeta {
 /** Метка полного списка: одна на все его части. */
 export const fullMark = (m: BatchMeta): string => m.cursor ?? m.readAt;
 
+/**
+ * Часы агента могли уйти вперёд, а время чтения позже приёма не бывает: запись «из будущего» ядро потом не дало бы исправить,
+ * и не заметило бы, что чтение встало. Метка полного списка у всех его частей остаётся прежней.
+ */
+export function received<B extends BatchMeta>(batch: B): B {
+  if (Date.parse(batch.readAt) <= Date.now()) return batch;
+  const list = batch.full || 'period' in batch;
+  return { ...batch, cursor: list ? fullMark(batch) : batch.cursor, readAt: new Date().toISOString() };
+}
+
+/**
+ * Записи отказывают, только если дело в ней самой: значение не принимает база (классы 22 и 23). Взаимная блокировка, тайм-аут, нехватка
+ * места — беда общая: пачка отменяется целиком, и агент пришлёт её снова. Отказ здесь означал бы потерянный звонок.
+ */
 function reason(err: unknown): { code: string; message: string } {
   if (err instanceof HttpError) return { code: err.code, message: err.message };
-  const pgCode = (err as { code?: string })?.code;
-  if (pgCode) return { code: 'invalid', message: `Запись не принята базой (${pgCode})` };
+  const pgCode = String((err as { code?: string })?.code ?? '');
+  if (/^2[23]/.test(pgCode)) return { code: 'invalid', message: `Запись не принята базой (${pgCode})` };
   throw err;
 }
 

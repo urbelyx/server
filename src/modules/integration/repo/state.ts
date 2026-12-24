@@ -65,14 +65,20 @@ export async function readState(db: Queryable, connector: string) {
 
 const STALE_MINUTES = 15;
 
-/** Свежесть данных по всем подключениям организации — для людей, без меток продолжения и ошибок. */
+/**
+ * Свежесть данных по всем подключениям организации — для людей, без меток продолжения и ошибок. Агент на связи — ещё не значит, что
+ * звонки доходят: ядро могло не принимать пачки или агент их не читал. Поэтому молчание потока звонков — такая же остановка. Агент
+ * присылает пачку после каждого чтения, даже если никто не звонил.
+ */
 export async function readStatus(db: Queryable) {
   const { rows } = await db.query<{
     connector: string; lastHeartbeatAt: string | null; sourceReachable: boolean | null; stale: boolean;
     streams: { stream: Stream; lastReadAt: string | null }[];
   }>(
     `select c.connector, c.last_heartbeat_at as "lastHeartbeatAt", c.source_reachable as "sourceReachable",
-       (c.last_heartbeat_at is null or c.last_heartbeat_at < now() - make_interval(mins => $1) or not c.source_reachable) as stale,
+       (c.last_heartbeat_at is null or c.last_heartbeat_at < now() - make_interval(mins => $1) or not c.source_reachable
+         or exists (select 1 from integration.stream_state s where s.connector = c.connector and s.stream = 'calls'
+           and s.last_read_at < now() - make_interval(mins => $1))) as stale,
        coalesce((select json_agg(json_build_object('stream', s.stream, 'lastReadAt', s.last_read_at) order by s.stream)
          from integration.stream_state s where s.connector = c.connector), '[]') as streams
      from integration.connectors c order by c.connector`,

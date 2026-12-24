@@ -1,9 +1,12 @@
 // Приём обращений из журнала звонков внешней системы: каждое обращение — своя задача ядра или оповещение по дому; склейки нет.
 import type { PoolClient } from 'pg';
+import { conflict } from '../../../http/errors.ts';
 import { detectHazard, normalize } from '../../hazard/index.ts';
 import { houseByExternal, resolveHouse } from '../../houses/index.ts';
+import { record } from '../../journal/index.ts';
 import { noticeFromSource } from '../../notices/index.ts';
 import { callComplaint, isPlannedNotice, matchOutage } from '../../outages/index.ts';
+import { getDefaultService } from '../../services/index.ts';
 import { taskFromCall, type CallState } from '../../tasks/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import { findCall, lockDispatch, saveCall } from '../repo/calls.ts';
@@ -130,9 +133,17 @@ export async function pushCalls(
   batch: BatchMeta & { items: unknown[] },
 ): Promise<BatchResult> {
   await lockDispatch(db, orgId);
+  // Класть звонки некуда: пусть подождут у агента, пока службу укажут. Отказать каждому по отдельности — значит потерять их.
+  if (batch.items.length > 0 && !(await getDefaultService(db))) throw conflict('Нет службы по умолчанию: звонки ждут у агента', 'no_default_service');
   const hints = await batchHints(db, orgId, batch.connector, batch.items);
   const who = { orgId, actorId, connector: batch.connector, readAt: batch.readAt, hints };
   const result = await eachItem<Call>(db, batch.items, 'Call', (c) => c.externalId, (c) => acceptCall(db, who, c));
+  if (result.rejected.length > 0) {
+    // Отвергнутую запись агент второй раз не пришлёт: след остаётся в журнале, чтобы человек нашёл звонок во внешней системе.
+    const externalIds = result.rejected.slice(0, 50).map((r) => r.externalId);
+    const details = { connector: batch.connector, items: result.rejected.length, externalIds };
+    await record(db, { orgId, actorId, action: 'integration.calls_rejected', objectType: 'dictionary', objectId: null, details });
+  }
   await saveStream(db, { orgId, connector: batch.connector, stream: 'calls', cursor: batch.cursor ?? null, readAt: batch.readAt, full: false });
   return result;
 }

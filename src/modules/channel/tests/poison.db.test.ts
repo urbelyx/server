@@ -43,3 +43,31 @@ describe.skipIf(!url)('одно плохое обращение и осталь�
     expect(rows).toEqual([{ pending: ['Холодная батарея'], later: true }]);
   });
 });
+
+/** Нажатие «Отправить» под готовой заявкой: повтор того же события, как это делают MAX и бот. */
+async function pressSend(chat: string, eventId: string) {
+  return t.api.raw('POST', '/channel/events', {
+    eventId, channel: 'max', kind: 'button', button: 'send', chat: { id: chat, kind: 'dialog' }, sender: { id: `u-${chat}`, name: 'Тест Житель' }, sentAt: new Date().toISOString(),
+  }, bot);
+}
+
+describe.skipIf(!url)('записать обращение мешают настройки организации', () => {
+  it('ответ «повторите позже», а не «событие неверное»: исправили настройку — заявка дошла по тому же нажатию', async () => {
+    const { rows: [service] } = await t.admin.query(`insert into core.services (org_id, title, delivery_mode) values ($1, 'Диспетчерская', 'via_master') returning id`, [orgId]);
+    const draft = {
+      problem: 'Холодная батарея', kind: 'no_heating', house: { houseId: null, text: 'ул. Выдуманная, 15' }, options: [], flat: '7', common: false,
+      phone: '+79000000001', noPhone: false, hazard: 'no', photos: [],
+    };
+    await send('ready', 'Здравствуйте');
+    await t.admin.query(
+      `update channel.dialogs set pending = '{}', state = jsonb_build_object('step', 'confirm', 'draft', $2::jsonb, 'seq', 0) where org_id = $1 and chat_id = 'ready'`,
+      [orgId, JSON.stringify(draft)],
+    );
+    // Службы по умолчанию нет: класть обращение некуда. На 400 бот выбросил бы нажатие, и житель ждал бы напрасно.
+    expect((await pressSend('ready', 'press-1')).status).toBe(500);
+    await t.admin.query(`update core.services set is_default = true where id = $1`, [service.id]);
+    expect(await pressSend('ready', 'press-1')).toMatchObject({ status: 202, body: { duplicate: false } });
+    const { rows } = await t.admin.query(`select applicant_phone from core.tasks where org_id = $1`, [orgId]);
+    expect(rows).toEqual([{ applicant_phone: draft.phone }]);
+  });
+});
