@@ -15,6 +15,13 @@ export const PROGRAM_LINES = {
 };
 const PROGRAM = Object.values(PROGRAM_LINES);
 
+const LATE = /Житель написал это \d\d\.\d\d в \d\d:\d\d, сообщение дошло с задержкой\./gu;
+/** Сообщение шло долго: диспетчеру важно, когда его написали, а не когда завели заявку. */
+export function lateLine(at: Date, timeZone: string): string {
+  const [day, time] = at.toLocaleString('ru-RU', { timeZone, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).split(', ');
+  return `Житель написал это ${day} в ${time}, сообщение дошло с задержкой.`;
+}
+
 const RESOURCE = [
   'холодн\\p{L}*', 'горяч\\p{L}*', 'вод(?:а|ы|у|е|ой)', 'водоснабжени[еяю]', 'хвс', 'гвс', 'отоплени[еяюй]', 'батаре[яюйи]', 'радиатор(?:ы|а|ов)?',
   'свет(?:а|у)?', 'электричеств[оау]', 'электроэнерги[яию]', 'электроснабжени[еяю]', 'эл энерги[яию]', 'газ(?:а|у)?',
@@ -63,7 +70,7 @@ function withoutAddress(words: string, place: string | null | undefined): string
 
 /** Не осталось ни одного непонятного слова. place — адрес обращения. Пустой текст понятен: в нём ничего и нет. */
 export function allKnown(text: string | null | undefined, place?: string | null): boolean {
-  const own = PROGRAM.reduce((t, line) => t.replaceAll(line, ' '), text ?? '');
+  const own = PROGRAM.reduce((t, line) => t.replaceAll(line, ' '), (text ?? '').replace(LATE, ' '));
   return !rest(withoutAddress(plain(own), place), KNOWN);
 }
 

@@ -259,7 +259,7 @@ describe('часы приёма', () => {
     expect(p.submitted).toHaveLength(0);
     expect(o.state).toMatchObject({ step: 'confirm', draft: { problem: 'течёт кран' } });
     p.hours = { open: true, next: null };
-    expect(textOf(await talk(p, ['[send]'], o.state))).toContain('принята');
+    expect(textOf(await talk(p, ['[send]'], o.state))).toContain('зарегистрирована');
   });
 
   it('опасность принимается в любое время', async () => {

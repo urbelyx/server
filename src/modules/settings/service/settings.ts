@@ -14,7 +14,11 @@ export function connectOffersOff(fn: OffersOff): void {
 
 export async function update(db: PoolClient, me: Principal, change: Partial<OrgSettings>): Promise<OrgSettings> {
   if (change.botHours) checkHours(change.botHours);
-  if (change.signalRules) checkRules(change.signalRules);
+  if (change.signalRules) {
+    // Прежняя панель нового вида сигнала ещё не знает: его порядок остаётся, каким был.
+    change = { ...change, signalRules: { ...(await getOrgSettings(db)).signalRules, ...change.signalRules } };
+    checkRules(change.signalRules!);
+  }
   // Строка сохраняется целиком: без блокировки одновременная правка другой настройки вернула бы прежнее значение этой.
   await lockOrgSettings(db);
   const next = { ...(await getOrgSettings(db)), ...change };

@@ -68,7 +68,7 @@ describe.skipIf(!url)('бот и дом другой организации', ()
 
   it('телефон не проверен — обычная заявка, её получает диспетчер', async () => {
     const all = await talk('течёт батарея, Выдуманная 3 кв 5', '[nophone]', '[hz:no]', '[send]');
-    expect(all.at(-1)).toContain('принята');
+    expect(all.at(-1)).toContain('зарегистрирована');
     expect(all.join()).not.toContain('0-00-02');
     expect(await last()).toMatchObject({ status: 'new', needs_attention: true });
   });
@@ -93,7 +93,7 @@ describe.skipIf(!url)('чужой дом и опасность', () => {
   it('опасность есть, не знает или видна из слов — контактами не отделываемся, заявка у диспетчера', async () => {
     const PLACE = 'течёт батарея, Выдуманная 3 кв 5';
     const TOLD = 'сообщил в диспетчерскую';
-    for (const [words, ...steps] of [[TOLD, 'пахнет газом в квартире, Выдуманная 3 кв 5'], ['принята', PLACE, '[nophone]', '[hz:unknown]', '[send]'], [TOLD, PLACE, '[hz:yes]']]) {
+    for (const [words, ...steps] of [[TOLD, 'пахнет газом в квартире, Выдуманная 3 кв 5'], ['зарегистрирована', PLACE, '[nophone]', '[hz:unknown]', '[send]'], [TOLD, PLACE, '[hz:yes]']]) {
       const before = await total();
       const all = await talk(...steps);
       expect(all.join('\n')).toContain(words);

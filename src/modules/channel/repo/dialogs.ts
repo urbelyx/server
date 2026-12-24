@@ -17,15 +17,6 @@ const COLS = `id, channel, chat_id as "chatId", resident_id as "residentId", sta
 /** Полчаса после слов об опасности (state.danger) разговор d с этим жителем идёт раньше остальных: и разбор его слов, и ответы ему. */
 export const IN_DANGER = `coalesce(d.state->>'danger' > to_char(clock_timestamp() at time zone 'UTC' - interval '30 minutes', 'YYYY-MM-DD"T"HH24:MI:SS'), false)`;
 
-/** Событие уже было? Записывает новое и отвечает false; повтор — true. */
-export async function seenEvent(db: Queryable, orgId: string, channel: string, eventId: string): Promise<boolean> {
-  const { rowCount } = await db.query(
-    `insert into channel.events (org_id, channel, event_id) values ($1, $2, $3) on conflict do nothing`,
-    [orgId, channel, eventId],
-  );
-  return rowCount === 0;
-}
-
 /** Диалог под блокировкой (создаётся при первом событии). */
 export async function lockDialog(db: Queryable, orgId: string, channel: string, chatId: string, residentId: string): Promise<DialogRow> {
   await db.query(
@@ -37,12 +28,12 @@ export async function lockDialog(db: Queryable, orgId: string, channel: string, 
 }
 
 /** Добавить текст и фото к ожидающим разбора и отложить разбор на pauseMs (житель может дописывать). */
-export async function addPending(db: Queryable, id: string, text: string | null, photos: string[], pauseMs: number): Promise<void> {
+export async function addPending(db: Queryable, id: string, state: DialogState, text: string | null, photos: string[], pauseMs: number): Promise<void> {
   await db.query(
     `update channel.dialogs set pending = case when $2::text is null then pending else array_append(pending, $2) end,
        pending_photos = pending_photos || $4::uuid[], process_after = clock_timestamp() + make_interval(secs => $3::float / 1000),
-       updated_at = now() where id = $1`,
-    [id, text, pauseMs, photos],
+       state = $5, updated_at = now() where id = $1`,
+    [id, text, pauseMs, photos, state],
   );
 }
 
@@ -54,13 +45,6 @@ export async function dueDialog(db: Queryable, lateMs: number): Promise<DialogRo
     `select ${COLS} from channel.dialogs d where process_after <= clock_timestamp() - make_interval(secs => $1::float / 1000)
      order by ${IN_DANGER} desc, process_after limit 1 for update skip locked`, [lateMs]);
   return rows[0] ?? null;
-}
-
-/** Разобрать не вышло: вернуться к диалогу позже. Сообщения жителя остаются ждать разбора. */
-export async function postponeDialog(db: Queryable, id: string, ms: number): Promise<void> {
-  await db.query(
-    `update channel.dialogs set process_after = clock_timestamp() + make_interval(secs => $2::float / 1000) where id = $1 and process_after is not null`,
-    [id, ms]);
 }
 
 export async function saveDialog(db: Queryable, id: string, state: DialogState, clearPending: boolean): Promise<void> {

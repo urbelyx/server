@@ -5,7 +5,7 @@ import { checkHours, DEFAULT_HOURS, type BotHours } from './bot-hours.ts';
 
 export type SignalKind =
   | 'emergency' | 'overdue' | 'not_taken' | 'unclassified' | 'review' | 'not_accepted' | 'needs_manual'
-  | 'report_confirm' | 'report_review' | 'transfer_request' | 'transfer_dispute' | 'outage_check';
+  | 'report_confirm' | 'report_review' | 'transfer_request' | 'transfer_dispute' | 'outage_check' | 'unparsed';
 
 export type SignalTarget =
   | 'duty_dispatcher' | 'all_dispatchers' | 'service_lead' | 'chief' | 'deputy' | 'master' | 'acceptor' | 'dispatch_lead'
@@ -29,7 +29,7 @@ export interface SignalRule {
 
 type RuleName =
   | 'emergency' | 'overdue' | 'notTaken' | 'unclassified' | 'review' | 'reviewEmergency' | 'notAccepted' | 'needsManual'
-  | 'reportConfirm' | 'reportReview' | 'transferRequest' | 'transferDispute' | 'outageCheck';
+  | 'reportConfirm' | 'reportReview' | 'transferRequest' | 'transferDispute' | 'outageCheck' | 'unparsed';
 
 export type SignalRules = Record<RuleName, SignalRule> & {
   reviewDigestHours: number;
@@ -64,6 +64,8 @@ export const DEFAULT_SIGNAL_RULES: SignalRules = {
   transferRequest: rule([at(0, ['chief', 'deputy'])], 4 * HOUR, 4 * HOUR),
   transferDispute: rule([at(0, ['duty_dispatcher']), at(HOUR, ['duty_dispatcher', 'dispatch_lead'])], HOUR, HOUR),
   outageCheck: rule([at(0, ['person']), at(HOUR, ['person', 'duty_dispatcher'])], 4 * HOUR, 4 * HOUR),
+  // Сообщение жителя, которое программа не разобрала: в нём может быть что угодно, поэтому и ночью.
+  unparsed: rule([at(0, ['duty_dispatcher'], true), at(5, ['duty_dispatcher', 'dispatch_lead'], true)], 10, 15),
   reviewDigestHours: 72,
   reviewEmergencyDigestHours: 12,
   digestAt: '09:00',
@@ -73,7 +75,7 @@ export const DEFAULT_SIGNAL_RULES: SignalRules = {
 const NAME: Record<SignalKind, RuleName> = {
   emergency: 'emergency', overdue: 'overdue', not_taken: 'notTaken', unclassified: 'unclassified', review: 'review',
   not_accepted: 'notAccepted', needs_manual: 'needsManual', report_confirm: 'reportConfirm', report_review: 'reportReview',
-  transfer_request: 'transferRequest', transfer_dispute: 'transferDispute', outage_check: 'outageCheck',
+  transfer_request: 'transferRequest', transfer_dispute: 'transferDispute', outage_check: 'outageCheck', unparsed: 'unparsed',
 };
 
 /** Правило для вида сигнала; у приёмки аварийных работ — своё, короче. */

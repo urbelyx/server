@@ -7,7 +7,7 @@ import type { HeldReport } from '../repo/dangers.ts';
 import * as repo from '../repo/list.ts';
 import { cardDangers, lastAt } from './dangers.ts';
 
-const TITLE: Partial<Record<SignalKind, string>> = { outage_check: 'Уточните отключение' };
+const TITLE: Partial<Record<SignalKind, string>> = { outage_check: 'Уточните отключение', unparsed: 'Сообщение жителя не разобрано' };
 
 const isMine = (me: Principal, s: repo.ListedSignal) => s.acceptedBy?.id === me.userId || s.recipients.some((r) => r.personId === me.userId);
 const sees = (me: Principal, s: { assigneeId: string | null; serviceId: string }) => s.assigneeId === me.userId || allowsService(me, 'tasks.view', s.serviceId);

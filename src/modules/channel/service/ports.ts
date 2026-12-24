@@ -5,7 +5,7 @@ import { workTypeForTopic } from '../../integration/index.ts';
 import { getOrgSettings, intakeAt } from '../../settings/index.ts';
 import { residentMeters, submitReading } from '../../readings/index.ts';
 import { agreedTopic, matchTopic, menuTopics } from '../../reference/index.ts';
-import { matchOutage, PROGRAM_LINES, verify, type OutageMatch, type Resource } from '../../outages/index.ts';
+import { lateLine, matchOutage, PROGRAM_LINES, verify, type OutageMatch, type Resource } from '../../outages/index.ts';
 import { giveContacts, NO_PLACE, placeLines, taskBriefs, taskFromMessenger, type TaskOutage } from '../../tasks/index.ts';
 import { knownPlaces } from '../repo/known-places.ts';
 import { addLink, markNotified, residentLinks } from '../repo/links.ts';
@@ -28,6 +28,8 @@ export interface DialogRef {
   chatId: string;
   dialogId: string;
   residentId: string;
+  /** Когда житель это написал, если слова дошли с задержкой. */
+  writtenAt?: string;
 }
 
 const HAZARD_LINE = { yes: 'Житель: есть опасность или ущерб.', unknown: 'Опасность: житель не знает — уточнить.', no: null };
@@ -38,8 +40,8 @@ const OUTAGE_LINE: Partial<Record<OutageAnswer, string>> = {
   part: 'По дому действует отключение, но житель пишет, что так только в подъезде или по стояку.',
 };
 
-/** known — адреса жителя из прежних заявок и счетов: нужны, только пока он не назвал адрес опасности. */
-function description(d: Draft, known: string[]): string {
+/** known — адреса жителя из прежних заявок и счетов: нужны, только пока он не назвал адрес опасности. late — строка о задержке. */
+function description(d: Draft, known: string[], late: string | null): string {
   const lines = d.problem ? [clip(d.problem, 1500)] : [];
   if (!d.house) lines.push(...placeLines(known, d.options.map((h) => h.text)));
   if (d.common) lines.push(COMMON_LINE);
@@ -47,6 +49,7 @@ function description(d: Draft, known: string[]): string {
   if (hz) lines.push(hz);
   if (d.outage?.answer && d.outage.answer in OUTAGE_LINE) lines.push(OUTAGE_LINE[d.outage.answer]!);
   if (d.kind && d.kindByAi) lines.push(PROGRAM_LINES.kindByAi);
+  if (late) lines.push(late);
   lines.push(PROGRAM_LINES.source);
   return lines.join('\n');
 }
@@ -97,10 +100,12 @@ type Link = { outage: TaskOutage; attention?: string } | null;
 async function save(db: PoolClient, ref: DialogRef, d: Draft, seq: number, link: Link) {
   const workTypeId = d.kind ? await workTypeOf(db, d.kind, d.problem ?? '') : null;
   // Без адреса уходит только опасность (alarm.ts): где она, скажет житель или выяснит диспетчер.
-  const known = d.house ? [] : await knownPlaces(db, ref.residentId, (await getOrgSettings(db)).residentAccounts);
+  const settings = await getOrgSettings(db);
+  const known = d.house ? [] : await knownPlaces(db, ref.residentId, settings.residentAccounts);
+  const late = ref.writtenAt ? lateLine(new Date(ref.writtenAt), settings.botHours.timezone) : null;
   const taskId = await taskFromMessenger(db, ref.orgId, ref.actorId, {
     sourceId: `${ref.channel}:${ref.dialogId}:${seq}`, receivedAt: new Date().toISOString(), workTypeId,
-    fallbackTitle: kindTitle(d.kind), text: description(d, known),
+    fallbackTitle: kindTitle(d.kind), text: description(d, known, late),
     originalText: d.problem ?? undefined, hazard: d.hazard === 'yes' ? (dangerNow(d.problem ?? '') ?? 'reported') : null, hazardByAi: d.aiHazard,
     address: { houseId: d.house?.houseId ?? null, text: d.house?.text ?? NO_PLACE, premise: d.flat }, applicantPhone: d.phone, ...link,
   });

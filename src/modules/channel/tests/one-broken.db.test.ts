@@ -40,11 +40,11 @@ describe.skipIf(!url)('сбой в одном диалоге', () => {
       await state('broken', '{"step":"address","draft":{"problem":5}}');
       await say('fine', 'капает кран');
       expect(await answered()).toEqual(['fine']);
-      expect(log.mock.calls.map(([line]) => String(line))).toEqual([expect.stringMatching(/^Диалог [0-9a-f-]{36}: разбор не удался \(TypeError\), повтор через минуту\n$/)]);
+      expect(log.mock.calls.map(([line]) => String(line))).toEqual([expect.stringMatching(/^Диалог [0-9a-f-]{36}: разбор не удался \(TypeError\)\n$/)]);
     } finally {
       log.mockRestore();
     }
-    expect((await t.admin.query(`select pending, process_after > now() + interval '30 seconds' as later from channel.dialogs where org_id = $1 and chat_id = 'broken'`, [orgId])).rows)
+    expect((await t.admin.query(`select pending, process_after > now() + interval '3 seconds' as later from channel.dialogs where org_id = $1 and chat_id = 'broken'`, [orgId])).rows)
       .toEqual([{ pending: ['капает кран'], later: true }]);
     await state('broken', '{}');
     expect(await answered()).toContain('broken');

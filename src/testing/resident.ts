@@ -48,7 +48,7 @@ export class Resident {
   async finish(): Promise<void> {
     await this.contact();
     await this.press('hz:no');
-    expect(await this.press('send')).toContain('принята');
+    expect(await this.press('send')).toContain('зарегистрирована');
   }
   /** Одно фото без слов к последней своей заявке: сначала сам файл, как его присылает бот. */
   async addPhoto(png: Buffer): Promise<string> {

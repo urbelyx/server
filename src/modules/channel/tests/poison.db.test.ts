@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 import { issueAgentKey } from '../../auth/index.ts';
+import { lanesIdle, runIncoming } from '../service/incoming.ts';
 
 let t: TestDb;
 let orgId: string;
@@ -52,7 +53,7 @@ async function pressSend(chat: string, eventId: string) {
 }
 
 describe.skipIf(!url)('записать обращение мешают настройки организации', () => {
-  it('ответ «повторите позже», а не «событие неверное»: исправили настройку — заявка дошла по тому же нажатию', async () => {
+  it('обращение записано, а не отвергнуто: исправили настройку — заявка дошла по тому же нажатию, повторять его жителю не нужно', async () => {
     const { rows: [service] } = await t.admin.query(`insert into core.services (org_id, title, delivery_mode) values ($1, 'Диспетчерская', 'via_master') returning id`, [orgId]);
     const draft = {
       problem: 'Холодная батарея', kind: 'no_heating', house: { houseId: null, text: 'ул. Выдуманная, 15' }, options: [], flat: '7', common: false,
@@ -63,10 +64,14 @@ describe.skipIf(!url)('записать обращение мешают наст
       `update channel.dialogs set pending = '{}', state = jsonb_build_object('step', 'confirm', 'draft', $2::jsonb, 'seq', 0) where org_id = $1 and chat_id = 'ready'`,
       [orgId, JSON.stringify(draft)],
     );
-    // Службы по умолчанию нет: класть обращение некуда. На 400 бот выбросил бы нажатие, и житель ждал бы напрасно.
-    expect((await pressSend('ready', 'press-1')).status).toBe(500);
-    await t.admin.query(`update core.services set is_default = true where id = $1`, [service.id]);
+    // Службы по умолчанию нет: класть обращение некуда.
     expect(await pressSend('ready', 'press-1')).toMatchObject({ status: 202, body: { duplicate: false } });
+    expect((await t.admin.query(`select state, error from channel.events where org_id = $1 and event_id = 'press-1'`, [orgId])).rows).toEqual([{ state: 'new', error: 'failed' }]);
+    await t.admin.query(`update core.services set is_default = true where id = $1`, [service.id]);
+    await t.admin.query(`update channel.events set try_after = now() where org_id = $1 and event_id = 'press-1'`, [orgId]);
+    await runIncoming(t.appPool);
+    await lanesIdle();
+    expect(await pressSend('ready', 'press-1')).toMatchObject({ status: 202, body: { duplicate: true } });
     const { rows } = await t.admin.query(`select applicant_phone from core.tasks where org_id = $1`, [orgId]);
     expect(rows).toEqual([{ applicant_phone: draft.phone }]);
   });

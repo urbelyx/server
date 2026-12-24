@@ -33,6 +33,7 @@ const LOOK: Record<SignalKind, Look> = {
   transfer_request: { type: 'transfer_request', channel: 'escalated', title: 'Вам передают заявку', lock: 'Передача заявки' },
   transfer_dispute: { type: 'transfer_dispute', channel: 'escalated', title: 'Передачу не приняли', lock: 'Передача заявки' },
   outage_check: { type: 'outage_check', channel: 'escalated', title: 'Уточните отключение', lock: 'Уточните отключение' },
+  unparsed: { type: 'unparsed', channel: 'escalated', title: 'Сообщение жителя не разобрано', lock: 'Сообщение ждёт вас' },
 };
 
 /** Прежний исполнитель заявку уже не видит: сигнал об отчёте открывает сам отчёт. */

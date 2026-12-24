@@ -1,5 +1,5 @@
 {
-  "contract": "0.44.0",
+  "contract": "0.45.0",
   "permissions": [
     {
       "code": "self.view",
@@ -934,6 +934,20 @@
       "operationId": "retryResidentMessage",
       "method": "POST",
       "path": "/resident-messages/failed/{messageId}/retry",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "listUnparsedResidentMessages",
+      "method": "GET",
+      "path": "/resident-messages/unparsed",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "closeUnparsedResidentMessage",
+      "method": "POST",
+      "path": "/resident-messages/unparsed/{messageId}/close",
       "permission": "self.view",
       "public": false
     },
@@ -2222,6 +2236,13 @@
       "operationId": "channelPhoto",
       "method": "POST",
       "path": "/channel/photos",
+      "permission": "channel.exchange",
+      "public": false
+    },
+    {
+      "operationId": "channelMemo",
+      "method": "GET",
+      "path": "/channel/memo",
       "permission": "channel.exchange",
       "public": false
     },

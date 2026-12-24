@@ -50,7 +50,7 @@ describe('заявка', () => {
     const o = await talk(ports, ['капает кран на кухне', 'Выдуманная 15 кв 2', '+7 900 000-00-00', '[hz:no]', '[send]', '[my]']);
     expect(ports.submitted).toHaveLength(1);
     expect(ports.submitted[0]!.draft).toMatchObject({ phone: '+79000000000', hazard: 'no', kind: 'pipe_leak', flat: '2' });
-    expect(o.all.some((t) => t.startsWith('Заявка №1 принята'))).toBe(true);
+    expect(o.all.some((t) => t.startsWith('Заявка №1 зарегистрирована'))).toBe(true);
     expect(o.all.at(-1)).toContain('№1');
     expect(o.state.draft).toBeNull();
   });

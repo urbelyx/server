@@ -5,6 +5,7 @@ import { pushRoutes } from './routes/push.ts';
 
 export { workTypeForTopic } from './repo/mappings.ts';
 export { saveBotSeen } from './repo/state.ts';
+export { checkItem } from './service/validate.ts';
 export { phoneKey } from './service/phone-key.ts';
 
 export async function integrationRoutes(app: FastifyInstance, ctx: ModuleContext): Promise<void> {

@@ -3,13 +3,32 @@
 // Пока прошлый запуск проверки не кончился, новый не начинается. Поэтому долгое (отправка на телефоны) и срочное (сигналы) — разные проверки.
 import type pg from 'pg';
 import { runAuthCleanup } from '../modules/auth/index.ts';
-import { runAccountJobs, runHouseChatJobs, runPhotoCleanup, runUnfinished } from '../modules/channel/index.ts';
+import { runAccountJobs, runHouseChatJobs, runIncoming, runIncomingCleanup, runPhotoCleanup, runUnfinished } from '../modules/channel/index.ts';
 import { runOutageChecks } from '../modules/outages/index.ts';
 import { runPush, senderFromEnv } from '../modules/push/index.ts';
 import { runSignals, sendSignals } from '../modules/signals/index.ts';
 import { runDispatch, runEscalation, runHandovers, runReportSweep } from '../modules/tasks/index.ts';
 
-type Job = { name: string; everyMs: number; run: (pool: pg.Pool) => Promise<unknown> };
+export type Job = { name: string; everyMs: number; run: (pool: pg.Pool) => Promise<unknown> };
+
+/** Дольше ни одна проверка не идёт: запросы к базе и отправка на телефоны ограничены по времени. Значит, она зависла. */
+const HUNG_MS = 10 * 60_000;
+
+/** Пока прошлый запуск не кончился, новый не начинается. Зависший не ждём: без сигналов и разбора сообщений система жить не может. */
+export function oneAtATime(job: Job, pool: pg.Pool, onError: (name: string, err: unknown) => void, hungMs = HUNG_MS) {
+  let going: { since: number } | null = null;
+  return () => {
+    if (going && Date.now() - going.since < hungMs) return;
+    if (going) onError(job.name, new Error('зависла, запущена заново'));
+    const mine = (going = { since: Date.now() });
+    job
+      .run(pool)
+      .catch((err) => onError(job.name, err))
+      .finally(() => {
+        if (going === mine) going = null;
+      });
+  };
+}
 
 export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) => void) {
   const sender = senderFromEnv();
@@ -22,6 +41,9 @@ export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) =
     { name: 'task-reports', everyMs: 60_000, run: (p) => runReportSweep(p) },
     // Сигналы идут и без уведомлений на телефон: их видно в панели и приложении. Отправка — отдельно, чтобы не держала сами сигналы.
     { name: 'signals', everyMs: 5_000, run: (p) => runSignals(p, null) },
+    // Записанные сообщения жителей: повторы после неудач и то, что прервала остановка ядра.
+    { name: 'incoming', everyMs: 2_000, run: (p) => runIncoming(p) },
+    { name: 'incoming-cleanup', everyMs: 3_600_000, run: (p) => runIncomingCleanup(p) },
     // Слова жителей, за ответом на которые бот не пришёл, и отметка «житель не завершил обращение» в заявке об опасности.
     { name: 'unfinished-talks', everyMs: 60_000, run: (p) => runUnfinished(p) },
     // Срок отключения прошёл или неизвестен — попросить ответственного уточнить.
@@ -38,16 +60,6 @@ export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) =
     ] : []),
   ];
   process.stdout.write(sender ? 'Уведомления на телефон включены\n' : 'Уведомления на телефон выключены\n');
-  const busy = new Set<string>();
-  const timers = jobs.map((job) =>
-    setInterval(() => {
-      if (busy.has(job.name)) return;
-      busy.add(job.name);
-      job
-        .run(pool)
-        .catch((err) => onError(job.name, err))
-        .finally(() => busy.delete(job.name));
-    }, job.everyMs),
-  );
+  const timers = jobs.map((job) => setInterval(oneAtATime(job, pool, onError), job.everyMs));
   return () => timers.forEach(clearInterval);
 }

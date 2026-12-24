@@ -85,7 +85,7 @@ describe.skipIf(!url)('канал жителей: вопрос вместе с �
     await send({ ...other, contact: { phone: '+79000000002', verified: true } });
     expect((await replies()).at(-1)!.text).toContain('Проверьте заявку');
     await send({ ...other, kind: 'button', button: 'send' });
-    expect((await replies())[0]!.text).toContain('принята');
+    expect((await replies())[0]!.text).toContain('зарегистрирована');
     const { rows } = await t.admin.query(`select description, address from core.tasks where org_id = $1 and applicant_phone = '+79000000002'`, [orgId]);
     expect(rows).toHaveLength(1);
     expect(rows[0].description).toContain('батареи холодные, сделайте перерасчёт');
