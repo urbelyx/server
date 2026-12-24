@@ -66,10 +66,10 @@ export class Kit {
 
   /** Звонок из внешней системы; без вида работ — тема не распознана. */
   phoneCall = (text: string, workTypeId: string | null = null, houseId: string | null = this.ids.house!,
-    state: 'transferred' | 'dispatcher_closed' = 'transferred', agoMs = 0) =>
+    state: 'transferred' | 'dispatcher_closed' = 'transferred', agoMs = 0, history = false) =>
     withOrg(this.t.appPool, this.orgId, (db) => taskFromCall(db, this.orgId, null as unknown as string, {
       sourceId: `accounting:${this.calls++}`, receivedAt: new Date(Date.now() - agoMs).toISOString(), workTypeId, serviceId: workTypeId ? this.ids.svc! : null,
-      topicLabel: workTypeId ? 'Отопление' : 'Прочее', text, address: { text: 'ул. Выдуманная, 1', houseId }, applicantPhone: null, externalDueAt: null, state,
+      topicLabel: workTypeId ? 'Отопление' : 'Прочее', text, address: { text: 'ул. Выдуманная, 1', houseId }, applicantPhone: null, externalDueAt: null, state, history,
     }, null)).then((r) => r.taskId);
 
   /** Свой дом для одной проверки: чужие обращения в его счёт не попадают. */

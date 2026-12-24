@@ -13,7 +13,6 @@ import { checkEmergency, lockHousesForRecheck } from './emergency.ts';
 import { deliveryOf } from './deliver.ts';
 import { restartDispatch } from './dispatch.ts';
 import { noPlace } from './no-place.ts';
-import { isPast } from './past.ts';
 import type { Delivery } from './rules.ts';
 
 export interface Place {
@@ -89,6 +88,8 @@ export interface Planned {
   hazard?: HazardKind | null;
   /** Её увидел помощник (ИИ): в истории видно, чья это догадка. */
   hazardByAi?: boolean;
+  /** История внешней системы, загруженная при подключении: людей не зовёт, остаётся пометка. Опоздавшее из-за простоя сюда не относится. */
+  history?: boolean;
   /** Опасность названа в отчёте исполнителя. */
   fromReport?: boolean;
   /** Опасности отменённой заявки, которые эта ведёт дальше: записи прежние, а из текста они могут быть и не видны. */
@@ -134,7 +135,7 @@ async function keepDangers(db: PoolClient, orgId: string, id: string, p: Planned
     await passReports(db, p.carries.taskId, id, ids);
     await touch(db, ids, 'alert');
   }
-  const named = mentions.length && !isPast(p.receivedAt) ? await reportDangers(db, { id, orgId }, { mentions, worse: false, source: sourceOf(p) }) : [];
+  const named = mentions.length && !p.history ? await reportDangers(db, { id, orgId }, { mentions, worse: false, source: sourceOf(p) }) : [];
   return dangerOf([...carried.map((d) => ({ ...d, alert: true })), ...named]);
 }
 
@@ -179,6 +180,6 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
   if (dispatch) await restartDispatch(db, orgId, actorId, id, true);
-  if (counted) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt, worse: Boolean(p.carries) || worsens(p.originalText ?? p.description) });
+  if (counted) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt, past: Boolean(p.history), worse: Boolean(p.carries) || worsens(p.originalText ?? p.description) });
   return id;
 }

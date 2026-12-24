@@ -4,7 +4,7 @@ import { detectHazard } from '../../hazard/index.ts';
 import { houseByExternal, resolveHouse } from '../../houses/index.ts';
 import { noticeFromSource } from '../../notices/index.ts';
 import { callComplaint, isPlannedNotice, matchOutage } from '../../outages/index.ts';
-import { taskFromCall, type CallState } from '../../tasks/index.ts';
+import { firstCallAt, taskFromCall, type CallState } from '../../tasks/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import { findCall, lockDispatch, saveCall } from '../repo/calls.ts';
 import { workTypeForTopic } from '../repo/mappings.ts';
@@ -12,6 +12,9 @@ import { saveStream } from '../repo/state.ts';
 import { eachItem, type BatchMeta, type BatchResult, type Outcome } from './batch.ts';
 import { hintsFor, loadRules } from './hints.ts';
 import { serviceFor } from './route.ts';
+
+/** Записи последних суток перед подключением — ещё не история: по ним может идти авария. */
+const DAY = 24 * 60 * 60_000;
 
 interface Call {
   externalId: string;
@@ -32,6 +35,8 @@ interface Who {
   actorId: string;
   connector: string;
   readAt: string;
+  /** Обращения раньше этого времени — история, загруженная при подключении. Всё, что позже, поступило при нас, даже если пришло через неделю простоя. */
+  since: number;
   /**
    * Уточнения темы оператора на всю пачку (считаются заранее в отдельном потоке) — по самой записи пачки,
    * а не по номеру обращения: одно обращение может прийти в пачке дважды с разным текстом.
@@ -79,6 +84,7 @@ async function toTask(db: PoolClient, w: Who, c: Call, wt: WorkType | null, hous
     topicLabel: c.topicText ?? c.topicCode, hint: w.hints.get(c) ?? null, text: c.text ?? null,
     address: { houseId: house, text: c.address.text, premise: c.address.premise ?? null, entrance: c.address.entrance ?? null },
     applicantPhone: c.applicantPhone ?? null, externalDueAt: c.externalDueAt ?? null, state: c.state, outage,
+    history: Date.parse(c.receivedAt) < w.since,
   }, taskId);
   return { taskId: t.taskId, noticeId: null, result: t.result };
 }
@@ -131,7 +137,8 @@ export async function pushCalls(
 ): Promise<BatchResult> {
   await lockDispatch(db, orgId);
   const hints = await batchHints(db, orgId, batch.connector, batch.items);
-  const who = { orgId, actorId, connector: batch.connector, readAt: batch.readAt, hints };
+  const since = (await firstCallAt(db, batch.connector) ?? new Date()).getTime() - DAY;
+  const who = { orgId, since, actorId, connector: batch.connector, readAt: batch.readAt, hints };
   const result = await eachItem<Call>(db, batch.items, 'Call', (c) => c.externalId, (c) => acceptCall(db, who, c));
   await saveStream(db, { orgId, connector: batch.connector, stream: 'calls', cursor: batch.cursor ?? null, readAt: batch.readAt, full: false });
   return result;

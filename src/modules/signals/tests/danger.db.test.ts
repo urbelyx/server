@@ -145,8 +145,8 @@ describe.skipIf(!url)('вид работ и адрес', () => {
 });
 
 describe.skipIf(!url)('опасность есть, а сигнала об аварии нет', () => {
-  it('запись пришла с большим опозданием: авария не объявляется, но просрочка не молчит', async () => {
-    const id = await k.phoneCall('Пахнет газом', k.ids.wt!, null, 'transferred', 3 * 86_400_000);
+  it('запись из истории, загруженной при подключении: авария не объявляется, но просрочка не молчит', async () => {
+    const id = await k.phoneCall('Пахнет газом', k.ids.wt!, null, 'transferred', 3 * 86_400_000, true);
     await k.sql(`update core.tasks set due_at = now() + interval '1 minute' where id = $1`, [id]);
     const sent = (await k.run(2)) && k.sent.filter((s) => s.data.taskId === id).map((s) => s.data.signalKind);
     expect(sent).toEqual(['overdue']);

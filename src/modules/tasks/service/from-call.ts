@@ -29,6 +29,8 @@ export interface CallTaskInput {
   applicantPhone: string | null;
   externalDueAt: string | null;
   state: CallState;
+  /** Запись старше подключения: загружена история, а не поступило обращение. */
+  history?: boolean;
   /** По адресу во время звонка действовало отключение названного ресурса: на проверку диспетчеру. */
   outage?: { id: string; overdue: boolean } | null;
 }
@@ -70,7 +72,7 @@ async function createFromCall(
     workTypeId: wt?.id ?? null, service, title: titleWithHint(wt?.title ?? c.topicLabel, c.hint), description: c.text, address: c.address,
     applicantPhone: c.applicantPhone, source: { kind: 'call', externalId: c.sourceId },
     dueAt: wt ? dueAt(received, wt.dueMinutes) : (c.externalDueAt ?? dueAt(received, DAY_MIN)), receivedAt: c.receivedAt,
-    externalDueAt: c.externalDueAt, externalState: c.state, originalTopic: c.topicLabel, finalStatus: closed ? 'closed' : undefined,
+    externalDueAt: c.externalDueAt, externalState: c.state, originalTopic: c.topicLabel, history: c.history, finalStatus: closed ? 'closed' : undefined,
     outage: outage ? { id: outage.id, link: 'check' } : null,
     attention: attentionFor(c, wt, service.isDefault, outage),
   });
@@ -78,7 +80,7 @@ async function createFromCall(
 
 /** Заявка закрыта, а в запись дописали опасность или другой дом: новая заявка со ссылкой на прежнюю. */
 async function continueCall(db: PoolClient, orgId: string, actorId: string, c: CallTaskInput, closed: repo.Task): Promise<string> {
-  const again = { ...c, sourceId: `${c.sourceId}#${closed.number}-${Date.now()}`, receivedAt: new Date().toISOString(), externalDueAt: null, workTypeId: null, hint: null, outage: null };
+  const again = { ...c, sourceId: `${c.sourceId}#${closed.number}-${Date.now()}`, receivedAt: new Date().toISOString(), externalDueAt: null, workTypeId: null, hint: null, outage: null, history: false };
   const address = await placeForNew(db, closed, c.address);
   return createFromCall(db, orgId, actorId, { ...again, text: continuedText(closed.number, c.text?.trim() || c.topicLabel), address }, null, false);
 }

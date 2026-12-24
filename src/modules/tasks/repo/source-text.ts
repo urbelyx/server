@@ -45,3 +45,10 @@ export async function setPhone(db: Queryable, id: string, phone: string | null):
 export async function setDescription(db: Queryable, id: string, description: string): Promise<void> {
   await db.query(`update core.tasks set description = $2, updated_at = now() where id = $1`, [id, description]);
 }
+
+/** Когда из этой внешней системы пришло первое обращение: раньше — загруженная при подключении история. */
+export async function firstCallAt(db: Queryable, connector: string): Promise<Date | null> {
+  const { rows } = await db.query<{ at: Date }>(
+    `select created_at as at from core.tasks where source_kind = 'call' and starts_with(source_external_id, $1) order by created_at limit 1`, [`${connector}:`]);
+  return rows[0]?.at ?? null;
+}

@@ -56,8 +56,8 @@ describe.skipIf(!url)('приёмка и авария', () => {
     expect(history.find((h) => h.action === 'emergency_resolved')?.actorId).toBe(k.ids.duty);
   });
 
-  it('старая запись, по которой сигнала не будет, приёмку не держит; «не авария» — тоже', async () => {
-    const late = await k.phoneCall('Пахнет газом', k.ids.wt!, null, 'transferred', 3 * 86_400_000);
+  it('запись из загруженной истории, по которой сигнала не будет, приёмку не держит; «не авария» — тоже', async () => {
+    const late = await k.phoneCall('Пахнет газом', k.ids.wt!, null, 'transferred', 3 * 86_400_000, true);
     await work(late);
     await k.run();
     await post('chief', `/tasks/${late}/confirm`);
