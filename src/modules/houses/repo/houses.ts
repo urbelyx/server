@@ -43,12 +43,13 @@ export async function housesInsideText(
   db: Queryable,
   tokens: string[],
   own: string[] | null,
-): Promise<{ id: string; addressText: string; tokens: string[] }[]> {
-  const { rows } = await db.query<{ id: string; addressText: string; tokens: string[] }>(
-    `select h.id, h.address->>'text' as "addressText", h.address_tokens as tokens from core.houses h
+  limit = 5,
+): Promise<{ id: string; addressText: string; settlement: string | null; tokens: string[] }[]> {
+  const { rows } = await db.query<{ id: string; addressText: string; settlement: string | null; tokens: string[] }>(
+    `select h.id, h.address->>'text' as "addressText", h.address->>'settlement' as settlement, h.address_tokens as tokens from core.houses h
      where h.active and cardinality(h.address_tokens) > 0 and h.address_tokens <@ $1::text[] and ${ownHouseSql(2)}
-     order by cardinality(h.address_tokens) desc, h.address_norm limit 5`,
-    [tokens, own],
+     order by cardinality(h.address_tokens) desc, h.address_norm limit $3`,
+    [tokens, own, limit],
   );
   return rows;
 }

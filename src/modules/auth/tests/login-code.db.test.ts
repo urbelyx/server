@@ -53,9 +53,9 @@ describe.skipIf(!url)('вход работника по коду от масте
 
   it('отключённый работник по коду не входит', async () => {
     const code = (await t.api.call('admin', 'POST', `/people/${ids.w}/login-code`)).body.code;
-    await t.api.call('admin', 'PATCH', `/people/${ids.w}`, { active: false });
+    await t.api.call('admin', 'PATCH', `/people/${ids.w}`, { active: false, reason: 'Проверка' });
     expect((await byCode(code)).status).toBe(401);
-    await t.api.call('admin', 'PATCH', `/people/${ids.w}`, { active: true });
+    await t.api.call('admin', 'PATCH', `/people/${ids.w}`, { active: true, reason: 'Проверка' });
   });
 
   it('вход приложения продлевается при использовании; панели — нет', async () => {

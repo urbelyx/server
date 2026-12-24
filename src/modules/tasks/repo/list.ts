@@ -1,12 +1,14 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { badRequest } from '../../../http/errors.ts';
 import type { TaskStatus } from '../service/rules.ts';
-import { SELECT, type Task } from './tasks.ts';
+import { SELECT, type ResolutionKind, type Task } from './tasks.ts';
 
 /** Охват по правам: службы (null — все) и/или «только назначенные мне»; очередь своих служб для «взять себе». */
 export interface ListScope {
   serviceIds: string[] | null;
   assigneeId: string | null;
+  /** Или службы, или свои: заместитель видит задачи службы и свои задачи в остальных. */
+  either?: boolean;
 }
 
 export interface TaskFilters {
@@ -25,6 +27,12 @@ export interface TaskFilters {
   escalated?: boolean;
   emergency?: boolean;
   residentWaiting?: boolean;
+  /** Как закрыта без выезда; repair — закрыта обычным порядком, то есть работа выполнена. */
+  resolution?: ResolutionKind | 'repair';
+  /** Только эти службы (очередь своих служб). */
+  among?: string[];
+  /** Идёт ли подбор исполнителя (такие нельзя «взять себе»). */
+  offering?: boolean;
 }
 
 export interface TaskListQuery extends TaskFilters {
@@ -74,6 +82,10 @@ function search(w: Where, raw: string): void {
 }
 
 function scope(w: Where, s: ListScope): void {
+  if (s.either && s.serviceIds && s.assigneeId) {
+    w.add((n) => `(service_id = any(${n(s.serviceIds)}::uuid[]) or assignee_id = ${n(s.assigneeId)})`);
+    return;
+  }
   if (s.serviceIds) w.add((n) => `service_id = any(${n(s.serviceIds)}::uuid[])`);
   if (s.assigneeId) w.add((n) => `assignee_id = ${n(s.assigneeId)}`);
 }
@@ -83,6 +95,7 @@ export function filters(w: Where, f: TaskFilters): void {
   if (f.status?.length) w.add((n) => `status = any(${n(f.status)}::text[])`);
   if (f.q) search(w, f.q);
   if (f.serviceId) w.add((n) => `service_id = ${n(f.serviceId)}`);
+  if (f.among) w.add((n) => `service_id = any(${n(f.among)}::uuid[])`);
   if (f.assigneeId) w.add((n) => `assignee_id = ${n(f.assigneeId)}`);
   if (f.unassigned !== undefined) w.add(() => `assignee_id is ${f.unassigned ? '' : 'not '}null`);
   if (f.houseId) w.add((n) => `address->>'houseId' = ${n(f.houseId)}`);
@@ -92,6 +105,10 @@ export function filters(w: Where, f: TaskFilters): void {
   w.add((n) => `quiet = ${n(f.quiet ?? false)}`);
   if (f.needsAttention !== undefined) w.add((n) => `needs_attention = ${n(f.needsAttention)}`);
   if (f.residentWaiting !== undefined) w.add((n) => `resident_waiting = ${n(f.residentWaiting)}`);
+  if (f.resolution === 'repair') w.add(() => `status = 'closed' and resolution_kind is null`);
+  else if (f.resolution) w.add((n) => `resolution_kind = ${n(f.resolution)}`);
+  if (f.offering !== undefined) w.add(() => `${f.offering ? '' : 'not '}exists (select 1 from core.task_dispatch d
+    where d.task_id = core.tasks.id and d.state in ('queued', 'waiting_shift', 'offering'))`);
   if (f.overdue !== undefined) w.add(() => `${f.overdue ? '' : 'not '}(${OPEN} and due_at < now())`);
   if (f.escalated !== undefined) w.add(() => `${f.escalated ? '' : 'not '}(escalation_level > 0 and ${OPEN})`);
   if (f.emergency !== undefined) w.add(() => `${f.emergency ? '' : 'not '}(emergency_group is not null and not quiet and ${OPEN})`);
