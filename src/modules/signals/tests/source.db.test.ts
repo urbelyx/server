@@ -31,7 +31,7 @@ const get = async (id: string) => (await k.call('duty', 'GET', `/tasks/${id}`)).
 const live = async (id: string) => { await k.run(); return (await k.card(id))?.state === 'open'; };
 
 describe.skipIf(!url)('запись СТЭК', () => {
-  it('прочитали ещё раз — ничего; дописали опасность — сигнал один раз, новый текст виден', async () => {
+  it('[3-D1] прочитали ещё раз — ничего; дописали опасность — сигнал один раз, новый текст виден', async () => {
     const id = await phone('s1', 'капает кран');
     const { version } = await get(id);
     await phone('s1', 'капает кран');
@@ -44,7 +44,7 @@ describe.skipIf(!url)('запись СТЭК', () => {
     expect(JSON.stringify(j.rows)).not.toContain('пахнет');
   });
 
-  it('устранили, запись читают снова — тихо; исправили запятую — тихо; снова пахнет — новый сигнал', async () => {
+  it('[3-D1] устранили, запись читают снова — тихо; исправили запятую — тихо; снова пахнет — новый сигнал', async () => {
     const id = await phone('s2', 'пахнет газом в подъезде');
     await k.run();
     expect((await k.end(id)).status).toBe(200);

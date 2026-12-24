@@ -50,21 +50,21 @@ const write = async (id: string, text: string) => {
 };
 
 describe.skipIf(!url)('A. жизнь сигнала', () => {
-  it('A1 житель пишет о той же опасности, пока сигнал живой: старая карточка не закрывает', async () => {
+  it('[3-A1] житель пишет о той же опасности, пока сигнал живой: старая карточка не закрывает', async () => {
     const id = await call('Пахнет газом');
     await k.run();
     const old = await card(id);
     await write(id, 'Теперь сильно пахнет газом и на втором этаже');
     expect((await post('duty', `/signals/${old.id}/resolve`, { dangerAt: old.dangerAt })).status).toBe(409);
   });
-  it('A2 устранили, диспетчер вписал ту же опасность: новый сигнал, приёмка закрыта', async () => {
+  it('[3-A2] устранили, диспетчер вписал ту же опасность: новый сигнал, приёмка закрыта', async () => {
     const id = await call('Пахнет газом');
     await k.run();
     await resolve(id);
     await edit(id, 'Пахнет газом. Вечером опять пахнет газом');
     expect(await live(id)).toBe(true);
   });
-  it('A3 устранили, поправили запятую или опечатку в другом месте: сигнала нет', async () => {
+  it('[3-A3] устранили, поправили запятую или опечатку в другом месте: сигнала нет', async () => {
     const id = await call('Пахнет газом в подъезде, приехать после обеда');
     await k.run();
     await resolve(id);
@@ -73,7 +73,7 @@ describe.skipIf(!url)('A. жизнь сигнала', () => {
     await edit(id, 'Пахнет газом, в подъезде. Приехать после обеда, код домофона 12');
     expect(await live(id)).toBe(false);
   });
-  it('A4 «Не авария», потом новое упоминание того же вида: сигнал', async () => {
+  it('[3-A4] «Не авария», потом новое упоминание того же вида: сигнал', async () => {
     const id = await call('Пахнет газом');
     await k.run();
     const c = await card(id);
@@ -81,7 +81,7 @@ describe.skipIf(!url)('A. жизнь сигнала', () => {
     await edit(id, 'Пахнет газом. Через час снова сильно пахнет газом в подъезде');
     expect(await live(id)).toBe(true);
   });
-  it('A5 группа дома: новая опасность в одной заявке не даёт устранить по старой карточке другой', async () => {
+  it('[3-A5] группа дома: новая опасность в одной заявке не даёт устранить по старой карточке другой', async () => {
     const h = await house();
     const ids: string[] = [];
     for (let i = 0; i < 6; i += 1) ids.push(await call('Прорвало трубу, хлещет кипяток', h));
@@ -93,21 +93,25 @@ describe.skipIf(!url)('A. жизнь сигнала', () => {
 });
 
 describe.skipIf(!url)('B. закрытие заявки и слова исполнителя', () => {
-  it('A6 приёмка до первого обхода сигналов: нельзя', async () => {
+  it('[3-A6] приёмка до первого обхода сигналов: нельзя', async () => {
     const id = await call('Пахнет газом');
     await work(id);
     await post('worker', `/tasks/${id}/complete`);
     expect((await post('chief', `/tasks/${id}/confirm`)).status).toBe(409);
   });
-  it('A7 закрыть консультацией, отменить, передать партнёру при живой аварии: нельзя', async () => {
-    const out: Record<string, number> = {};
-    const a = await call('Пахнет газом'); await k.run();
-    out.resolve = (await post('duty', `/tasks/${a}/resolve`, { kind: 'solved_by_phone', note: 'Поговорили' })).status;
-    const b = await call('Пахнет газом'); await k.run();
-    out.cancel = (await post('duty', `/tasks/${b}/cancel`, { reason: 'Ошибка' })).status;
-    expect(out).toEqual({ resolve: 409, cancel: 409 });
+  it('[3-A7] закрыть без выезда при живой аварии нельзя', async () => {
+    const id = await call('Пахнет газом');
+    await k.run();
+    expect((await post('duty', `/tasks/${id}/resolve`, { kind: 'solved_by_phone', note: 'Поговорили' })).status).toBe(409);
+    expect(await live(id)).toBe(true);
   });
-  it('A8 опасность в записи исполнителя, тексте «Выполнено», причине возврата: сигнал', async () => {
+  it('[3-A7] отменить единственную заявку живой аварии нельзя', async () => {
+    const id = await call('Пахнет газом');
+    await k.run();
+    expect((await post('duty', `/tasks/${id}/cancel`, { reason: 'Ошибка' })).status).toBe(409);
+    expect(await live(id)).toBe(true);
+  });
+  it('[3-A8] опасность в записи исполнителя, тексте «Выполнено», причине возврата: сигнал', async () => {
     const out: Record<string, boolean> = {};
     const a = await call('Капает кран'); await work(a);
     await post('worker', `/tasks/${a}/notes`, { text: 'Сильно пахнет газом на площадке' });
@@ -120,7 +124,7 @@ describe.skipIf(!url)('B. закрытие заявки и слова испол
     out.return = await live(c);
     expect(out).toEqual({ note: true, complete: true, return: true });
   });
-  it('A9 подтвердить аварию по старой карточке и повторить нажатие', async () => {
+  it('[3-A9] подтвердить аварию по старой карточке и повторить нажатие', async () => {
     const id = await call('Пахнет газом');
     await k.run();
     const c = await card(id);

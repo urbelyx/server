@@ -22,7 +22,7 @@ const edit = async (id: string, description: string) => expect((await k.call('du
 const signal = (id: string) => k.signal('emergency', id);
 
 describe.skipIf(!url)('третье ревью Codex', () => {
-  it.each(['dismiss', 'resolve'])('решение без dangerAt после новой опасности: %s отклонено, сигнал жив', async (how) => {
+  it.each(['dismiss', 'resolve'])('[3-A10] решение без dangerAt после новой опасности: %s отклонено, сигнал жив', async (how) => {
     const id = await call('Прорвало трубу, хлещет кипяток');
     await k.run();
     const old = await k.card(id);
@@ -35,7 +35,7 @@ describe.skipIf(!url)('третье ревью Codex', () => {
     expect((await signal(id)).ended_at).toBeNull();
   });
 
-  it('устранили, диспетчер вписал газ снова: сигнал, и работу не принять', async () => {
+  it('[3-A2] устранили, диспетчер вписал газ снова: сигнал, и работу не принять', async () => {
     const id = await call('Пахнет газом');
     await k.run();
     expect((await k.end(id)).status).toBe(200);
@@ -47,7 +47,7 @@ describe.skipIf(!url)('третье ревью Codex', () => {
     expect((await k.call('chief', 'POST', `/tasks/${id}/confirm`, {})).body.code).toBe('emergency_active');
   });
 
-  it('о том же газе сказали ещё раз — по прежней карточке не закончить', async () => {
+  it('[3-A1] о том же газе сказали ещё раз — по прежней карточке не закончить', async () => {
     const id = await call('Пахнет газом');
     await k.run();
     const old = await k.card(id);

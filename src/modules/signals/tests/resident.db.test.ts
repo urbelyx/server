@@ -94,7 +94,7 @@ describe.skipIf(!url)('житель дописал об опасности к с
 });
 
 describe.skipIf(!url)('одно сообщение MAX доставили дважды', () => {
-  it('событие одно; такой же текст новым сообщением — ещё одно', async () => {
+  it('[3-D1] событие одно; такой же текст новым сообщением — ещё одно', async () => {
     const named = async (id: string) => (await k.sql(
       `select count(*)::int as n from audit.journal where object_id = $1 and action = 'tasks.resident_message' and details ? 'hazard'`, [id])).rows[0].n;
     const flush = async () => {

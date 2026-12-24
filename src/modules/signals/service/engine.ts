@@ -1,6 +1,6 @@
 // Ход одного сигнала: ступень за ступенью, пока кто-то не примет; после принятия — проверка, что дело сдвинулось.
 import type { PoolClient } from 'pg';
-import { record } from '../../journal/index.ts';
+import { lastActorOf, record } from '../../journal/index.ts';
 import { absentNow } from '../../services/index.ts';
 import { ruleOf, type SignalRule, type SignalRules, type SignalTarget } from '../../settings/index.ts';
 import { addRecipients, type Recipient } from '../repo/recipients.ts';
@@ -29,10 +29,17 @@ export function log(db: PoolClient, orgId: string, actorId: string | null, s: re
   });
 }
 
+/** Чья это работа: исполнитель и тот, кто отметил её выполненной. То же правило, что у самой приёмки. */
+async function authorsOf(db: PoolClient, s: repo.SignalRow, assigneeId: string | null): Promise<string[]> {
+  if (!s.taskId || (s.kind !== 'review' && s.kind !== 'report_review')) return [];
+  const doer = await lastActorOf(db, 'task', s.taskId, 'tasks.complete');
+  return [assigneeId, doer].filter((id): id is string => id !== null);
+}
+
 async function aboutOf(db: PoolClient, s: repo.SignalRow, now: Date): Promise<{ about: About; urgent: boolean }> {
   const facts = await factsOf(db, s.taskId);
   const group = s.kind === 'emergency' ? await servicesOfGroup(db, s.subjectId) : [];
-  const about = { kind: s.kind, serviceIds: group.length ? group : [s.serviceId], personIds: s.personIds, assigneeId: facts.assigneeId, at: now };
+  const about = { kind: s.kind, serviceIds: group.length ? group : [s.serviceId], personIds: s.personIds, authorIds: await authorsOf(db, s, facts.assigneeId), at: now };
   return { about, urgent: facts.urgent };
 }
 

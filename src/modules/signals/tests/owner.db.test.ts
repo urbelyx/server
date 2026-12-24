@@ -19,17 +19,17 @@ const post = (path: string, body: object = {}) => k.call('duty', 'POST', path, b
 
 describe.skipIf(!url)('E. сигнал', () => {
   it.each(['Запах газа устранили, но сейчас снова пахнет', 'Газом не пахло, а теперь пахнет газом', 'Вроде газом уже не пахнет, хотя у соседей пахнет газом', 'Пожар потушили, но опять дымит'])(
-    'E2 %s — тревога', async (text) => {
+    '[3-D2] %s — тревога', async (text) => {
       const id = await k.phoneCall(text, k.ids.wt!, await house());
       await k.run();
       expect((await k.signal('emergency', id))?.ended_at).toBeNull();
     });
-  it.each(['Сейчас газом не пахнет, капает кран'])('E2 %s — тревоги нет', async (text) => {
+  it.each(['Сейчас газом не пахнет, капает кран'])('[3-D2] %s — тревоги нет', async (text) => {
     const id = await k.phoneCall(text, k.ids.wt!, await house());
     await k.run();
     expect(await k.signal('emergency', id)).toBeUndefined();
   });
-  it('E4 две последние заявки аварии отменяют одновременно — вместе они не исчезают', async () => {
+  it('[3-D4] две последние заявки аварии отменяют одновременно — вместе они не исчезают', async () => {
     const res: number[][] = [];
     for (let round = 0; round < 5; round += 1) {
       const h = await house();
@@ -42,7 +42,7 @@ describe.skipIf(!url)('E. сигнал', () => {
     }
     expect(res).toEqual(Array.from({ length: 5 }, () => [200, 409]));
   });
-  it('E6 нет ни диспетчера, ни начальника, ни заместителя — авария видна и доходит до директора', async () => {
+  it('[3-D6] нет ни диспетчера, ни начальника, ни заместителя — авария видна и доходит до директора', async () => {
     await k.person('boss', ['director']);
     await k.absent('duty'); await k.absent('chief');
     const id = await k.phoneCall('Пахнет газом', k.ids.wt!, await house());
@@ -52,7 +52,7 @@ describe.skipIf(!url)('E. сигнал', () => {
     expect((await k.signal('emergency', id)).ended_at).toBeNull();
     await k.back('duty'); await k.back('chief');
   });
-  it('нет вообще никого — сигнал открыт, помечен и виден; первый появившийся его получает', async () => {
+  it('[3-D6] нет вообще никого — сигнал открыт, помечен и виден; первый появившийся его получает', async () => {
     for (const who of ['duty', 'chief', 'boss']) await k.sql(`update core.people set active = false where id = $1`, [k.ids[who]]);
     const id = await k.phoneCall('Пахнет газом', k.ids.wt!, await house());
     for (const min of [0, 15, 60]) expect(await k.run(min)).toEqual([]);
