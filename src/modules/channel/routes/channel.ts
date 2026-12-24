@@ -8,6 +8,7 @@ import { pollOutbox } from '../service/outbox.ts';
 import { acceptEvent, type ChannelEvent } from '../service/process.ts';
 import { replyToResident } from '../service/reply.ts';
 import { testStaffMessenger } from '../service/staff-test.ts';
+import { saveBotSeen } from '../../integration/index.ts';
 import { acting } from '../../tasks/index.ts';
 import { accountLinkRoutes } from './account-links.ts';
 import { houseChatRoutes } from './house-chats.ts';
@@ -33,9 +34,10 @@ export async function channelRoutes(app: FastifyInstance, ctx: ModuleContext): P
     const out = await inOrg(ctx, req, (db, me) => acceptEvent(db, me.orgId, me.userId, req.body).catch(comeAgain));
     return reply.code(202).send(out);
   });
-  app.get<{ Querystring: { wait?: number; limit?: number } }>('/channel/outbox', opts('channelOutbox'), async (req) => {
+  app.get<{ Querystring: { wait?: number; limit?: number; silent?: boolean } }>('/channel/outbox', opts('channelOutbox'), async (req) => {
     const me = req.principal!;
     if (!ctx.pool) throw new Error('База не подключена');
+    await inOrg(ctx, req, (db) => saveBotSeen(db, me.orgId, !(req.query.silent ?? false)));
     const items = await pollOutbox(ctx.pool, me.orgId, me.userId, req.query.wait ?? 0, req.query.limit ?? 20, () => req.raw.socket.destroyed);
     return { items };
   });
