@@ -1,5 +1,6 @@
 import type { Queryable } from '../../../db/pool.ts';
 import type { Reply } from '../service/types.ts';
+import { IN_DANGER } from './dialogs.ts';
 
 export interface OutgoingRow {
   id: string;
@@ -29,24 +30,27 @@ export async function enqueue(
 /**
  * Выдать сообщения к отправке: по каждому диалогу только самое раннее неотправленное, и только если
  * раньше него нет выданного и не подтверждённого (порядок в диалоге строго сохраняется).
+ * Диалоги, где житель назвал опасность, — первыми: при наплыве обычные ответы ждут минутами.
  */
 export async function lease(db: Queryable, limit: number): Promise<OutgoingRow[]> {
   const { rows } = await db.query<DbRow>(
     `with heads as (
-       select distinct on (chat_id) id from channel.outbox
-       where sent_at is null and failed_at is null order by chat_id, created_at, id
+       select distinct on (chat_id) id, org_id, channel, chat_id from channel.outbox where sent_at is null and failed_at is null order by chat_id, created_at, id
+     ), queue as (
+       select h.id, ${IN_DANGER} as danger from heads h
+       left join channel.dialogs d on d.org_id = h.org_id and d.channel = h.channel and d.chat_id = h.chat_id
      ), picked as (
        -- Условия — по самой строке o, а не по снимку heads: при одновременной выдаче база перепроверяет их
        -- на свежей версии строки, и уже выданное другим запросом сообщение второй раз не выдаётся.
-       select o.id from channel.outbox o join heads h on h.id = o.id
+       select o.id, q.danger from channel.outbox o join queue q on q.id = o.id
        where o.sent_at is null and o.failed_at is null and (o.leased_until is null or o.leased_until < clock_timestamp())
-       order by o.created_at limit $1 for update of o skip locked
+       order by q.danger desc, o.created_at limit $1 for update of o skip locked
      ), leased as (
        update channel.outbox o set leased_until = clock_timestamp() + interval '${LEASE}', attempts = attempts + 1
        from picked where o.id = picked.id
-       returning o.id, o.channel, o.chat_id, o.text, o.buttons, o.created_at
+       returning o.id, o.channel, o.chat_id, o.text, o.buttons, o.created_at, picked.danger
      )
-     select id, channel, chat_id as "chatId", text, buttons, created_at as "createdAt" from leased order by created_at, id`,
+     select id, channel, chat_id as "chatId", text, buttons, created_at as "createdAt" from leased order by danger desc, created_at, id`,
     [limit],
   );
   // Порядок задаёт база (order by выше); здесь только перевод даты в строку.

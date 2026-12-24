@@ -41,11 +41,14 @@ async function run(db: PoolClient, orgId: string, actorId: string, row: DialogRo
   const ref: DialogRef = { orgId, actorId, channel: row.channel, chatId: row.chatId, dialogId: row.id, residentId: row.residentId };
   const s = await getOrgSettings(db);
   const resident = { ...(await getResident(db, row.residentId)), accounts: s.residentAccounts, readings: s.residentAccounts && s.readingsExport };
-  const out = await handle(dbPorts(db, ref), stateOf(row), resident, input);
+  const before = stateOf(row);
+  const out = await handle(dbPorts(db, ref), before, resident, input);
   if (out.resident) await updateResident(db, row.residentId, out.resident);
-  await saveDialog(db, row.id, out.state, clearPending);
+  // Заявка отправлена, разговор начат заново — а житель всё ещё первый: номер заявки он тоже получит сразу.
+  const state = { ...out.state, danger: out.state.draft?.hazard === 'yes' ? new Date().toISOString() : before.danger };
+  await saveDialog(db, row.id, state, clearPending);
   await enqueue(db, orgId, row.channel, row.chatId, out.replies);
-  row.state = out.state;
+  row.state = state;
 }
 
 /**
@@ -67,13 +70,14 @@ async function flush(db: PoolClient, orgId: string, actorId: string, row: Dialog
 async function warn(db: PoolClient, orgId: string, row: DialogRow, text: string) {
   const kind = detectHazard(normalize(text));
   if (!kind) return;
-  const state = stateOf(row);
+  const danger = new Date().toISOString();
+  const state = { ...stateOf(row), danger };
   const last = state.warned?.[kind];
-  if (last && Date.now() - Date.parse(last) < WARN_EVERY_MS) return;
-  state.warned = { ...state.warned, [kind]: new Date().toISOString() };
+  const again = last !== undefined && Date.now() - Date.parse(last) < WARN_EVERY_MS;
+  if (!again) state.warned = { ...state.warned, [kind]: danger };
   await saveDialog(db, row.id, state, false);
   row.state = state;
-  await enqueue(db, orgId, row.channel, row.chatId, [{ text: HAZARD_REPLIES[kind], buttons: [] }]);
+  if (!again) await enqueue(db, orgId, row.channel, row.chatId, [{ text: HAZARD_REPLIES[kind], buttons: [] }]);
 }
 
 function immediateInput(e: ChannelEvent, photos: boolean): Input | null {

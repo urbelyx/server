@@ -14,6 +14,9 @@ export interface DialogRow {
 
 const COLS = `id, channel, chat_id as "chatId", resident_id as "residentId", state, pending, pending_photos as "pendingPhotos"`;
 
+/** Полчаса после слов об опасности (state.danger) разговор d с этим жителем идёт раньше остальных: и разбор его слов, и ответы ему. */
+export const IN_DANGER = `coalesce(d.state->>'danger' > to_char(clock_timestamp() at time zone 'UTC' - interval '30 minutes', 'YYYY-MM-DD"T"HH24:MI:SS'), false)`;
+
 /** Событие уже было? Записывает новое и отвечает false; повтор — true. */
 export async function seenEvent(db: Queryable, orgId: string, channel: string, eventId: string): Promise<boolean> {
   const { rowCount } = await db.query(
@@ -43,10 +46,10 @@ export async function addPending(db: Queryable, id: string, text: string | null,
   );
 }
 
-/** Диалоги, где пауза прошла; занятые другим запросом пропускаются. */
+/** Диалоги, где пауза прошла, об опасности — первыми; занятые другим запросом пропускаются. */
 export async function dueDialogs(db: Queryable, limit: number): Promise<DialogRow[]> {
   const { rows } = await db.query<DialogRow>(
-    `select ${COLS} from channel.dialogs where process_after <= clock_timestamp() order by process_after limit $1 for update skip locked`,
+    `select ${COLS} from channel.dialogs d where process_after <= clock_timestamp() order by ${IN_DANGER} desc, process_after limit $1 for update skip locked`,
     [limit],
   );
   return rows;
