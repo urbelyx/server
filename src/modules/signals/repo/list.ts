@@ -1,6 +1,6 @@
 import type { Queryable } from '../../../db/pool.ts';
 import type { SignalKind } from '../../settings/index.ts';
-import { DANGERS_JSON, type DangerKind } from '../../tasks/index.ts';
+import { DANGERS_JSON, EMERGENCY_TASKS, type DangerKind } from '../../tasks/index.ts';
 
 export interface ListedSignal {
   id: string;
@@ -35,7 +35,8 @@ const RECIPIENTS = `coalesce((select json_agg(x order by x.step, x.name) from (
   from core.signal_recipients r join core.people p on p.id = r.person_id where r.signal_id = s.id order by r.person_id, r.round desc) x), '[]'::json) as recipients`;
 
 /** Функция, а не строка: заявки сами открывают сигналы, и при запуске ядра DANGERS_JSON здесь ещё не готов. */
-const select = () => `select s.id, s.kind, s.subject_id as "subjectId", s.task_id as "taskId", t.number::int as "taskNumber", t.title,
+const select = () => `with ${EMERGENCY_TASKS(`select e.subject_id from core.signals e where e.kind = 'emergency' and e.ended_at is null`)}
+  select s.id, s.kind, s.subject_id as "subjectId", s.task_id as "taskId", t.number::int as "taskNumber", t.title,
   t.address->>'text' as "addressText", t.assignee_id as "assigneeId", s.service_id as "serviceId", v.title as "serviceName",
   greatest(s.step, 0)::int as step, s.opened_at as "openedAt", case when s.ended_at is null then s.next_at end as "nextAt",
   case when s.accepted_by is not null then json_build_object('id', s.accepted_by, 'name', (select p.name from core.people p where p.id = s.accepted_by)) end as "acceptedBy",

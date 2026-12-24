@@ -1,5 +1,6 @@
 // Условия «по задаче идёт авария» — одни и те же для сигналов и для приёмки работы. t — задача, o — её организация.
 // Лежат здесь, а не в заявках: заявки сами открывают сигналы, и взаимная ссылка модулей не дала бы ядру запуститься.
+import { journalOf } from '../../db/journal-of.ts';
 
 /**
  * Авария длится, пока её не закончит человек: устранил, решил «не авария», закрыл или отменил заявку.
@@ -15,8 +16,8 @@ export const RESOLVED = (x = 't') => `exists (select 1 from core.signals z where
 /** Запись, пришедшая из внешней системы с опозданием больше суток, аварией «сейчас» не считается. */
 const fresh = (now: string) => `t.received_at > ${now} - interval '24 hours'`;
 /** Опасность дописал человек в уже созданную заявку: она случилась сейчас, сколько бы дней ни было самой заявке. */
-const added = (now: string) => `exists (select 1 from audit.journal j where j.object_type = 'task' and j.object_id = t.id::text
-  and j.action <> 'tasks.created' and j.details ? 'hazard' and j.created_at > ${now} - interval '24 hours')`;
+const added = (now: string) => `exists (select 1 from ${journalOf('task', 't.id')} j
+  where j.action <> 'tasks.created' and j.details ? 'hazard' and j.created_at > ${now} - interval '24 hours')`;
 
 /** Причина открыть аварийный сигнал. */
 export const OPENS = (now: string) =>

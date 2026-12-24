@@ -1,4 +1,5 @@
 // Аварийные заявки, сменившие службу: по журналу, чтобы не важно было, чем её сменили — передачей, видом работ или адресом.
+import { journalOf } from '../../../db/journal-of.ts';
 import type { Queryable } from '../../../db/pool.ts';
 import { lockSignal, type SignalRow } from './signals.ts';
 
@@ -19,11 +20,11 @@ export async function lockMoved(db: Queryable): Promise<Moved[]> {
        array_agg(distinct t.service_id) filter (where t.service_id::text = j.details->>'serviceId' and t.status in ('new', 'assigned', 'in_progress')) as "serviceIds"
      from core.signals s
      join core.tasks t on coalesce(t.emergency_group, t.id) = s.subject_id
-     join audit.journal j on j.object_type = 'task' and j.object_id = t.id::text
+     cross join lateral ${journalOf('task', 't.id')} j
      where s.kind = 'emergency' and s.ended_at is null and j.created_at > s.opened_at
        and j.action in ('tasks.transfer', 'tasks.classify', 'tasks.edit') and j.details->>'serviceId' <> j.details->>'fromServiceId'
-       and not exists (select 1 from audit.journal d where d.object_type = 'signal' and d.object_id = s.id::text
-         and d.action = 'signals.moved' and d.details->'entryIds' ? j.id::text)
+       and not exists (select 1 from ${journalOf('signal', 's.id')} d
+         where d.action = 'signals.moved' and d.details->'entryIds' ? j.id::text)
      group by s.id`);
   const list: Moved[] = [];
   for (const { id, ...r } of rows) {

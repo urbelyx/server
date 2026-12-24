@@ -1,4 +1,5 @@
 // Опасности аварии по журналу: что назвали и что из этого человек уже закончил. Отдельной таблицы нет.
+import { journalOf } from '../../../db/journal-of.ts';
 import type { Queryable } from '../../../db/pool.ts';
 import { EMERGENCY, type HazardKind } from '../../hazard/index.ts';
 
@@ -12,31 +13,37 @@ export const ABOUT_PEOPLE: HazardKind[] = ['trapped', 'medical', 'lift_trapped',
 
 /** Незаконченные опасности задачи x: последнее упоминание позже последнего решения человека (dangersEnded). */
 export const DANGERS = (x: string) => `(select k.kind, max(j.created_at) filter (where not j.details ? 'dangersEnded') as at
-  from audit.journal j cross join lateral jsonb_array_elements_text(case when j.details ? 'dangersEnded' then j.details->'dangersEnded'
+  from ${journalOf('task', `${x}.id`)} j cross join lateral jsonb_array_elements_text(case when j.details ? 'dangersEnded' then j.details->'dangersEnded'
     when j.details ? 'dangers' then j.details->'dangers' when j.details ? 'hazard' then jsonb_build_array(j.details->'hazard')
     else '["requests"]'::jsonb end) k(kind)
-  where j.object_type = 'task' and j.object_id = ${x}.id::text
-    and (j.details ?| array['dangersEnded', 'dangers', 'hazard'] or j.action = 'tasks.possible_emergency')
+  where j.details ?| array['dangersEnded', 'dangers', 'hazard'] or j.action = 'tasks.possible_emergency'
   group by k.kind having max(j.created_at) filter (where not j.details ? 'dangersEnded')
     > coalesce(max(j.created_at) filter (where j.details ? 'dangersEnded'), '-infinity'))`;
 
 const SUBJECT = (x: string) => `coalesce(${x}.emergency_group, ${x}.id)`;
 const OPEN = (x: string) => `${x}.status in ('new', 'assigned', 'in_progress')`;
 
+/**
+ * Заявки аварий одним проходом — начало запроса, где есть DANGERS_JSON или LISTED. Без него список сигналов
+ * перечитывал бы все заявки организации заново на каждую аварию. subjects — какие аварии.
+ */
+export const EMERGENCY_TASKS = (subjects: string) => `emergency_tasks as materialized (
+  select t.id, t.status, ${SUBJECT('t')} as subject from core.tasks t where ${SUBJECT('t')} in (${subjects}))`;
+
 /** О какой-нибудь заявке аварии опасность не называли ни разу: тогда «много обращений» — отдельная причина. */
-const PLAIN = (subject: string) => `exists (select 1 from core.tasks f where ${SUBJECT('f')} = ${subject} and f.status <> 'cancelled'
-  and not exists (select 1 from audit.journal e where e.object_type = 'task' and e.object_id = f.id::text and e.details ?| array['dangers', 'hazard']))`;
+const PLAIN = (subject: string) => `exists (select 1 from emergency_tasks f where f.subject = ${subject} and f.status <> 'cancelled'
+  and not exists (select 1 from ${journalOf('task', 'f.id')} e where e.details ?| array['dangers', 'hazard']))`;
 
 /** Опасности аварии для карточки сигнала. Время до миллисекунд — столько видно в ответе. */
 const LISTED = (subject: string) => `select d.kind, date_trunc('milliseconds', max(d.at)) as at
-  from core.tasks y cross join lateral ${DANGERS('y')} d
-  where ${SUBJECT('y')} = ${subject} and case when d.kind = 'requests' then ${PLAIN(subject)} else y.status <> 'cancelled' end
+  from emergency_tasks y cross join lateral ${DANGERS('y')} d
+  where y.subject = ${subject} and case when d.kind = 'requests' then ${PLAIN(subject)} else y.status <> 'cancelled' end
   group by d.kind`;
 
 export const DANGERS_JSON = (subject: string) => `coalesce((select json_agg(json_build_object('kind', l.kind, 'at', l.at)) from (${LISTED(subject)}) l), '[]'::json)`;
 
 export async function listedDangers(db: Queryable, subject: string): Promise<{ kind: DangerKind; at: Date }[]> {
-  const { rows } = await db.query<{ kind: DangerKind; at: Date }>(LISTED('$1::uuid'), [subject]);
+  const { rows } = await db.query<{ kind: DangerKind; at: Date }>(`with ${EMERGENCY_TASKS('$1::uuid')} ${LISTED('$1::uuid')}`, [subject]);
   return rows;
 }
 

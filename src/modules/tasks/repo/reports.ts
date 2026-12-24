@@ -1,4 +1,5 @@
 // Отчёты с телефона (core.task_reports): каждая версия — своя строка.
+import { journalOf } from '../../../db/journal-of.ts';
 import type { Queryable } from '../../../db/pool.ts';
 import { TURNED_OFF } from '../../people/index.ts';
 import type { Change, Seen } from '../service/report-content.ts';
@@ -60,11 +61,11 @@ const COLUMNS: Record<keyof Omit<ReportRow, 'superseded' | 'authorOffAt'>, strin
   decisionNote: 'decision_note',
 };
 const NEWER = 'exists (select 1 from core.task_reports n where n.chain_id = r.chain_id and n.revision > r.revision)';
-const OFF = `select 1 from audit.journal j where j.object_id = r.author_id::text and ${TURNED_OFF} and j.created_at >= r.received_at`;
+const OFF = `select 1 from ${journalOf('person', 'r.author_id')} j where ${TURNED_OFF} and j.created_at >= r.received_at`;
 const OFF_AT = `case when r.state <> 'submitted' then (select coalesce(
     min(j.created_at) filter (where j.created_at >= r.received_at and j.created_at <= coalesce(r.decided_at, 'infinity')),
     case when not p.active and r.decided_at is null then coalesce(max(j.created_at), r.received_at) end)
-  from core.people p left join audit.journal j on j.object_id = p.id::text and ${TURNED_OFF} where p.id = r.author_id group by p.active) end`;
+  from core.people p left join lateral ${journalOf('person', 'p.id')} j on ${TURNED_OFF} where p.id = r.author_id group by p.active) end`;
 const SELECT = `select ${Object.entries(COLUMNS).map(([k, c]) => `r.${c} as "${k}"`).join(', ')}, ${NEWER} as "superseded", ${OFF_AT} as "authorOffAt" from core.task_reports r`;
 
 export async function insertReport(db: Queryable, r: NewReport): Promise<void> {

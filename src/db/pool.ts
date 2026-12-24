@@ -7,8 +7,12 @@ export interface Queryable {
   ): Promise<pg.QueryResult<R>>;
 }
 
+/**
+ * Предварительная сборка запросов (JIT) выключена: наши запросы короткие, а на базе за год она сама занимала до секунды
+ * на каждый список сигналов и каждую фоновую проверку.
+ */
 export function createPool(databaseUrl: string): pg.Pool {
-  return new pg.Pool({ connectionString: databaseUrl, max: 10 });
+  return new pg.Pool({ connectionString: databaseUrl, max: 10, options: '-c jit=off' });
 }
 
 /** Выполнить действия от имени организации: правило строк базы видит только её данные. */

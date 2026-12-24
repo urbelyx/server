@@ -27,7 +27,7 @@ export { FIELD_WORK_JSON } from './repo/field-work.ts';
 export { giveContacts, type GivenContacts } from './service/referral.ts';
 export { taskForAction, taskToView } from './service/lookup.ts';
 export { dangerSaid, ensureNoDangerSaid, ensureNoEmergency, noticeDanger, saysDanger, type Danger } from './service/danger.ts';
-export { DANGERS_JSON, dangersByTask, listedDangers, setHazard, type DangerKind } from './repo/dangers.ts';
+export { DANGERS_JSON, dangersByTask, EMERGENCY_TASKS, listedDangers, setHazard, type DangerKind } from './repo/dangers.ts';
 export { reopenLinked, returnFromOutage } from './service/outage-link.ts';
 export { dangerInChat, lockForResident, recheckAddition } from './service/addition.ts';
 export { setResidentWaiting } from './repo/tasks.ts';
