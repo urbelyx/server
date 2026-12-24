@@ -26,13 +26,11 @@ async function heard(text: string, hint: Hint | null, state: DialogState = empty
 }
 
 describe('опасность не зависит от помощника (ИИ)', () => {
-  it('[4-G1] помощника нет, он ошибся или уверен, что это вопрос, спасибо или «всё в порядке»: опасность в заявке при любом ответе', async () => {
+  it.each(DANGER)('[4-G1] «%s»: помощника нет, он ошибся или уверен, что это вопрос, спасибо или «всё в порядке», а опасность в заявке при любом ответе', async (text) => {
     const lost: string[] = [];
-    for (const text of DANGER) {
-      for (const hint of HINTS) {
-        const { problem, hazard } = await heard(text, hint);
-        if (problem !== text || hazard !== 'yes') lost.push(`${text} / ${hint?.intent} / ${hint?.reference}`);
-      }
+    for (const hint of HINTS) {
+      const { problem, hazard } = await heard(text, hint);
+      if (problem !== text || hazard !== 'yes') lost.push(`${hint?.intent} / ${hint?.reference}`);
     }
     expect(lost).toEqual([]);
   });
