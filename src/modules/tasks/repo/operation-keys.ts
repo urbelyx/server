@@ -2,8 +2,14 @@ import type { Queryable } from '../../../db/pool.ts';
 
 export interface StoredOperation {
   personId: string;
+  /** Действие, предмет и отпечаток содержимого: `complete:<номер>#<sha256>`. */
   operation: string;
   response: unknown;
+}
+
+/** Очередь одинаковых ключей до конца транзакции: второй запрос дождётся ответа первого, а не выполнится рядом. */
+export async function lockOperation(db: Queryable, orgId: string, key: string): Promise<void> {
+  await db.query(`select pg_advisory_xact_lock(hashtextextended('operation:' || $1 || ':' || $2, 0))`, [orgId, key]);
 }
 
 export async function findOperation(db: Queryable, key: string): Promise<StoredOperation | null> {

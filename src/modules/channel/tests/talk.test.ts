@@ -92,6 +92,35 @@ describe('ответ на вопрос сотрудника', () => {
   });
 });
 
+describe('об опасности написали к завершённой заявке', () => {
+  it('новая заявка сразу, без вопросов; черновик о другом не теряется; следующие слова — в новую', async () => {
+    const p = withRequests(req(9, 'closed'));
+    const draft = (await talk(p, ['течёт кран'])).state;
+    const o = await talk(p, ['сильно пахнет газом'], { ...draft, step: 'note', talk: { number: 9, back: draft.step, until: soon() } });
+    expect(p.submitted).toHaveLength(1);
+    expect(p.submitted[0]!.draft).toMatchObject({ problem: 'сильно пахнет газом', kind: 'gas', house: { houseId: 'h1' }, flat: '7' });
+    expect(textOf(o)).toContain('Заявка №9 уже завершена');
+    expect(textOf(o)).toContain('№1');
+    expect(o.state.draft?.problem).toBe('течёт кран');
+    expect(o.state.ask?.number).toBe(1);
+  });
+
+  it('слова об опасности к оценке — и к оценке, и новой заявкой; обычные слова к закрытой заявке заявкой не становятся', async () => {
+    const p = withRequests(req(5, 'closed'));
+    await talk(p, ['[rate:5:1]', 'пахнет газом']);
+    expect(p.rated[0]!.comment).toBe('пахнет газом');
+    expect(p.submitted).toHaveLength(1);
+    await talk(p, ['спасибо большое'], { ...emptyState(), step: 'note', talk: { number: 5, back: 'idle', until: soon() } });
+    expect(p.submitted).toHaveLength(1);
+  });
+
+  it('дом в прежней заявке не определён — обычный приём, слова об опасности уже в черновике', async () => {
+    const p = withRequests({ ...req(5, 'closed'), addressText: 'где-то' });
+    const o = await talk(p, ['пахнет газом'], { ...emptyState(), step: 'note', talk: { number: 5, back: 'idle', until: soon() } });
+    expect(o.state).toMatchObject({ step: 'address', draft: { problem: 'пахнет газом', kind: 'gas', hazard: 'yes' } });
+  });
+});
+
 describe('фото', () => {
   it('без заявок — начинает новую и попадает в неё', async () => {
     const o = await talk(fakePorts(), [photo('p1'), 'течёт батарея Выдуманная 15 кв 7', '[nophone]', '[hz:no]']);

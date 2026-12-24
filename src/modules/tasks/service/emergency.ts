@@ -1,7 +1,18 @@
 import type { PoolClient } from 'pg';
 import { record } from '../../journal/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
-import { dissolveGroup, groupSize, houseRequests, lockHouse, markEmergency, raiseReports } from '../repo/emergency.ts';
+import { closeDispatch } from './dispatch.ts';
+import { dissolveGroup, groupSize, houseRequests, joinConfirmed, lockHouse, markEmergency, raiseReports } from '../repo/emergency.ts';
+
+async function recordJoined(db: PoolClient, orgId: string, actorId: string | null, id: string, group: string): Promise<void> {
+  await record(db, { orgId, actorId, action: 'tasks.emergency_joined', objectType: 'task', objectId: id, details: { group } });
+}
+
+/** Задаче указали вид работ: возможно, она о подтверждённой аварии этого дома. Дом уже занят вызывающим. */
+export async function joinAfterClassify(db: PoolClient, orgId: string, actorId: string, id: string, houseId: string): Promise<void> {
+  const group = await joinConfirmed(db, id, houseId);
+  if (group) await recordJoined(db, orgId, actorId, id, group);
+}
 
 /**
  * После новой задачи по дому: если обращений по этому дому в окне времени набралось не меньше порога
@@ -18,15 +29,24 @@ export async function checkEmergency(
   const at = Date.parse(t.receivedAt);
   const span = cfg.emergencyWindowMinutes * 60_000;
   await lockHouse(db, t.houseId);
-  const list = await houseRequests(db, t.houseId, new Date(at - span).toISOString(), new Date(at + span).toISOString());
+  const joined = await joinConfirmed(db, t.id, t.houseId);
+  if (joined) return recordJoined(db, orgId, actorId, t.id, joined);
+  const found = await houseRequests(db, t.houseId, new Date(at - span).toISOString(), new Date(at + span).toISOString());
+  // Подтверждённая авария живёт своей жизнью: обращение о другой поломке к ней не добавляется и ею не заслоняется.
+  const list = found.filter((x) => !x.confirmed);
   // Задача из домового чата — это сразу несколько жителей (reports), остальные считаются за одно обращение.
   const count = list.reduce((n, x) => n + x.reports, 0);
   if (count < cfg.emergencyThreshold) return;
   const existing = list.map((x) => x.group).find((g) => g !== null) ?? null;
   const group = await markEmergency(db, list.map((x) => x.id), existing);
   if (!group) return;
+  // Авария идёт своим порядком: предложения отзываются, заявка остаётся в очереди службы.
+  for (const x of list) await closeDispatch(db, orgId, actorId, x.id, 'emergency');
   const details = { group, count, houseId: t.houseId };
-  await record(db, { orgId, actorId, action: 'tasks.possible_emergency', objectType: 'task', objectId: t.id, details });
+  // Сигнал — по открытой задаче: само обращение могло прийти уже закрытым, а о закрытых уведомления не идут.
+  const open = list.filter((x) => x.open);
+  const about = open.find((x) => x.id === t.id) ?? open.at(-1);
+  await record(db, { orgId, actorId, action: 'tasks.possible_emergency', objectType: 'task', objectId: about?.id ?? t.id, details });
 }
 
 /** По задаче из домового чата написали ещё жители: пересчитать «возможную аварию». Дом блокируется первым, как у новых обращений. */

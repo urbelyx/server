@@ -1,11 +1,12 @@
-// Фоновые проверки ядра: подъём по срокам раз в минуту, уведомления раз в 10 секунд, чистка адресов входа
+// Фоновые проверки ядра: подъём по срокам раз в минуту, ответ на передачу между службами раз в 30 секунд, уведомления раз в 10 секунд, чистка адресов входа
 // и проверка привязок счетов жителей раз в час.
 // Пока прошлый запуск проверки не кончился, новый не начинается.
 import type pg from 'pg';
 import { runAuthCleanup } from '../modules/auth/index.ts';
 import { runAccountJobs, runHouseChatJobs, runPhotoCleanup } from '../modules/channel/index.ts';
 import { runPush, senderFromEnv } from '../modules/push/index.ts';
-import { runEscalation } from '../modules/tasks/index.ts';
+import { runSignals } from '../modules/signals/index.ts';
+import { runDispatch, runEscalation, runHandovers, runReportSweep } from '../modules/tasks/index.ts';
 
 type Job = { name: string; everyMs: number; run: (pool: pg.Pool) => Promise<unknown> };
 
@@ -14,6 +15,12 @@ export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) =
   const log = { warn: (m: string) => process.stderr.write(`${m}\n`) };
   const jobs: Job[] = [
     { name: 'escalation', everyMs: 60_000, run: (p) => runEscalation(p) },
+    { name: 'handovers', everyMs: 30_000, run: (p) => runHandovers(p) },
+    // Предложение заявок исполнителям; без галочки taskOffers организации делать нечего.
+    { name: 'dispatch', everyMs: 5_000, run: (p) => runDispatch(p) },
+    { name: 'task-reports', everyMs: 60_000, run: (p) => runReportSweep(p) },
+    // Сигналы идут и без уведомлений на телефон: их видно в панели и приложении.
+    { name: 'signals', everyMs: 5_000, run: (p) => runSignals(p, sender, log) },
     { name: 'auth-cleanup', everyMs: 3_600_000, run: (p) => runAuthCleanup(p) },
     // Привязки счетов жителей и напоминания о поверке (напоминания — только при двух галочках организации).
     { name: 'resident-accounts', everyMs: 3_600_000, run: (p) => runAccountJobs(p) },
