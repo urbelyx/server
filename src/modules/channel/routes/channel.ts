@@ -28,7 +28,7 @@ export async function channelRoutes(app: FastifyInstance, ctx: ModuleContext): P
   app.get<{ Querystring: { wait?: number; limit?: number } }>('/channel/outbox', opts('channelOutbox'), async (req) => {
     const me = req.principal!;
     if (!ctx.pool) throw new Error('База не подключена');
-    const items = await pollOutbox(ctx.pool, me.orgId, me.userId, req.query.wait ?? 0, req.query.limit ?? 20);
+    const items = await pollOutbox(ctx.pool, me.orgId, me.userId, req.query.wait ?? 0, req.query.limit ?? 20, () => req.raw.socket.destroyed);
     return { items };
   });
   app.post<{ Params: { messageId: string }; Body: Result }>('/channel/outbox/:messageId/result', opts('channelOutboxResult'), async (req, reply) => {

@@ -1,8 +1,11 @@
 // Очередь исходящих на настоящей базе: несколько чатов, одновременная выдача, порядок внутри диалога.
 // Регрессия 15.12: при двух и более сообщениях в выдаче сортировка падала (дата из базы приходила как Date).
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../../../app.ts';
 import { issueAgentKey } from '../../auth/index.ts';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
+import { pollOutbox } from '../service/outbox.ts';
 
 let t: TestDb;
 let bot: string;
@@ -15,6 +18,7 @@ const poll = async (limit = 20): Promise<Item[]> => {
   expect(r.status).toBe(200);
   return r.body.items;
 };
+const put = (chat: string) => t.admin.query(`insert into channel.outbox (org_id, channel, chat_id, text) values ($1, 'max', $2, $3)`, [orgId, chat, `${chat}:1`]);
 const ack = (id: string) => t.api.raw('POST', `/channel/outbox/${id}/result`, { ok: true }, bot);
 
 beforeAll(async () => {
@@ -71,5 +75,28 @@ describe.skipIf(!url)('очередь исходящих', () => {
     expect(first.map((m) => m.text)).toEqual(['chat-x:1', 'chat-y:1']);
     await ack(first.find((m) => m.chatId === 'chat-y')!.id);
     expect((await poll()).map((m) => m.text)).toEqual(['chat-y:2']);
+  });
+});
+
+describe.skipIf(!url)('бот перезапускается', () => {
+  it('пока ждал сообщений: прежнему ожиданию ничего не выдаётся, новый запуск получает ответ жителю сразу, а не через две минуты', async () => {
+    const app = buildApp({ pool: t.appPool, rateLimits: { perMinute: 0, loginPerMinute: 0 } });
+    const base = await app.listen({ host: '127.0.0.1', port: 0 });
+    const restart = new AbortController();
+    const left = fetch(`${base}/channel/outbox?wait=5&limit=20`, { headers: { authorization: `Bearer ${bot}` }, signal: restart.signal }).catch(() => 'ушёл');
+    await sleep(300);
+    restart.abort();
+    expect(await left).toBe('ушёл');
+    await put('chat-z');
+    await sleep(1500); // прежнее ожидание смотрит в очередь раз в секунду
+    expect((await poll()).map((m) => m.text)).toEqual(['chat-z:1']);
+    await app.close();
+  });
+
+  it('пока ядро выбирало сообщения: выдача отменяется', async () => {
+    await put('chat-w');
+    let looked = 0;
+    expect(await pollOutbox(t.appPool, orgId, orgId, 0, 20, () => ++looked > 1)).toEqual([]);
+    expect((await poll()).map((m) => m.text)).toEqual(['chat-w:1']);
   });
 });
