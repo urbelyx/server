@@ -7,11 +7,12 @@ import { saveResult } from '../repo/field-work.ts';
 import { updateReport, WAITING, type ReportRow } from '../repo/reports.ts';
 import { updateTask, type Task } from '../repo/tasks.ts';
 import { canView } from './access.ts';
-import { ensureNoEmergency } from './actions.ts';
+import { ensureNoEmergency } from './danger.ts';
 import { acceptedAs } from '../../services/index.ts';
 import { closeDispatch } from './dispatch.ts';
 import { ensureMayAccept, isInterested, mayReview } from './acceptors.ts';
 import { keepReportNote } from './notes.ts';
+import { reportDanger } from './report-danger.ts';
 import { log, noteOf, photosComplete } from './report-flow.ts';
 import { askReviewers, stopAsking } from './report-signals.ts';
 import { currentWorkStarted, viewOne } from './report-view.ts';
@@ -19,8 +20,8 @@ import { lockReport } from './reports.ts';
 
 const OPEN = ['new', 'assigned', 'in_progress', 'done'];
 
-async function lockForReview(db: PoolClient, me: Principal, id: string) {
-  const found = await lockReport(db, id);
+async function lockForReview(db: PoolClient, me: Principal, id: string, said?: string) {
+  const found = await lockReport(db, id, said);
   if (!canView(me, found.task)) throw notFound();
   if (!WAITING.includes(found.report.state)) throw conflict('По этому отчёту решение уже есть', 'bad_state');
   return found;
@@ -43,10 +44,11 @@ export async function takeOver(db: PoolClient, me: Principal, id: string) {
 }
 
 export async function addOpinion(db: PoolClient, me: Principal, id: string, text: string) {
-  const { task, report } = await lockForReview(db, me, id);
+  const { task, report } = await lockForReview(db, me, id, text);
   ensureReviewer(me, task, report);
   await updateReport(db, id, { opinion: text.trim(), opinionBy: me.userId, opinionAt: new Date().toISOString() });
-  await log(db, report, me.userId, 'opinion');
+  const danger = await reportDanger(db, { orgId: me.orgId, actorId: me.userId }, task, text);
+  await log(db, report, me.userId, 'opinion', { ...(danger ?? {}) });
   return viewOne(db, me, id);
 }
 
@@ -94,10 +96,11 @@ export async function accept(db: PoolClient, me: Principal, id: string, choice?:
 }
 
 export async function reject(db: PoolClient, me: Principal, id: string, reason: string) {
-  const { task, report } = await lockForReview(db, me, id);
+  const { task, report } = await lockForReview(db, me, id, reason);
   ensureMayAccept(me, { ...task, authorId: report.authorId });
   await updateReport(db, id, { state: 'rejected', decidedBy: me.userId, decidedAt: new Date().toISOString(), decisionNote: reason.trim() });
-  await log(db, report, me.userId, 'rejected', { as: await acceptedAs(db, me, task.serviceId) });
+  const danger = await reportDanger(db, { orgId: me.orgId, actorId: me.userId }, task, reason);
+  await log(db, report, me.userId, 'rejected', { as: await acceptedAs(db, me, task.serviceId), ...(danger ?? {}) });
   await stopAsking(db, 'report_confirm', id, 'rejected');
   await stopAsking(db, 'report_review', id, 'rejected');
   return viewOne(db, me, id);

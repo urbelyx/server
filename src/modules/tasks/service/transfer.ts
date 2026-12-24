@@ -10,7 +10,7 @@ import { ensure } from './access.ts';
 import { deliveryOf } from './deliver.ts';
 import { restartDispatch } from './dispatch.ts';
 import { isUrgent } from './dispatch-rules.ts';
-import { newDanger, raiseDanger } from './danger.ts';
+import { noticeDanger } from './danger.ts';
 import { checkTriage } from './triage.ts';
 import { dueAt, statusRu } from './rules.ts';
 
@@ -40,14 +40,13 @@ export async function transfer(db: PoolClient, me: Principal, id: string, input:
   if (input.workTypeId && !wt) throw badRequest('Вид работ не найден');
   if (service.id === task.serviceId && !wt) throw conflict('Задача уже в этой службе', 'same_service');
   const d = await deliveryOf(db, service);
-  const danger = wt ? await newDanger(db, task, { title: wt.title }) : null;
+  const danger = await noticeDanger(db, task, { title: wt?.title, said: input.reason });
   await repo.setTransfer(db, id, {
     serviceId: service.id, workTypeId: wt?.id ?? task.workTypeId, title: wt ? wt.title : task.title,
     dueAt: wt ? dueAt(new Date(task.receivedAt), wt.dueMinutes) : task.dueAt, ...d, reason: input.reason,
   });
-  if (danger) await raiseDanger(db, task, danger);
   const details = {
-    ...(danger ? { hazard: danger } : {}), from: task.status, to: d.status, fromServiceId: task.serviceId, serviceId: service.id, assigneeId: d.assigneeId,
+    ...(danger ?? {}), from: task.status, to: d.status, fromServiceId: task.serviceId, serviceId: service.id, assigneeId: d.assigneeId,
     workTypeId: wt?.id ?? null, ...(d.dispatch ? { dispatch: true } : {}),
   };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.transfer', objectType: 'task', objectId: id, details });

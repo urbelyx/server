@@ -8,7 +8,7 @@ import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
-import { newDanger, raiseDanger } from './danger.ts';
+import { noticeDanger } from './danger.ts';
 import { joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { resolveService } from './insert.ts';
 import { deliveryOf } from './deliver.ts';
@@ -66,9 +66,8 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
   if (!changes.length) return task;
   const moved = (address.houseId ?? null) !== (task.address.houseId ?? null);
   const serviceId = moved ? await serviceAfterMove(db, task, address.houseId ?? null) : null;
-  const danger = await newDanger(db, task, { description });
+  const danger = description !== task.description ? await noticeDanger(db, task, { description }) : null;
   await repo.setTextFields(db, id, address, description);
-  if (danger) await raiseDanger(db, task, danger);
   let assigneeId: string | null = null;
   if (serviceId) {
     const service = await resolveService(db, null, serviceId, null);
@@ -80,9 +79,7 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
     // Другой дом — другая работа: согласившийся на прежний адрес должен решить заново. Квартира и текст подбор не меняют.
     await restartDispatch(db, me.orgId, me.userId, id, true);
   }
-  const details = {
-    changes, ...(danger ? { hazard: danger } : {}), ...(serviceId ? { fromServiceId: task.serviceId, serviceId, assigneeId } : {}),
-  };
+  const details = { changes, ...(danger ?? {}), ...(serviceId ? { fromServiceId: task.serviceId, serviceId, assigneeId } : {}) };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });
   if (danger && !moved && task.address.houseId) await joinAfterClassify(db, me.orgId, me.userId, id, task.address.houseId);
   return (await repo.getTask(db, id))!;
