@@ -45,7 +45,7 @@ export async function houseRequests(
     `select id, case when ${RESOLVED('core.tasks')} or (${KNOWN('core.tasks')} and not ${UNDER_WAY('core.tasks')}) then null else emergency_group end as "group", reports, status in ('new', 'assigned', 'in_progress') as open,
        ${CONFIRMED('core.tasks')} as confirmed from core.tasks
      where house_id = $1::uuid and received_at between $2 and $3 and status <> 'cancelled' and not quiet and outage_link is null and ${IS_REQUEST}
-     order by received_at, id for update`,
+     order by received_at, id for no key update`,
     [houseId, from, to],
   );
   return rows;
@@ -83,13 +83,15 @@ async function holdHouseSignals(db: Queryable, taskId: string, houseId: string):
 /**
  * Присоединить задачу к подтверждённой аварии этого дома с тем же видом работ. Работа по ней уже идёт, поэтому
  * новое обращение никого не будит. Сколько прошло времени, не важно: авария идёт, пока в работе хоть одна её задача.
+ * Задача уже в группе — чужих строк не занимаем: их сигнал не занят (holdHouseSignals), и встречное решение по нему ждало бы нас, а мы его.
  */
 export async function joinConfirmed(db: Queryable, taskId: string, houseId: string): Promise<string | null> {
   await holdHouseSignals(db, taskId, houseId);
   const { rows } = await db.query<{ group: string }>(
     `with a as (
        select coalesce(x.emergency_group, x.id) as id from core.tasks x join core.tasks n on n.id = $1
-       where x.house_id = $2 and x.id <> $1 and x.work_type_id = n.work_type_id and ${SAME_DANGER} and ${CONFIRMED('x')} order by x.received_at limit 1),
+       where x.house_id = $2 and x.id <> $1 and n.emergency_group is null and not n.quiet
+         and x.work_type_id = n.work_type_id and ${SAME_DANGER} and ${CONFIRMED('x')} order by x.received_at limit 1),
      first as (update core.tasks set emergency_group = a.id from a where core.tasks.id = a.id and emergency_group is null)
      update core.tasks t set emergency_group = a.id, updated_at = now() from a
      where t.id = $1 and t.emergency_group is null and not t.quiet returning a.id as "group"`, [taskId, houseId]);

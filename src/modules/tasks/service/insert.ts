@@ -7,7 +7,7 @@ import { record } from '../../journal/index.ts';
 import { getDefaultService, getService, type Service } from '../../services/index.ts';
 import type { WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
-import { checkEmergency } from './emergency.ts';
+import { checkEmergency, lockHousesForRecheck } from './emergency.ts';
 import { deliveryOf } from './deliver.ts';
 import { restartDispatch } from './dispatch.ts';
 import type { Delivery } from './rules.ts';
@@ -78,6 +78,8 @@ export interface Planned {
   ownWork?: boolean;
   /** Опасность, о которой сообщил сам житель; признаки в тексте ядро находит само. */
   hazard?: HazardKind | null;
+  /** Опасности прежней заявки, которую эта продолжает: из текста они могут быть и не видны. */
+  dangers?: HazardKind[];
   /** Обращение, каким оно пришло; не указано — описание и заголовок. */
   originalText?: string | null;
   originalTopic?: string | null;
@@ -86,7 +88,8 @@ export interface Planned {
 /** Признаки опасности в обращении, от самой опасной. Работа, которую организация выдала сама, обращением не считается. */
 function dangersOf(p: Planned): HazardKind[] {
   if (p.ownWork || p.finalStatus) return [];
-  const found: HazardKind[] = [p.originalText ?? p.description, p.originalTopic ?? p.title].flatMap((t) => detectHazards(normalize(t)));
+  const said = [p.originalText ?? p.description, p.originalTopic ?? p.title].flatMap((t) => detectHazards(normalize(t)));
+  const found: HazardKind[] = [...said, ...(p.dangers ?? [])];
   if (!found.length && p.hazard) return [p.hazard];
   return HAZARD_ORDER.filter((k) => found.includes(k));
 }
@@ -109,6 +112,10 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   const hazard = dangers[0] ?? null;
   // Признак опасности — аварийный порядок: заявка в очереди службы, людей зовёт сигнал, подбора нет.
   const dispatch = d.dispatch && !hazard;
+  // Обращения об известном отключении сами по себе «возможную аварию» не создают. Дом занимается раньше, чем заявка получает
+  // номер: счётчик один на организацию, и занявший его первым ждал бы дом у того, кто ждёт номер.
+  const counted = houseId !== null && !p.ownWork && !p.outage;
+  if (counted) await lockHousesForRecheck(db, [houseId]);
   const id = await repo
     .insertTask(db, orgId, {
       workTypeId: p.workTypeId, title: p.title, description: p.description, address: p.address,
@@ -124,7 +131,6 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
   if (dispatch) await restartDispatch(db, orgId, actorId, id, true);
-  // Обращения об известном отключении сами по себе «возможную аварию» не создают.
-  if (houseId && !p.ownWork && !p.outage) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
+  if (counted) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
   return id;
 }

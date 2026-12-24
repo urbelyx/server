@@ -3,7 +3,7 @@
 import type { PoolClient } from 'pg';
 import { staffStart } from '../../auth/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
-import { addPending, dueDialogs, lockDialog, saveDialog, seenEvent, type DialogRow } from '../repo/dialogs.ts';
+import { addPending, dueDialog, lockDialog, saveDialog, seenEvent, type DialogRow } from '../repo/dialogs.ts';
 import { enqueue } from '../repo/outbox.ts';
 import { photosOfEvent } from '../repo/photos.ts';
 import { getResident, updateResident, upsertResident } from '../repo/residents.ts';
@@ -113,12 +113,12 @@ export async function acceptEvent(db: PoolClient, orgId: string, actorId: string
   return { accepted: true, duplicate: false };
 }
 
-/** Разобрать диалоги, где пауза прошла. Возвращает, сколько разобрано. */
-export async function processDue(db: PoolClient, orgId: string, actorId: string, limit = 20): Promise<number> {
-  const rows = await dueDialogs(db, limit);
-  for (const row of rows) {
-    if (row.pending.length > 0 || row.pendingPhotos.length > 0) await flush(db, orgId, actorId, row, true);
-    else await saveDialog(db, row.id, stateOf(row), true);
-  }
-  return rows.length;
+/** Разобрать один диалог, где пауза прошла. found узнаёт его номер до разбора: при сбое видно, чей он. false — таких нет. */
+export async function processNext(db: PoolClient, orgId: string, actorId: string, found: (dialogId: string) => void): Promise<boolean> {
+  const row = await dueDialog(db);
+  if (!row) return false;
+  found(row.id);
+  if (row.pending.length > 0 || row.pendingPhotos.length > 0) await flush(db, orgId, actorId, row, true);
+  else await saveDialog(db, row.id, stateOf(row), true);
+  return true;
 }

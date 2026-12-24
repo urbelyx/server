@@ -11,6 +11,9 @@ export function createPool(databaseUrl: string): pg.Pool {
   return new pg.Pool({ connectionString: databaseUrl, max: 10 });
 }
 
+/** База прервала одно из двух встречных действий (взаимная блокировка). Сами данные верны: то же самое со второго раза проходит. */
+export const interrupted = (err: unknown): boolean => ['40P01', '40001', '55P03'].includes((err as { code?: string })?.code ?? '');
+
 /** Выполнить действия от имени организации: правило строк базы видит только её данные. */
 export async function withOrg<T>(pool: pg.Pool, orgId: string, fn: (db: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
@@ -25,5 +28,21 @@ export async function withOrg<T>(pool: pg.Pool, orgId: string, fn: (db: pg.PoolC
     throw err;
   } finally {
     client.release();
+  }
+}
+
+const TRIES = 3;
+
+/**
+ * То же, но прерванное базой повторяется целиком: иначе человек получил бы «ошибку сервера» только за то, что сосед в ту же секунду
+ * нажал свою кнопку. Для работы, которая меняет одну базу: отправленное наружу повторилось бы.
+ */
+export async function withOrgRetry<T>(pool: pg.Pool, orgId: string, fn: (db: pg.PoolClient) => Promise<T>): Promise<T> {
+  for (let left = TRIES; ; left -= 1) {
+    try {
+      return await withOrg(pool, orgId, fn);
+    } catch (err) {
+      if (left <= 1 || !interrupted(err)) throw err;
+    }
   }
 }

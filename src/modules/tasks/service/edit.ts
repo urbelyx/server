@@ -12,6 +12,7 @@ import { bothDangers, dangerMoved, noticeDanger } from './danger.ts';
 import { checkEmergency, joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { closeOpen, type Who } from './handover-note.ts';
 import { placeFor, type Place } from './insert.ts';
+import { raiseLeftBehind } from './left-behind.ts';
 import { deliveryOf } from './deliver.ts';
 import { restartDispatch } from './dispatch.ts';
 import { isUrgent } from './dispatch-rules.ts';
@@ -112,6 +113,8 @@ export async function applyEdit(
   };
   await record(db, { orgId: by.orgId, actorId: by.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });
   if (!waiting) await countAtHouse(db, by, { ...task, address }, moved, danger !== null);
+  const left = moved ? houseOf(task.address) : null;
+  if (left) await raiseLeftBehind(db, by, task, left);
 }
 
 /** Обращение теперь об этом доме: там могла уже идти авария или как раз набралось обращений на «возможную». Дом занят. */

@@ -1,5 +1,6 @@
 // Общий разбор пачки: по записи, каждая в своей точке отката, итог в форме BatchResult договора.
 import type { PoolClient } from 'pg';
+import { interrupted } from '../../../db/pool.ts';
 import { HttpError } from '../../../http/errors.ts';
 import { checkItem } from './validate.ts';
 
@@ -27,19 +28,19 @@ export interface BatchMeta {
 export const fullMark = (m: BatchMeta): string => m.cursor ?? m.readAt;
 
 const pgCode = (err: unknown) => (err as { code?: string })?.code;
-/** База прервала запись из-за встречного действия (взаимная блокировка), сами данные верны. */
-const interrupted = (err: unknown) => ['40P01', '40001', '55P03'].includes(pgCode(err) ?? '');
 
+/**
+ * Запись, прерванную базой из-за встречного действия, отклонять нельзя: агент её повторно не пришлёт, и обращение пропало бы.
+ * Повторяется вся пачка (inOrg): дома и номера заявок, занятые прежними записями, иначе остались бы за ней.
+ */
 function reason(err: unknown): { code: string; message: string } {
   if (err instanceof HttpError) return { code: err.code, message: err.message };
   if (pgCode(err) && !interrupted(err)) return { code: 'invalid', message: `Запись не принята базой (${pgCode(err)})` };
   throw err;
 }
 
-const TRIES = 3;
-
-/** Одна запись в своей точке отката. Прерванную базой пробуем ещё: отклонённую агент повторно не пришлёт, и обращение пропало бы. */
-async function inSavepoint(db: PoolClient, apply: () => Promise<Outcome>, tries = TRIES): Promise<Outcome> {
+/** Одна запись в своей точке отката. */
+async function inSavepoint(db: PoolClient, apply: () => Promise<Outcome>): Promise<Outcome> {
   await db.query('savepoint item');
   try {
     const outcome = await apply();
@@ -47,9 +48,8 @@ async function inSavepoint(db: PoolClient, apply: () => Promise<Outcome>, tries 
     return outcome;
   } catch (err) {
     await db.query('rollback to savepoint item');
-    if (!interrupted(err) || tries <= 1) throw err;
+    throw err;
   }
-  return inSavepoint(db, apply, tries - 1);
 }
 
 /**

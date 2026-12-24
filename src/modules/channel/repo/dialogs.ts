@@ -43,13 +43,18 @@ export async function addPending(db: Queryable, id: string, text: string | null,
   );
 }
 
-/** Диалоги, где пауза прошла; занятые другим запросом пропускаются. */
-export async function dueDialogs(db: Queryable, limit: number): Promise<DialogRow[]> {
+/** Диалог, где пауза прошла раньше других; занятые другим запросом пропускаются. */
+export async function dueDialog(db: Queryable): Promise<DialogRow | null> {
   const { rows } = await db.query<DialogRow>(
-    `select ${COLS} from channel.dialogs where process_after <= clock_timestamp() order by process_after limit $1 for update skip locked`,
-    [limit],
-  );
-  return rows;
+    `select ${COLS} from channel.dialogs where process_after <= clock_timestamp() order by process_after limit 1 for update skip locked`);
+  return rows[0] ?? null;
+}
+
+/** Разобрать не вышло: вернуться к диалогу позже. Сообщения жителя остаются ждать разбора. */
+export async function postponeDialog(db: Queryable, id: string, ms: number): Promise<void> {
+  await db.query(
+    `update channel.dialogs set process_after = clock_timestamp() + make_interval(secs => $2::float / 1000) where id = $1 and process_after is not null`,
+    [id, ms]);
 }
 
 export async function saveDialog(db: Queryable, id: string, state: DialogState, clearPending: boolean): Promise<void> {

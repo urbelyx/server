@@ -60,6 +60,11 @@ async function openEmergencies(db: Queryable, at: string): Promise<void> {
      on conflict do nothing`, [at]);
 }
 
+/** Живые сигналы об авариях — сразу все и по порядку номеров, как у нового обращения (holdHouseSignals): иначе один ждёт другого по кругу. */
+async function holdEmergencies(db: Queryable): Promise<void> {
+  await db.query(`select 1 from core.signals where kind = 'emergency' and ended_at is null order by id for no key update`);
+}
+
 async function closeGone(db: Queryable, at: string): Promise<void> {
   const kinds = { ...Object.fromEntries(Object.entries(CAUSES).map(([k, c]) => [k, c.holds])), ...OUTSIDE };
   for (const [kind, holds] of Object.entries(kinds)) {
@@ -108,6 +113,7 @@ async function followGroups(db: Queryable): Promise<void> {
 
 export async function sweep(db: Queryable, now: Date): Promise<void> {
   const at = now.toISOString();
+  await holdEmergencies(db);
   await closeGone(db, at);
   await followService(db, at);
   await followGroups(db);
