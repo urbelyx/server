@@ -68,6 +68,9 @@ describe.skipIf(!url)('4: авария, правка дома и «Авария 
 });
 
 describe.skipIf(!url)('4: после «Авария устранена»', () => {
+});
+
+describe.skipIf(!url)('4: счёт обращений и исправленный дом', () => {
   it('[4-A10] после «Авария устранена» обращение вошло в новую «возможную аварию», но ему сразу исправили дом — в аварии прежнего дома его нет', async () => {
     const { emergencyThreshold } = (await k.call('admin', 'GET', '/settings')).body;
     const [x, y] = [await house(), await house()];
