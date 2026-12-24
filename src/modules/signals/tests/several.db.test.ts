@@ -132,6 +132,14 @@ describe.skipIf(!url)('слова исполнителя и причины', () 
     expect(await live(id)).toBe(false);
   });
 
+  it('[3-D2] в отчёте «устранена на 1 этаже, на 3 этаже запах» — новое упоминание: по прежней карточке не закончить', async () => {
+    const id = await work('Пахнет газом');
+    await k.run();
+    const old = await k.card(id);
+    await post('worker', `/tasks/${id}/complete`, { note: 'Утечка газа устранена на 1 этаже, на 3 этаже запах' });
+    expect((await post('duty', `/signals/${old.id}/resolve`, { dangerAt: old.dangerAt })).body.code).toBe('new_danger');
+  });
+
   it('причина передачи с опасностью — сигнал', async () => {
     const id = await call('Капает кран');
     expect((await post('chief', `/tasks/${id}/transfer`, { serviceId: k.ids.desk, reason: 'Житель говорит, пахнет газом' })).status).toBe(403);

@@ -32,12 +32,22 @@ function finished(sentence: string, all: string): Set<HazardKind> {
   return over;
 }
 
+/** Опасность назвали законченной, но в других словах её признак остался: «устранена на 1 этаже, на 3 этаже запах». */
+function remaining(sentence: string, over: Set<HazardKind>): HazardKind[] {
+  const left = w.FINISHED.filter((f) => over.has(f.kind)).filter(({ noun, absent, sign }) => sentence.split(w.CLAUSES).some((c) => {
+    const rest = [...noun, ...(absent ? [absent] : [])].reduce((t, re) => t.replace(re, ' '), normalize(c));
+    return sign.test(rest) && !w.SETTLED.test(rest);
+  }));
+  return left.map((f) => f.kind);
+}
+
 /** Виды опасности в предложении. known — о чём по заявке уже говорили: тогда и «снова пахнет» без слова «газ» понятно. */
 function kindsIn(sentence: string, all: string, known: HazardKind[]): HazardKind[] {
   const n = normalize(sentence);
   const over = finished(sentence, all);
   const back = w.AGAIN.test(n) && !w.DENIED.test(n) ? known.filter((k) => w.SIGNS[k]?.test(n)) : [];
-  return ordered([...detectHazards(n).filter((k) => !over.has(k)), ...back]);
+  const overAll = new Set(sentencesOf(all).flatMap((s) => [...finished(s, all)]));
+  return ordered([...detectHazards(n).filter((k) => !over.has(k)), ...back, ...remaining(sentence, overAll)]);
 }
 
 interface Unit {
