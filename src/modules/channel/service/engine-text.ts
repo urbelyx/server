@@ -4,9 +4,10 @@ import { bareFlat, COMMON_PLACE } from './address.ts';
 import { onAccountButton, onAccountText } from './account-engine.ts';
 import { referenceList } from './engine-buttons.ts';
 import { hintHazard, hintIntent, hintKind, hintReference, hintRefines, hintSaysProblem, hintSaysQuestion } from './engine-hint.ts';
+import { faultBeside } from './fault-beside.ts';
 import { advance } from './flow.ts';
 import { intentOf, type Intent } from './intent.ts';
-import { looksLikeProblem, problemKind } from './problem.ts';
+import { looksLikeProblem, problemKind, type ProblemKind } from './problem.ts';
 import { humanReply, openRequests } from './talk-replies.ts';
 import { menu, myRequests, otherCityReply, reply, T, topicButtons } from './replies.ts';
 import { looksLikeQuestion, normalize } from './text.ts';
@@ -17,6 +18,17 @@ const BUTTON_STEPS = new Set<DialogState['step']>(['hazard', 'house_choice', 'co
 
 /** Темы справки, которые важнее заявки даже без вопроса: этим занимаются другие организации или абонентский отдел. */
 const REFERENCE_FIRST = new Set(['intercom', 'garbage', 'billing', 'recalculation', 'meter_readings', 'documents', 'capremont']);
+
+/** Темы про отключения: справка не знает адреса, поэтому жалоба рядом с вопросом — всегда заявка (владелец, 23.12.2026). */
+const OUTAGE_TOPICS = new Set(['water_outage', 'heating_season']);
+const RESOURCE_KINDS = new Set<ProblemKind | null>(['no_water', 'no_hot_water', 'no_heating', 'weak_heating', 'no_electricity']);
+const ASKS_WHEN = /(?:когда|до\s+скольки|скоро\s+ли).{0,40}(?:дадут|включ|подключ|появ|будет|верн|восстанов)|как\s+долго|надолго/u;
+
+/** Первый вопрос заявки с пояснением перед ним в том же сообщении. */
+function introduce(out: Outcome, intro: string): Outcome {
+  const ask = out.replies.at(-1)!;
+  return { ...out, replies: [...out.replies.slice(0, -1), { ...ask, text: `${intro}\n\n${ask.text}` }] };
+}
 
 async function emergencyText(ports: Ports): Promise<string> {
   return (await ports.topic('emergency_phones'))?.text ?? T.urgent;
@@ -62,9 +74,9 @@ function merge(d: Draft, p: Parsed, step: DialogState['step'], hint: Hint | null
   if (p.phone) out.phone = p.phone;
   const rest = normalize(p.rest);
   const words = rest.split(' ').filter(Boolean).length;
-  // На шаге «что случилось» подходит любой текст; на других шагах — только похожий на неисправность (не адрес с опечаткой).
-  const detail = intentOf(rest) === null
-    && (step === 'problem' || step === 'idle' ? words >= 1 : looksLikeProblem(rest) || words >= 5 || (hintSaysProblem(hint) && words >= 2));
+  // На шаге «что случилось» и рядом с вопросом об отключении подходит любой текст; на других шагах — только похожий на неисправность (не адрес с опечаткой).
+  const detail = (intentOf(rest) === null || faultBeside(p.rest, null))
+    && (step === 'problem' || step === 'idle' || step === 'outage_scale' ? words >= 1 : looksLikeProblem(rest) || words >= 5 || (hintSaysProblem(hint) && words >= 2));
   if (detail) out.problem = out.problem ? `${out.problem}. ${p.rest}` : p.rest;
   if (out.problem) {
     // Правила главнее; помощник — только если правила вид не определили или если он уверенно уточняет вид правил.
@@ -86,11 +98,20 @@ async function withoutDraft(ports: Ports, state: DialogState, resident: Resident
   // Помощник уверенно видит вопрос, а правила — лишь слова-приметы без вида неисправности: это вопрос, не заявка.
   const aiQuestion = hintSaysQuestion(hint) && problemKind(n) === null;
   const problem = (looksLikeProblem(n) && !aiQuestion) || hintSaysProblem(hint);
-  if (ref && (looksLikeQuestion(raw) || aiQuestion || !problem || REFERENCE_FIRST.has(ref.code))) {
-    return { state, replies: [reply(ref.answer.text, ...topicButtons(ref.answer.buttons))] };
+  const asked = looksLikeQuestion(raw) || aiQuestion;
+  const outage = ref !== null && OUTAGE_TOPICS.has(ref.code);
+  if (ref && (asked || !problem || outage || REFERENCE_FIRST.has(ref.code))) {
+    const fault = faultBeside(p.rest || raw, ref.code, hint) || (outage && problem && !asked);
+    if (!fault) return { state, replies: [reply(ref.answer.text, ...topicButtons(ref.answer.buttons))] };
+    // И вопрос, и неисправность: ответ справки и сразу заявка. Кнопок у ответа нет — бот ждёт следующий шаг заявки.
+    return introduce(advance({ ...state, draft: merge(emptyDraft(), p, 'problem', hint) }, resident, [reply(ref.answer.text)]), T.faultToo);
   }
-  if (problem || p.houses.length > 0) return advance({ ...state, draft: merge(emptyDraft(), p, 'problem', hint) }, resident);
-  if (looksLikeQuestion(raw) || aiQuestion) {
+  if (problem || p.houses.length > 0) {
+    const draft = merge(emptyDraft(), p, 'problem', hint);
+    const out = advance({ ...state, draft }, resident);
+    return ASKS_WHEN.test(n) && RESOURCE_KINDS.has(draft.kind) ? introduce(out, draft.house ? T.noTerm : T.termByAddress) : out;
+  }
+  if (asked) {
     const fallback = await ports.topic('fallback');
     return { state, replies: [fallback ? reply(fallback.text, ...topicButtons(fallback.buttons)) : T.noAnswer] };
   }
@@ -116,6 +137,12 @@ async function accountText(ports: Ports, state: DialogState, resident: Resident,
   return MY_ACCOUNT.test(n) ? onAccountButton(ports, state, resident, 'acc') : null;
 }
 
+/** «Батарея течёт, когда придёт мастер?», «прорвало трубу, позовите диспетчера»: заявок в работе нет — это новая неисправность. */
+async function faultFirst(ports: Ports, state: DialogState, intent: Intent, raw: string): Promise<boolean> {
+  if (state.draft || (intent !== 'status' && intent !== 'human') || !faultBeside(raw, null)) return false;
+  return openRequests(await ports.myRequests()).length === 0;
+}
+
 export async function onText(ports: Ports, state: DialogState, resident: Resident, raw: string, hint: Hint | null = null): Promise<Outcome> {
   const n = normalize(raw);
   const acc = await accountText(ports, state, resident, raw, n);
@@ -124,7 +151,7 @@ export async function onText(ports: Ports, state: DialogState, resident: Residen
   if (answered) return advance({ ...state, draft: answered }, resident);
   // Короткие намерения — по правилам; помощник — только если правила не узнали и это не жалоба по правилам.
   const intent = intentOf(n) ?? (looksLikeProblem(n) ? null : hintIntent(hint));
-  if (intent && intent !== 'yes' && intent !== 'no' && intent !== 'dont_know') {
+  if (intent && intent !== 'yes' && intent !== 'no' && intent !== 'dont_know' && !(await faultFirst(ports, state, intent, raw))) {
     const out = await onIntent(ports, state, resident, intent);
     if (out) return out;
   }

@@ -1,7 +1,9 @@
 // Приём обращений из журнала звонков внешней системы: каждое обращение — своя задача ядра или оповещение по дому; склейки нет.
 import type { PoolClient } from 'pg';
+import { detectHazard, normalize } from '../../hazard/index.ts';
 import { houseByExternal, resolveHouse } from '../../houses/index.ts';
 import { noticeFromSource } from '../../notices/index.ts';
+import { callComplaint, isPlannedNotice, matchOutage } from '../../outages/index.ts';
 import { taskFromCall, type CallState } from '../../tasks/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import { findCall, lockDispatch, saveCall } from '../repo/calls.ts';
@@ -48,15 +50,35 @@ async function toNotice(db: PoolClient, w: Who, c: Call, title: string, houseId:
   return { taskId: null, noticeId: n.noticeId, result: n.result };
 }
 
+/**
+ * Звонок о ресурсе, который в это время был отключён по адресу. Опасность, своя поломка и ресурс, который не отключали, —
+ * обычный порядок. Названо несколько ресурсов — отключены должны быть все.
+ */
+async function outageFor(db: PoolClient, w: Who, c: Call, wt: WorkType | null, houseId: string | null) {
+  const topic = c.topicText ?? c.topicCode;
+  if (!houseId || detectHazard(normalize(c.text)) || detectHazard(normalize(topic))) return null;
+  const resources = callComplaint({ topic, workType: wt?.title, hint: w.hints.get(c), text: c.text ?? null });
+  if (!resources) return null;
+  let first: { id: string; overdue: boolean } | null = null;
+  for (const resource of resources) {
+    const m = await matchOutage(db, { resource, houseId, entrance: c.address.entrance, at: c.receivedAt });
+    if (!m) return null;
+    first ??= { id: m.outage.id, overdue: m.overdue };
+  }
+  return first;
+}
+
 async function toTask(db: PoolClient, w: Who, c: Call, wt: WorkType | null, houseId: string | null, taskId: string | null): Promise<Target> {
   // Дом нужен до выбора службы: участок дома — одно из правил распределения.
   const house = houseId ?? (taskId ? null : await resolveHouse(db, c.address.text));
+  const outage = taskId ? null : await outageFor(db, w, c, wt, house);
+  const route = taskId ? null : await serviceFor(db, w.connector, c.routedTo, house, wt);
   const t = await taskFromCall(db, w.orgId, w.actorId, {
     sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, workTypeId: wt?.id ?? null,
-    serviceId: taskId ? null : await serviceFor(db, w.connector, c.routedTo, house, wt),
+    serviceId: route?.serviceId ?? null, houseAttention: route?.attention,
     topicLabel: c.topicText ?? c.topicCode, hint: w.hints.get(c) ?? null, text: c.text ?? null,
     address: { houseId: house, text: c.address.text, premise: c.address.premise ?? null, entrance: c.address.entrance ?? null },
-    applicantPhone: c.applicantPhone ?? null, externalDueAt: c.externalDueAt ?? null, state: c.state,
+    applicantPhone: c.applicantPhone ?? null, externalDueAt: c.externalDueAt ?? null, state: c.state, outage,
   }, taskId);
   return { taskId: t.taskId, noticeId: null, result: t.result };
 }
@@ -67,8 +89,10 @@ async function acceptCall(db: PoolClient, w: Who, c: Call): Promise<Outcome> {
   const houseId = c.address.houseExternalId ? await houseByExternal(db, w.connector, c.address.houseExternalId) : null;
   const wtId = await workTypeForTopic(db, w.connector, c.topicCode);
   const wt = wtId ? await getWorkType(db, wtId) : null;
+  // Плановые отключения учётная система ведёт обычными темами: узнаём их по словам, жалобы остаются заявками.
+  const planned = Boolean(wt?.notification) || isPlannedNotice(c.topicText ?? c.topicCode, c.text ?? null);
   // Обращение, уже ставшее задачей или оповещением, своим видом не меняется.
-  const asNotice = existing ? existing.noticeId !== null : Boolean(wt?.notification);
+  const asNotice = existing ? existing.noticeId !== null : planned;
   const target = asNotice
     ? await toNotice(db, w, c, wt?.title ?? c.topicText ?? c.topicCode, houseId)
     : await toTask(db, w, c, wt, houseId, existing?.taskId ?? null);
@@ -92,7 +116,7 @@ async function batchHints(db: PoolClient, orgId: string, connector: string, item
 }
 
 /**
- * Правила (README модуля): вид работ — по словарю тем; служба — передача с приоритетом, иначе участок дома,
+ * Правила (README модуля): вид работ — по словарю тем; служба — передача с приоритетом, дом не свой — диспетчер, иначе участок дома,
  * иначе передача внешней системы, иначе служба вида работ или по умолчанию; тема неизвестна — задача в очереди
  * с пометкой unknown_topic. Уточнение темы оператора — в заголовке, текст оператора не меняется.
  */

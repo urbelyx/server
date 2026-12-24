@@ -121,9 +121,9 @@ describe.skipIf(!url)('вход через MAX: отказы', () => {
     expect((await poll(old.requestToken)).status).toBe(401);
     const s = (await start()).body;
     await confirm(s.start, s.matchCode);
-    await admin('PATCH', `/people/${ids.w}`, { active: false });
+    await admin('PATCH', `/people/${ids.w}`, { active: false, reason: 'Проверка' });
     expect((await poll(s.requestToken)).status).toBe(403);
-    await admin('PATCH', `/people/${ids.w}`, { active: true });
+    await admin('PATCH', `/people/${ids.w}`, { active: true, reason: 'Проверка' });
   });
 
   it('без адреса бота вход через MAX не настроен', async () => {

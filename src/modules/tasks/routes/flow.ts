@@ -2,8 +2,10 @@ import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import type { ResolutionKind } from '../repo/tasks.ts';
 import * as actions from '../service/actions.ts';
+import { refer, type ReferralInput } from '../service/referral.ts';
 import { history } from '../service/history.ts';
 import { reassign, type ReassignInput } from '../service/reassign.ts';
+import { sendToRepair } from '../service/outage-link.ts';
 import { addProgress, listNotes } from '../service/notes.ts';
 import * as tasks from '../service/tasks.ts';
 import { transfer, type TransferInput } from '../service/transfer.ts';
@@ -24,9 +26,12 @@ export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   app.get<{ Params: Tid }>('/tasks/:taskId/history', opts('getTaskHistory'), async (req) =>
     inOrg(ctx, req, (db, me) => history(db, me, req.params.taskId)),
   );
-  app.post<{ Params: Tid; Body: { kind: ResolutionKind; note: string } & V }>('/tasks/:taskId/resolve', opts('resolveTask'), async (req) =>
+  app.post<{ Params: Tid; Body: { kind: Extract<ResolutionKind, 'consultation' | 'solved_by_phone'>; note: string } & V }>('/tasks/:taskId/resolve', opts('resolveTask'), async (req) =>
     acting(ctx, req, `resolve:${req.params.taskId}`, (db, me) =>
       actions.resolve(db, me, req.params.taskId, req.body.kind, req.body.note, req.body.expectedVersion)),
+  );
+  app.post<{ Params: Tid; Body: ReferralInput }>('/tasks/:taskId/referral', opts('referTask'), async (req) =>
+    acting(ctx, req, `referral:${req.params.taskId}`, (db, me) => refer(db, me, req.params.taskId, req.body)),
   );
   app.post<{ Params: Tid; Body: TransferInput }>('/tasks/:taskId/transfer', opts('transferTask'), async (req) =>
     acting(ctx, req, `transfer:${req.params.taskId}`, (db, me) => transfer(db, me, req.params.taskId, req.body)),
@@ -37,6 +42,9 @@ export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   );
   app.post<{ Params: Tid; Body?: V }>('/tasks/:taskId/take', opts('takeTask'), async (req) =>
     acting(ctx, req, `take:${req.params.taskId}`, (db, me) => actions.take(db, me, req.params.taskId, req.body?.expectedVersion)),
+  );
+  app.post<{ Params: Tid; Body: V }>('/tasks/:taskId/outage-repair', opts('sendOutageTaskToRepair'), async (req) =>
+    acting(ctx, req, `outage-repair:${req.params.taskId}`, (db, me) => sendToRepair(db, me, req.params.taskId, req.body.expectedVersion)),
   );
   app.get<{ Params: Tid }>('/tasks/:taskId/notes', opts('listTaskNotes'), async (req) =>
     inOrg(ctx, req, (db, me) => listNotes(db, me, req.params.taskId)),

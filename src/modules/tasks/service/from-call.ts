@@ -3,7 +3,8 @@ import type { PoolClient } from 'pg';
 import { getOrgSettings } from '../../settings/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
-import { insertPlanned, resolveService } from './insert.ts';
+import { callTextChanged } from './call-text.ts';
+import { insertPlanned, notOurs, resolveService } from './insert.ts';
 import { dueAt, titleWithHint } from './rules.ts';
 
 export type CallState = 'open' | 'transferred' | 'dispatcher_closed' | 'finished' | 'cancelled';
@@ -15,6 +16,8 @@ export interface CallTaskInput {
   workTypeId: string | null;
   /** Служба из словаря служб внешней системы, если код известен. */
   serviceId: string | null;
+  /** Дом другой организации или неясно чей (foreign_house, house_unclear), спорный исполнитель (work_conflict) либо наш без участка (no_area) — задача у диспетчера. */
+  houseAttention?: string;
   topicLabel: string;
   /** Уточнение по ручной теме оператора («Течь трубы отопления») — к заголовку; текст оператора не меняется. */
   hint?: string | null;
@@ -23,6 +26,8 @@ export interface CallTaskInput {
   applicantPhone: string | null;
   externalDueAt: string | null;
   state: CallState;
+  /** По адресу во время звонка действовало отключение названного ресурса: на проверку диспетчеру. */
+  outage?: { id: string; overdue: boolean } | null;
 }
 
 export type CallOutcome = { taskId: string; result: 'created' | 'updated' | 'unchanged' };
@@ -38,6 +43,14 @@ async function closesAtOnce(db: PoolClient, state: CallState): Promise<boolean> 
   return state === 'dispatcher_closed' && (await getOrgSettings(db)).honorDispatcherClosed;
 }
 
+/** Чужой или спорный дом важнее всего; затем проверка связи с отключением; затем неизвестная тема (участок решится вместе с ней), затем дом без участка. */
+function attentionFor(c: CallTaskInput, wt: WorkType | null, toDefault: boolean, outage: CallTaskInput['outage']): string | undefined {
+  if (notOurs(c.houseAttention)) return c.houseAttention;
+  if (outage) return outage.overdue ? 'outage_overdue' : 'outage_check';
+  if (!wt) return 'unknown_topic';
+  return c.houseAttention ?? (!c.serviceId && toDefault ? 'no_area' : undefined);
+}
+
 /** Новая задача из обращения: вид работ по словарю тем, срок по нашему виду работ от времени звонка. */
 async function createFromCall(
   db: PoolClient,
@@ -47,20 +60,29 @@ async function createFromCall(
   wt: WorkType | null,
   closed: boolean,
 ): Promise<string> {
-  const service = await resolveService(db, wt, c.serviceId);
+  const service = await resolveService(db, c.serviceId ?? wt?.serviceId);
   const received = new Date(c.receivedAt);
+  const outage = closed ? null : c.outage;
   return insertPlanned(db, orgId, actorId, {
     workTypeId: wt?.id ?? null, service, title: titleWithHint(wt?.title ?? c.topicLabel, c.hint), description: c.text, address: c.address,
     applicantPhone: c.applicantPhone, source: { kind: 'call', externalId: c.sourceId },
     dueAt: wt ? dueAt(received, wt.dueMinutes) : (c.externalDueAt ?? dueAt(received, DAY_MIN)), receivedAt: c.receivedAt,
-    externalDueAt: c.externalDueAt, externalState: c.state, finalStatus: closed ? 'closed' : undefined,
-    attention: !wt ? 'unknown_topic' : !c.serviceId && service.isDefault ? 'no_area' : undefined,
+    externalDueAt: c.externalDueAt, externalState: c.state, originalTopic: c.topicLabel, finalStatus: closed ? 'closed' : undefined,
+    outage: outage ? { id: outage.id, link: 'check' } : null,
+    attention: attentionFor(c, wt, service.isDefault, outage),
   });
+}
+
+/** Заявка закрыта, а в запись дописали опасность: новая заявка со ссылкой на прежнюю. */
+function continueCall(db: PoolClient, orgId: string, actorId: string, c: CallTaskInput, closed: repo.Task): Promise<string> {
+  const again = { ...c, sourceId: `${c.sourceId}#${closed.number}-${Date.now()}`, receivedAt: new Date().toISOString(), externalDueAt: null, workTypeId: null, hint: null, outage: null };
+  return createFromCall(db, orgId, actorId, { ...again, text: `Дополнение к заявке №${closed.number}: ${c.text}`, address: closed.address }, null, false);
 }
 
 /**
  * Принять обращение. taskId — задача, уже связанная с этим обращением (повторная присылка):
- * у неё обновляются только срок и состояние внешней системы — для показа рядом.
+ * у неё обновляются срок и состояние внешней системы — для показа рядом, и текст, если оператор его исправил.
+ * Прочитали ту же запись ещё раз — ничего не меняется и тревога не повторяется.
  * Склейки повторов нет: каждое обращение — своя задача; много обращений по дому дают «возможную аварию».
  */
 export async function taskFromCall(
@@ -74,7 +96,10 @@ export async function taskFromCall(
     const task = await repo.getTask(db, taskId);
     if (!task || task.source.externalId !== c.sourceId) return { taskId, result: 'unchanged' };
     const changed = await repo.setExternal(db, taskId, { externalDueAt: c.externalDueAt, externalState: c.state });
-    return { taskId, result: changed ? 'updated' : 'unchanged' };
+    // Работу внешняя система уже закончила или отменила: по закрытой у нас заявке новую не заводим.
+    const over = c.state === 'finished' || c.state === 'cancelled';
+    const edited = await callTextChanged(db, { orgId, actorId }, task, c.text, over ? null : (closed) => continueCall(db, orgId, actorId, c, closed));
+    return { taskId, result: changed || edited ? 'updated' : 'unchanged' };
   }
   const wt = c.workTypeId ? await getWorkType(db, c.workTypeId) : null;
   const closed = await closesAtOnce(db, c.state);

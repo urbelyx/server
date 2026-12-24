@@ -1,12 +1,18 @@
 import type { PoolClient } from 'pg';
-import { conflict, forbidden } from '../../../http/errors.ts';
-import { record } from '../../journal/index.ts';
+import { conflict, forbidden, HttpError } from '../../../http/errors.ts';
+import { lastActorOf, record } from '../../journal/index.ts';
 import { membershipOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
+import { acceptedAs } from '../../services/index.ts';
 import * as repo from '../repo/tasks.ts';
-import { canTake, canView, ensure } from './access.ts';
+import { canAccept, canView, ensure, inQueue } from './access.ts';
+import { closeOpen } from './handover-note.ts';
+import { ensureCancellable, ensureNoDangerSaid, ensureNoEmergency, noticeDanger } from './danger.ts';
+import { closeDispatch } from './dispatch.ts';
 import { notVisible } from './moved.ts';
-import { keepNote } from './notes.ts';
+import { ensureSelfTake } from './open-tasks.ts';
+import { keepNote, keepReportNote, type ReportNote } from './notes.ts';
+import { ensureNotWaiting } from './outage-link.ts';
 import { fieldWorkOf, saveResult } from '../repo/field-work.ts';
 import { checkResult, type FieldResult } from './field-rules.ts';
 import { nextStatus, type Action } from './rules.ts';
@@ -23,6 +29,11 @@ const PERMISSION: Record<Exclude<Action, 'take'>, string> = {
 
 /** «Тихая» задача из прошлого — только учёт: в работу её не отдать, отменить можно. */
 const QUIET_ALLOWED: Action[] = ['cancel'];
+/** Пока связь с отключением не проверена, задачу можно только отменить или закрыть без выезда. */
+const OUTAGE_ALLOWED: Action[] = ['cancel', 'resolve'];
+
+/** Работа сдана или задача закрыта: просьба о передаче другой службе теряет смысл. */
+const FINAL: repo.Task['status'][] = ['done', 'closed', 'cancelled'];
 
 /** Задачу уже изменил другой: человек видел старую версию. */
 export function checkVersion(task: repo.Task, expected: number | undefined): void {
@@ -45,11 +56,14 @@ async function lockForTake(db: PoolClient, me: Principal, id: string, expected?:
   if (!task || !me.memberships.some((m) => m.serviceId === task.serviceId)) throw await notVisible(db, me, task);
   if (task.assigneeId && task.assigneeId !== me.userId) throw conflict('Задачу уже взял или назначили другому', 'already_taken');
   checkVersion(task, expected);
-  if (!canTake(me, task) && task.assigneeId !== me.userId) throw forbidden();
+  if (task.assigneeId === me.userId) return task;
+  if (!inQueue(me, task)) throw forbidden();
+  await ensureSelfTake(db, me, task);
   return task;
 }
 
 function ensureAction(me: Principal, action: Action, task: repo.Task): void {
+  if ((action === 'confirm' || action === 'return') && !canAccept(me, task)) throw forbidden();
   if (action !== 'take') ensure(me, PERMISSION[action], task);
 }
 
@@ -61,17 +75,25 @@ async function act(
   action: Action,
   expected: number | undefined,
   change: (task: repo.Task) => Promise<Omit<repo.TaskChange, 'status'>>,
+  /** Что человек написал к действию: в этом тоже может быть опасность. */
+  said?: string,
 ): Promise<repo.Task> {
   const task = action === 'take' ? await lockForTake(db, me, id, expected) : await lockVisible(db, me, id, expected);
   ensureAction(me, action, task);
   if (task.quiet && !QUIET_ALLOWED.includes(action)) {
     throw conflict('Задача из прошлого — только учёт: её можно отменить, но не отдать в работу', 'quiet_task');
   }
+  if (!OUTAGE_ALLOWED.includes(action)) ensureNotWaiting(task);
   const status = nextStatus(action, task.status);
   const extra = await change(task);
+  const danger = said ? await noticeDanger(db, task, { said }) : null;
   await repo.updateTask(db, id, { status, ...extra });
-  const details = { from: task.status, to: status, assigneeId: extra.assigneeId ?? task.assigneeId, resolution: extra.resolution ?? null };
+  if (FINAL.includes(status)) await closeOpen(db, me, id);
+  const basis = action === 'confirm' || action === 'return' ? { as: await acceptedAs(db, me, task.serviceId) } : {};
+  const details = { ...basis, ...(danger ?? {}), from: task.status, to: status, assigneeId: extra.assigneeId ?? task.assigneeId, resolution: extra.resolution ?? null };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: `tasks.${action}`, objectType: 'task', objectId: id, details });
+  // Назначили вручную, взяли или закрыли — предложения остальных исчезают в той же транзакции.
+  if (task.status === 'new') await closeDispatch(db, me.orgId, me.userId, id, action);
   return (await repo.getTask(db, id))!;
 }
 
@@ -94,27 +116,48 @@ export const start = (db: PoolClient, me: Principal, id: string, v?: V) =>
   act(db, me, id, 'start', v, async () => ({ started: true }));
 
 /** Выполнено. У задачи по электроэнергии обязателен результат электромонтёра (показание, пломба). */
-export const complete = (db: PoolClient, me: Principal, id: string, note?: string, v?: V, field?: FieldResult) =>
+export const complete = (db: PoolClient, me: Principal, id: string, note?: string, v?: V, field?: FieldResult, report?: ReportNote) =>
   act(db, me, id, 'complete', v, async () => {
     const work = await fieldWorkOf(db, id);
     if (work) await saveResult(db, id, checkResult(work.kind, field));
-    await keepNote(db, me, id, 'complete', note);
+    if (report) await keepReportNote(db, me.orgId, id, report);
+    else await keepNote(db, me, id, 'complete', note);
     return { resultNote: note ?? null };
-  });
+    // Слова отчёта с телефона учтены, когда он пришёл (report-danger.ts): второй раз о том же не зовём.
+  }, report ? undefined : note);
+
+/** Свою работу не принимает никто: ни исполнитель, ни тот, кто сам отметил её выполненной. */
+async function ensureNotOwnWork(db: PoolClient, me: Principal, task: repo.Task): Promise<void> {
+  if (task.assigneeId === me.userId || (await lastActorOf(db, 'task', task.id, 'tasks.complete')) === me.userId) {
+    throw new HttpError(403, 'own_work', 'Свою работу принять нельзя: её должен принять другой ответственный');
+  }
+}
 
 export const confirm = (db: PoolClient, me: Principal, id: string, v?: V) =>
-  act(db, me, id, 'confirm', v, async () => ({ closed: true }));
+  act(db, me, id, 'confirm', v, async (task) => {
+    await ensureNotOwnWork(db, me, task);
+    await ensureNoEmergency(db, id);
+    return { closed: true };
+  });
 
 /** Вернуть выполненную задачу тому же исполнителю с причиной. */
 export const returnTask = (db: PoolClient, me: Principal, id: string, reason: string, v?: V) =>
   act(db, me, id, 'return', v, async () => {
     await keepNote(db, me, id, 'return', reason);
     return { returnReason: reason };
-  });
+  }, reason);
 
 /** Закрыть без выезда: консультация или решено по телефону. */
 export const resolve = (db: PoolClient, me: Principal, id: string, kind: repo.ResolutionKind, note: string, v?: V) =>
-  act(db, me, id, 'resolve', v, async () => ({ resolution: kind, resultNote: note, closed: true, needsAttention: false }));
+  act(db, me, id, 'resolve', v, async (task) => {
+    await ensureNoEmergency(db, id);
+    await ensureNoDangerSaid(db, task, note);
+    return { resolution: kind, resultNote: note, closed: true, needsAttention: false };
+  });
 
 export const cancel = (db: PoolClient, me: Principal, id: string, reason: string, v?: V) =>
-  act(db, me, id, 'cancel', v, async () => ({ cancelReason: reason, closed: true, needsAttention: false }));
+  act(db, me, id, 'cancel', v, async (task) => {
+    await ensureCancellable(db, id);
+    await ensureNoDangerSaid(db, task, reason);
+    return { cancelReason: reason, closed: true, needsAttention: false };
+  });

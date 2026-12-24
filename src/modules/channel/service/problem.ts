@@ -23,10 +23,14 @@ export function isAllClear(n: string): boolean {
   return matches(n.replace(new RegExp(ALL_CLEAR.source, 'gu'), ' ')).length === 0;
 }
 
+/** Все виды неисправностей в тексте. «Всё починили» — ни одного. */
+export function faultKinds(n: string): ProblemKind[] {
+  return isAllClear(n) ? [] : matches(n);
+}
+
 /** Вид неисправности или null, если не определён или их несколько. */
 export function problemKind(n: string): ProblemKind | null {
-  if (isAllClear(n)) return null;
-  const found = matches(n);
+  const found = faultKinds(n);
   return found.length === 1 ? found[0]! : null;
 }
 
