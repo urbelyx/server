@@ -86,7 +86,7 @@ describe.skipIf(!url)('сигналы подбора', () => {
 async function dismiss(taskId: string) {
   const items = (await k.call('disp', 'GET', '/signals')).body.items as { id: string; taskId: string; kind: string; dangerAt: string | null }[];
   const s = items.find((i) => i.taskId === taskId && i.kind === 'emergency')!;
-  expect((await k.call('disp', 'POST', `/signals/${s.id}/dismiss`, { dangerAt: s.dangerAt })).status).toBe(200);
+  expect((await k.call('disp', 'POST', `/signals/${s.id}/dismiss`, { dangerAt: s.dangerAt, basis: 'Проверили на месте' })).status).toBe(200);
 }
 const declined = async (id: string) =>
   (await k.t.admin.query(`select details from audit.journal where object_id = $1 and action = 'tasks.offer_declined'`, [id])).rows.map((r) => r.details);

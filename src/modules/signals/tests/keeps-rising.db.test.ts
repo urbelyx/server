@@ -26,13 +26,13 @@ async function group(): Promise<{ house: string; task: string }> {
 const emergencies = async (afterMin: number) => (await k.run(afterMin)).filter((x) => x.endsWith('emergency'));
 
 describe.skipIf(!url)('[4-S1] новые звонки не откладывают подъём', () => {
-  it('звонок через три минуты сообщён, а шире сигнал всё равно идёт через пять минут от первого', async () => {
+  it('повторы никого не будят заново и срок не отодвигают: шире сигнал идёт через пять минут от первого', async () => {
     const { house } = await group();
     expect(await emergencies(0)).toEqual(['chief:emergency', 'duty:emergency']);
     await k.phoneCall('Нет отопления', k.ids.wt, house);
-    expect(await emergencies(3)).toEqual(['chief:emergency', 'duty:emergency']);
+    expect(await emergencies(3)).toEqual([]);
     await k.phoneCall('Нет отопления', k.ids.wt, house);
-    expect(await emergencies(4)).toEqual(['chief:emergency', 'duty:emergency']);
+    expect(await emergencies(4)).toEqual([]);
     expect(await emergencies(6)).toEqual(['chief:emergency', 'duty:emergency', 'next:emergency']);
     // Звонок пришёл ровно к сроку: это тоже подъём, а не повтор той же ступени.
     await k.phoneCall('Нет отопления', k.ids.wt, house);

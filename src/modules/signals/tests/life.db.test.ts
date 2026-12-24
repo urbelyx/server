@@ -29,7 +29,7 @@ const edit = async (id: string, description: string) => expect((await k.call('du
 const post = (who: string, path: string, body: object = {}) => k.call(who, 'POST', path, body);
 const resolve = async (id: string) => {
   const c = await card(id);
-  expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt ?? null })).status).toBe(200);
+  expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt ?? null, basis: 'Проверили на месте' })).status).toBe(200);
 };
 const live = async (id: string) => { await k.run(); return (await k.signal('emergency', id))?.ended_at === null; };
 const work = async (id: string) => {
@@ -55,7 +55,7 @@ describe.skipIf(!url)('A. жизнь сигнала', () => {
     await k.run();
     const old = await card(id);
     await write(id, 'Теперь сильно пахнет газом и на втором этаже');
-    expect((await post('duty', `/signals/${old.id}/resolve`, { dangerAt: old.dangerAt })).status).toBe(409);
+    expect((await post('duty', `/signals/${old.id}/resolve`, { dangerAt: old.dangerAt, basis: 'Проверили на месте' })).status).toBe(409);
   });
   it('[3-A2] устранили, диспетчер вписал ту же опасность: новый сигнал, приёмка закрыта', async () => {
     const id = await call('Пахнет газом');
@@ -77,7 +77,7 @@ describe.skipIf(!url)('A. жизнь сигнала', () => {
     const id = await call('Пахнет газом');
     await k.run();
     const c = await card(id);
-    expect((await post('duty', `/signals/${c.id}/dismiss`, { dangerAt: c.dangerAt })).status).toBe(200);
+    expect((await post('duty', `/signals/${c.id}/dismiss`, { dangerAt: c.dangerAt, basis: 'Проверили на месте' })).status).toBe(200);
     await edit(id, 'Пахнет газом. Через час снова сильно пахнет газом в подъезде');
     expect(await live(id)).toBe(true);
   });
@@ -88,7 +88,7 @@ describe.skipIf(!url)('A. жизнь сигнала', () => {
     await k.run();
     const old = (await k.call('duty', 'GET', '/signals?scope=all')).body.items.find((s: { kind: string; taskId: string }) => s.kind === 'emergency' && ids.includes(s.taskId));
     await edit(ids[1]!, 'Прорвало трубу, хлещет кипяток. Стало хуже, хлещет кипяток в подвале');
-    expect((await post('duty', `/signals/${old.id}/resolve`, { dangerAt: old.dangerAt ?? null })).status).toBe(409);
+    expect((await post('duty', `/signals/${old.id}/resolve`, { dangerAt: old.dangerAt ?? null, basis: 'Проверили на месте' })).status).toBe(409);
   });
 });
 
@@ -129,7 +129,7 @@ describe.skipIf(!url)('B. закрытие заявки и слова испол
     await k.run();
     const c = await card(id);
     const r = [];
-    for (let i = 0; i < 2; i += 1) r.push((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt })).status);
+    for (let i = 0; i < 2; i += 1) r.push((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis: 'Проверили на месте' })).status);
     expect(r).toEqual([200, 409]);
     expect((await get(id)).status).not.toBe('closed');
   });

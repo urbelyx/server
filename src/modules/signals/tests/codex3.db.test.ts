@@ -28,7 +28,8 @@ describe.skipIf(!url)('третье ревью Codex', () => {
     const old = await k.card(id);
     await edit(id, 'Прорвало трубу, хлещет кипяток. Пахнет газом');
     expect((await k.card(id)).dangerAt).not.toEqual(old.dangerAt);
-    for (const [body, status] of [[{}, 400], [undefined, 400], [{ dangerAt: null }, 409], [{ dangerAt: old.dangerAt }, 409]] as const) {
+    const basis = 'Проверили на месте';
+    for (const [body, status] of [[{ basis }, 400], [undefined, 400], [{ dangerAt: null, basis }, 409], [{ dangerAt: old.dangerAt, basis }, 409]] as const) {
       expect((await k.call('duty', 'POST', `/signals/${old.id}/${how}`, body)).status).toBe(status);
     }
     await k.run();
@@ -52,6 +53,6 @@ describe.skipIf(!url)('третье ревью Codex', () => {
     await k.run();
     const old = await k.card(id);
     await edit(id, 'Пахнет газом. Теперь пахнет газом и в соседней квартире');
-    expect((await k.call('duty', 'POST', `/signals/${old.id}/resolve`, { dangerAt: old.dangerAt })).status).toBe(409);
+    expect((await k.call('duty', 'POST', `/signals/${old.id}/resolve`, { dangerAt: old.dangerAt, basis: 'Проверили на месте' })).status).toBe(409);
   });
 });

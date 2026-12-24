@@ -111,6 +111,8 @@ describe.skipIf(!url)('чужой дом и опасность', () => {
     const give = () => t.api.call('disp', 'POST', `/tasks/${task.id}/referral`, { kind: 'contacts', partnerId });
     // Пока признак опасности не снят, контактами обращение не закрыть.
     expect((await give()).body.code).toBe('emergency_task');
+    await t.admin.query(`update core.dangers set ended_at = now(), ended_how = 'dismissed', basis = 'Проверили'
+      where id in (select danger_id from core.danger_reports where task_id = $1)`, [task.id]);
     await t.admin.query(`update core.tasks set hazard = null where id = $1`, [task.id]);
     expect((await give()).status).toBe(200);
     await withOrg(t.appPool, orgId, (db) => notifyStatuses(db, orgId));

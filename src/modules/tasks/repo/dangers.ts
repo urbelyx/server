@@ -23,13 +23,15 @@ export interface DangerState {
   resolved: boolean;
   /** Сигнал о ней кто-то принял или подтвердил. */
   heard: boolean;
+  /** Её подтвердил человек. */
+  confirmed: boolean;
 }
 
 export async function dangerState(db: Queryable, taskId: string): Promise<DangerState> {
   const { rows } = await db.query<DangerState>(
-    `select ${RESOLVED()} as resolved, exists (select 1 from core.signals s where s.kind = 'emergency' and s.ended_at is null
-         and (s.accepted_by is not null or s.confirmed_at is not null) and s.subject_id = ${SUBJECT('t')}) as heard
-     from core.tasks t where t.id = $1`, [taskId]);
+    `select ${RESOLVED()} as resolved, coalesce(s.accepted_by is not null or s.confirmed_at is not null, false) as heard,
+       s.confirmed_at is not null as confirmed
+     from core.tasks t left join core.signals s on s.kind = 'emergency' and s.ended_at is null and s.subject_id = ${SUBJECT('t')} where t.id = $1`, [taskId]);
   return rows[0]!;
 }
 
@@ -73,7 +75,7 @@ export async function setHazard(db: Queryable, taskId: string, hazard: FormerKin
 
 /**
  * Одна отмена на аварию за раз: две последние заявки, отменяемые одновременно, иначе каждая понадеялась бы на другую.
- * Вызывать, уже заняв строку своей задачи.
+ * Вызывать дважды: до строки своей задачи — чтобы две отмены не ждали друг друга по кругу, и после — вдруг заявка успела сменить аварию.
  */
 export async function lockSubject(db: Queryable, taskId: string): Promise<void> {
   await db.query(`select pg_advisory_xact_lock(hashtextextended('emergency-end:' || ${SUBJECT('t')}::text, 0)) from core.tasks t where t.id = $1`, [taskId]);

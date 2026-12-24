@@ -59,16 +59,20 @@ describe.skipIf(!url)('[4-S3] новая опасность не прячетс�
     await h.call('Нет отопления');
     await emergencies();
     await accept(cold);
-    const gas = [await h.call('Пахнет газом'), await h.call('Сильный запах газа'), await h.call('Пахнет газом на лестнице')];
+    const gas = [await h.call('Пахнет газом'), await h.call('Сильный запах газа'), await h.call('Пахнет газом в подвале')];
     await emergencies();
     const ids = new Set(await Promise.all(gas.map(async (id) => (await signalOf(id)).id)));
     expect(ids.size).toBe(1);
     expect(ids.has((await signalOf(cold)).id)).toBe(false);
     await accept(gas[0]!);
-    // Принявший о газе знает: четвёртое такое же — ему. Застрявшие в лифте — новая беда для всех.
-    const fourth = await h.call('Пахнет газом');
+    // О газе в подвале принявший знает: такое же — ему. Место не назвали или застряли в лифте — новая беда для всех.
+    const fourth = await h.call('Пахнет газом в подвале');
     expect(await emergencies()).toEqual(['duty:emergency']);
     expect((await signalOf(fourth)).id).toBe((await signalOf(gas[0]!)).id);
+    const nowhere = await h.call('Пахнет газом');
+    expect(await emergencies()).toEqual(['chief:emergency', 'duty:emergency']);
+    expect((await signalOf(nowhere)).id).not.toBe((await signalOf(gas[0]!)).id);
+    await accept(nowhere);
     const lift = await h.call('Застряли в лифте, не можем выйти');
     expect(await emergencies()).toEqual(['chief:emergency', 'duty:emergency']);
     const second = await h.call('Человек застрял в лифте');
@@ -97,7 +101,7 @@ describe.skipIf(!url)('[4-S4] идущая тревога не начинает�
 
   it('принял диспетчер: он и ведёт, звонки о том же газе — ему; остальные звонки дома идут обычным порядком', async () => {
     const h = await home();
-    const gas = await h.call('Пахнет газом');
+    const gas = await h.call('Пахнет газом в подвале');
     await emergencies();
     await accept(gas);
     const { id } = await signalOf(gas);
@@ -108,7 +112,7 @@ describe.skipIf(!url)('[4-S4] идущая тревога не начинает�
     cold.push(await h.call('Нет отопления'));
     expect(await emergencies()).toEqual(['chief:emergency', 'duty:emergency']);
     expect((await signalOf(cold[0]!)).id).not.toBe(id);
-    const again = [await h.call('Пахнет газом'), await h.call('Пахнет газом')];
+    const again = [await h.call('Пахнет газом в подвале'), await h.call('Пахнет газом в подвале')];
     await emergencies();
     expect((await signalOf(again[1]!))).toMatchObject({ id, accepted_by: k.ids.duty, reports: 3 });
     await h.done();

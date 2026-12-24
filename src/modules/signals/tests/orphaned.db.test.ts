@@ -71,7 +71,7 @@ describe.skipIf(!url)('заявки отключённого работника'
 describe.skipIf(!url)('какие заявки отключённого дают сигнал', () => {
   it('авария в работе у отключённого: сигнал приходит, даже если саму аварию уже приняли', async () => {
     const id = await task('w4', true);
-    await k.sql(`update core.tasks set hazard = 'burst' where id = $1`, [id]);
+    expect((await k.call('disp', 'PATCH', `/tasks/${id}`, { description: 'Прорвало трубу, хлещет кипяток' })).status).toBe(200);
     await k.run();
     const emergency = await k.signal('emergency', id);
     expect((await k.call('disp', 'POST', `/signals/${emergency.id}/accept`)).status).toBe(200);

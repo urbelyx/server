@@ -31,11 +31,11 @@ describe.skipIf(!url)('несколько опасностей', () => {
     await k.run();
     const c = await k.card(id);
     expect(await kinds(id)).toEqual(['gas', 'burst']);
-    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt })).body.code).toBe('choose_dangers');
+    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis: 'Проверили на месте' })).body.code).toBe('choose_dangers');
     const part = await k.end(id, 'resolve', { kinds: ['gas'] });
     expect(part.body).toMatchObject({ id: c.id, state: 'open', dangers: [{ kind: 'burst' }] });
     expect((await get(id)).hazard).toBe('burst');
-    expect((await k.end(id, 'resolve', { kinds: ['gas'] })).body.code).toBe('new_danger');
+    expect((await k.end(id, 'resolve', { dangers: [c.dangers[0].id] })).body.code).toBe('new_danger');
     expect(await cancel(id)).toBe('emergency_active');
     expect((await k.end(id, 'dismiss')).body.state).toBe('ended');
     expect((await get(id)).hazard).toBeNull();
@@ -57,7 +57,7 @@ describe.skipIf(!url)('несколько опасностей', () => {
     const ids: string[] = [];
     for (const text of ['Пахнет газом', 'Пахнет газом', TWO.split('.')[0]!, 'Батареи холодные']) ids.push(await call(text, h));
     await k.run();
-    expect(await kinds(ids[0]!)).toEqual(['gas', 'burst', 'requests']);
+    expect(await kinds(ids[0]!)).toEqual(['gas', 'gas', 'burst', 'requests']);
     await k.end(ids[0]!, 'dismiss', { kinds: ['gas', 'requests'] });
     expect(await Promise.all(ids.map(async (id) => (await get(id)).hazard))).toEqual([null, null, 'burst', null]);
     expect(await kinds(ids[2]!)).toEqual(['burst']);
@@ -68,10 +68,10 @@ describe.skipIf(!url)('несколько опасностей', () => {
 
   it('опасности вместе пришли к подтверждённой аварии только о газе — о прорыве сообщают', async () => {
     const h = await house();
-    const gas = await call('Пахнет газом', h);
+    const gas = await call('Пахнет газом в подвале', h);
     await k.run();
     await post('duty', `/signals/${(await k.card(gas)).id}/confirm`);
-    const same = await call('Пахнет газом', h);
+    const same = await call('Пахнет газом в подвале', h);
     expect((await get(same)).emergencyConfirmed).toBe(true);
     const both = await call(TWO, h);
     expect((await get(both)).emergencyConfirmed).toBe(false);
@@ -118,7 +118,9 @@ describe.skipIf(!url)('слова исполнителя и причины', () 
     expect(await get(id)).toMatchObject({ hazard: 'gas', version });
     expect(await live(id)).toBe(true);
     const j = await k.sql(`select details from audit.journal where object_id = $1 and action = 'tasks.note'`, [id]);
-    expect(j.rows[0].details).toEqual({ noteId: expect.any(String), hazard: 'gas', dangers: ['gas'] });
+    expect(j.rows[0].details).toEqual({
+      noteId: expect.any(String), hazard: 'gas', dangers: ['gas'], dangerKinds: ['gas'], dangerIds: [(await k.card(id)).dangers[0].id],
+    });
   });
 
   it('«запах газа устранён» в отчёте не новая опасность и сигнал не снимает; после решения человека тоже тихо', async () => {
@@ -137,7 +139,7 @@ describe.skipIf(!url)('слова исполнителя и причины', () 
     await k.run();
     const old = await k.card(id);
     await post('worker', `/tasks/${id}/complete`, { note: 'Утечка газа устранена на 1 этаже, на 3 этаже запах' });
-    expect((await post('duty', `/signals/${old.id}/resolve`, { dangerAt: old.dangerAt })).body.code).toBe('new_danger');
+    expect((await post('duty', `/signals/${old.id}/resolve`, { dangerAt: old.dangerAt, basis: 'Проверили на месте' })).body.code).toBe('new_danger');
   });
 
   it('причина передачи с опасностью — сигнал', async () => {

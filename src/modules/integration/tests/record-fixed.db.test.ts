@@ -84,7 +84,7 @@ describe.skipIf(!url)('в записи звонка исправили адре�
     await sweep();
     const [signal] = await signals(id);
     const card = (await k.ok('lead', 'GET', '/signals?scope=all')).items.find((x: { id: string }) => x.id === signal);
-    await k.ok('lead', 'POST', `/signals/${card.id}/dismiss`, { dangerAt: card.dangerAt });
+    await k.ok('lead', 'POST', `/signals/${card.id}/dismiss`, { dangerAt: card.dangerAt, basis: 'Проверили на месте' });
     await k.ok('disp', 'POST', `/tasks/${id}/cancel`, { reason: 'По адресу всё в порядке' });
     await k.phone('h1', 'пахнет газом', { ...e, ...place('h1', '8') });
     await k.phone('h2', 'пахнет газом', { ...e, ...place('h2'), state: 'finished' });

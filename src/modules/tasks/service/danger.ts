@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 import { conflict } from '../../../http/errors.ts';
 import {
-  formerKind, formerKinds, heirOf, markOf, mergeInto, notPlain, openOf, placedOf, reportDangers, sharedOf, type FormerKind, type Reported, type Saying,
+  formerKind, formerKinds, heirOf, hush, knownThere, markOf, mergeInto, notPlain, openOf, placedOf, reportDangers, sharedOf, type FormerKind, type Reported, type Saying,
   type Source,
 } from '../../dangers/index.ts';
 import {
@@ -67,6 +67,8 @@ function sayingOf(task: Task, next: Words, known: HazardKind[]): Saying {
       mentions.push(...named.map((kind) => ({ kind, place: null, also: false })));
     }
   }
+  // Работу уже отметили выполненной, а об опасности говорят снова: ремонт не помог, об этом должны узнать все.
+  worse ||= task.status === 'done';
   if (!mentions.length && next.reported) mentions.push({ kind: 'reported', place: null, also: false });
   return { mentions, worse, source: next.source ?? 'staff' };
 }
@@ -86,6 +88,13 @@ export async function openKinds(db: PoolClient, taskId: string): Promise<HazardK
   return (await openOf(db, taskId)).map((d) => d.kind).filter((k): k is HazardKind => k !== 'requests');
 }
 
+/** Всё названное уже ведёт та же авария, в точно том же месте: заявка просто повторила, что о ней известно. */
+async function knownInAlarm(db: PoolClient, task: Task, fresh: string[]): Promise<boolean> {
+  if (!task.emergencyGroup || !fresh.length) return false;
+  const held = await placedOf(db, { subject: task.emergencyGroup });
+  return knownThere(held.filter((d) => fresh.includes(d.id)), held.filter((d) => d.taskId !== task.id && d.open));
+}
+
 /**
  * Назвали опасность — завести или дополнить её запись, пометить задачу и вернуть сведения для журнала; ничего нового — null.
  * Строку задачи уже занял вызывающий.
@@ -102,7 +111,10 @@ export async function noticeDanger(db: PoolClient, task: Task, next: Words, keep
   const reported = await reportDangers(db, task, saying);
   // Заявка с названной опасностью — уже не «просто обращение» в общем счёте.
   await notPlain(db, task.id);
-  const split = s.resolved || (s.heard && reported.some((r) => r.fresh) && !(await sharedOf(db, task.id)).length);
+  const fresh = reported.filter((r) => r.fresh).map((r) => r.id);
+  const known = s.heard && !s.resolved && (await knownInAlarm(db, task, fresh));
+  if (known && !saying.worse) await hush(db, fresh, s.confirmed ? null : 'repeat');
+  const split = s.resolved || (s.heard && fresh.length > 0 && !known && !(await sharedOf(db, task.id)).length);
   const mark = markOf(await openKinds(db, task.id))!;
   await markDanger(db, task.id, mark, split, !keepVersion);
   // У аварии свой порядок: подбор останавливается, предложения отзываются.

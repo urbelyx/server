@@ -3,6 +3,7 @@ import { conflict, forbidden, HttpError } from '../../../http/errors.ts';
 import { lastActorOf, record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { acceptedAs } from '../../services/index.ts';
+import { lockSubject } from '../repo/dangers.ts';
 import * as repo from '../repo/tasks.ts';
 import { canAccept, canView, ensure, inQueue } from './access.ts';
 import { closeOpen } from './handover-note.ts';
@@ -162,9 +163,11 @@ export const resolve = (db: PoolClient, me: Principal, id: string, kind: repo.Re
     return { resolution: kind, resultNote: note, closed: true, needsAttention: false };
   });
 
-export const cancel = (db: PoolClient, me: Principal, id: string, reason: string, v?: V) =>
-  act(db, me, id, 'cancel', v, async (task) => {
+export async function cancel(db: PoolClient, me: Principal, id: string, reason: string, v?: V) {
+  await lockSubject(db, id);
+  return act(db, me, id, 'cancel', v, async (task) => {
     await passDangers(db, me, task, reason);
     await ensureNoDangerSaid(db, task, reason);
     return { cancelReason: reason, closed: true, needsAttention: false };
   });
+}

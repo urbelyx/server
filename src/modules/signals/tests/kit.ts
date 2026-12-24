@@ -66,9 +66,9 @@ export class Kit {
 
   /** Звонок из внешней системы; без вида работ — тема не распознана. */
   phoneCall = (text: string, workTypeId: string | null = null, houseId: string | null = this.ids.house!,
-    state: 'transferred' | 'dispatcher_closed' = 'transferred') =>
+    state: 'transferred' | 'dispatcher_closed' = 'transferred', agoMs = 0) =>
     withOrg(this.t.appPool, this.orgId, (db) => taskFromCall(db, this.orgId, null as unknown as string, {
-      sourceId: `accounting:${this.calls++}`, receivedAt: new Date().toISOString(), workTypeId, serviceId: workTypeId ? this.ids.svc! : null,
+      sourceId: `accounting:${this.calls++}`, receivedAt: new Date(Date.now() - agoMs).toISOString(), workTypeId, serviceId: workTypeId ? this.ids.svc! : null,
       topicLabel: workTypeId ? 'Отопление' : 'Прочее', text, address: { text: 'ул. Выдуманная, 1', houseId }, applicantPhone: null, externalDueAt: null, state,
     }, null)).then((r) => r.taskId);
 
@@ -96,11 +96,11 @@ export class Kit {
     const all = [...(await this.call(who, 'GET', '/signals?scope=all')).body.items, ...(await this.call(who, 'GET', '/signals?scope=all&state=ended')).body.items];
     return all.find((x: { id: string }) => x.id === s?.id);
   };
-  /** «Авария устранена» или «Не авария» по свежей карточке, обо всех опасностях сразу. */
-  end = async (taskId: string, how: 'resolve' | 'dismiss' = 'resolve', body: object = {}, who = 'duty') => {
+  /** «Авария устранена» или «Не авария» по свежей карточке: обо всех опасностях сразу или только о названных видах. */
+  end = async (taskId: string, how: 'resolve' | 'dismiss' = 'resolve', { kinds, ...body }: { kinds?: string[] } & Record<string, unknown> = {}, who = 'duty') => {
     const c = await this.card(taskId);
-    const kinds = c.dangers.map((d: { kind: string }) => d.kind);
-    return this.call(who, 'POST', `/signals/${c.id}/${how}`, { dangerAt: c.dangerAt, ...(kinds.length ? { kinds } : {}), ...body });
+    const dangers = c.dangers.filter((d: { kind: string }) => !kinds || kinds.includes(d.kind)).map((d: { id: string }) => d.id);
+    return this.call(who, 'POST', `/signals/${c.id}/${how}`, { dangerAt: c.dangerAt, basis: 'Проверили на месте', ...(dangers.length ? { dangers } : {}), ...body });
   };
 
   signal = async (kind: string, taskId?: string) => (await this.sql(

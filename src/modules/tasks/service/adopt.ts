@@ -85,9 +85,9 @@ async function takeRequests(db: PoolClient, orgId: string, list: repo.Alarmed[],
   await insertFormer(db, { orgId, kind: 'requests', news: newsOf(first!), reports, foundAt: new Date(foundAt), lastAt: new Date(lastAt) });
 }
 
-/** Сигнал идёт, а в журнале о причине ничего нет: лишняя тревога лучше потерянной. */
-async function takeUnknown(db: PoolClient, orgId: string, list: repo.Alarmed[]): Promise<void> {
-  if (!list.some((t) => t.called) || (await repo.reportsOf(db, list.map((t) => t.id))).length) return;
+/** Люди позваны или должны быть, а ни в журнале, ни в записях о причине ничего нет: лишняя тревога лучше потерянной. */
+async function takeUnknown(db: PoolClient, orgId: string, list: repo.Alarmed[], members: { id: string }[]): Promise<void> {
+  if ((await repo.reportsOf(db, members.map((m) => m.id))).length) return;
   const kind = markOf(list.flatMap((t) => t.hazard ?? [])) as HazardKind | null;
   const named = kind ? list.filter((t) => t.hazard) : list;
   const at = new Date(Math.min(...named.map((t) => t.createdAt.getTime())));
@@ -108,8 +108,9 @@ export async function adoptDangers(db: PoolClient, orgId: string): Promise<void>
   for (const t of list) await takeNamed(db, orgId, t, facts.get(t.id)!, kept.filter((r) => r.taskId === t.id));
   for (const subject of new Set(list.map((t) => t.subject))) {
     const own = list.filter((t) => t.subject === subject);
-    await takeRequests(db, orgId, own, facts, members.filter((m) => m.subject === subject));
-    await takeUnknown(db, orgId, own);
+    const group = members.filter((m) => m.subject === subject);
+    await takeRequests(db, orgId, own, facts, group);
+    await takeUnknown(db, orgId, own, group);
   }
 }
 

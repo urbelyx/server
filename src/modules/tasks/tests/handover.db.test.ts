@@ -2,11 +2,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
+import { formerEmergency } from '../../../testing/former.ts';
 import { runPush, type Sender } from '../../push/index.ts';
 import { runSignals } from '../../signals/index.ts';
 import { runDispatch, runHandovers } from '../index.ts';
 
 let t: TestDb;
+let orgId = '';
 const ids: Record<string, string> = {};
 const call = (who: string, method: string, path: string, body?: unknown) => t.api.call(who, method, path, body);
 const sent: { token: string; data: Record<string, string> }[] = [];
@@ -25,7 +27,7 @@ async function person(name: string, roles: string[], memberships: object[]) {
 beforeAll(async () => {
   if (!url) return;
   t = await setupDb();
-  await seedOrg(t, 'Тест передача');
+  orgId = await seedOrg(t, 'Тест передача');
   for (const k of ['a', 'b', 'c', 'empty']) {
     ids[k] = (await call('admin', 'POST', '/services', { title: `Служба ${k}`, deliveryMode: 'manual', isDefault: k === 'a' })).body.id;
   }
@@ -90,7 +92,6 @@ describe.skipIf(!url)('просьба и согласие', () => {
       [['created', null], ['assign', null], ['start', null], ['handover_request', reason], ['transfer', null], ['note', null]]);
     expect((await call('chiefa', 'GET', '/handovers?open=false')).body.items[0]).toMatchObject({ id: h.body.id, state: 'accepted' });
   });
-
 });
 
 describe.skipIf(!url)('кто может', () => {
@@ -175,7 +176,7 @@ describe.skipIf(!url)('спор решает диспетчер', () => {
 });
 
 describe.skipIf(!url)('возможная авария', () => {
-  const emergency = (id: string) => t.admin.query(`update core.tasks set emergency_group = gen_random_uuid(), escalation_level = 2, escalated_at = '2026-01-01' where id = $1`, [id]);
+  const emergency = (id: string) => formerEmergency(t, orgId, id);
 
   it('авария: 10 минут, диспетчер узнаёт сразу, подъём не начинается заново', async () => {
     const x = await create();
@@ -206,7 +207,6 @@ describe.skipIf(!url)('возможная авария', () => {
     expect((await push()).filter((p) => p.endsWith('handover_emergency'))).toEqual([]);
     expect(Date.parse((await task(x.id)).handover.respondBy)).toBeLessThan(Date.parse(h.respondBy) - 15 * 60_000);
   });
-
 });
 
 describe.skipIf(!url)('подбор исполнителя', () => {
@@ -267,7 +267,6 @@ describe.skipIf(!url)('закрытие и одновременность', () =
     expect(await task(x.id)).toMatchObject({ status: 'closed', handover: null, dispatch: null });
     expect(await signals(again.id)).toEqual([]);
   });
-
 });
 
 describe.skipIf(!url)('одновременность и границы', () => {

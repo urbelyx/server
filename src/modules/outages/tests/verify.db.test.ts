@@ -43,7 +43,7 @@ describe.skipIf(!url)('подтвердить нельзя', () => {
     expect(await k.task(gas)).toMatchObject({ status: 'new', hazard: 'gas', resolution: null });
     expect(await k.task(plain)).toMatchObject({ status: 'closed', resolution: 'outage' });
     const { dangerAt } = ((await k.ok('disp', 'GET', '/signals?scope=all')).items as { id: string; dangerAt: string }[]).find((x) => x.id === s!.id)!;
-    await k.ok('disp', 'POST', `/signals/${s!.id}/dismiss`, { dangerAt });
+    await k.ok('disp', 'POST', `/signals/${s!.id}/dismiss`, { dangerAt, basis: 'Проверили на месте' });
     // Слова о газе остались, поэтому списком не закрывается и после «Не авария».
     expect(await link([gas])).toMatchObject([{ linked: false, code: 'reason_needed' }]);
     expect(await link([gas], 'Выезжали, газа нет')).toMatchObject([{ linked: true }]);

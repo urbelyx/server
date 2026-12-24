@@ -24,11 +24,12 @@ const open = async (id: string) => (await k.sql(`select s.* from core.signals s 
 describe.skipIf(!url)('4: авария, правка дома и «Авария устранена»', () => {
   const pair = async () => {
     const x = await house();
-    const a = await k.phoneCall('Пахнет газом в подъезде', k.ids.wt!, x.houseId);
+    const a = await k.phoneCall('Пахнет газом в подвале', k.ids.wt!, x.houseId);
     await em();
     const s = await open(a);
     expect((await k.call('duty', 'POST', `/signals/${s.id}/confirm`)).status).toBe(200);
-    const b = await k.phoneCall('Пахнет газом', k.ids.wt!, x.houseId);
+    const b = await k.phoneCall('В подвале пахнет газом', k.ids.wt!, x.houseId);
+    expect((await t(a)).g).not.toBeNull();
     expect((await t(b)).g).toBe((await t(a)).g);
     return { a, b, x };
   };

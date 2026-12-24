@@ -48,7 +48,7 @@ describe.skipIf(!url)('по дому идёт авария «много обра
     expect(refused.map((r) => [r.linked, r.code])).toEqual(ids.map(() => [false, 'emergency_active']));
     expect(refused[0]!.message).toContain('Не авария');
     expect((await k.task(ids[0]!)).status).toBe('new');
-    await k.ok('disp', 'POST', `/signals/${s.id}/dismiss`, { dangerAt: s.dangerAt });
+    await k.ok('disp', 'POST', `/signals/${s.id}/dismiss`, { dangerAt: s.dangerAt, basis: 'Проверили на месте' });
     expect((await link(o.id, ids)).every((r: { linked: boolean }) => r.linked)).toBe(true);
   });
 });

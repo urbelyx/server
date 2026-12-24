@@ -80,5 +80,5 @@ export const SIGNS: Partial<Record<HazardKind, RegExp>> = {
   collapse: /обвал|обруш|рухн|сыпл|сыпет|трещ/u,
   falling: /пада|сыпл|сыпет/u,
   open_shaft: /люк|шахт|открыт/u,
-  flood: /топит|залива|хлещ|вод[аыу]/u,
+  flood: /топит|залива|хлещ|прибыва/u,
 };
