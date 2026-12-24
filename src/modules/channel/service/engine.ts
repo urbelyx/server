@@ -4,7 +4,7 @@ import { onText } from './engine-text.ts';
 import { closedText, isUrgent } from './hours.ts';
 import { besideAnswer, onScale, scaleAnswer, withOutage } from './outage-talk.ts';
 import { menu, reply, T } from './replies.ts';
-import { dropStale, leaveTalk, photoOnly, talkButton, talkText, withPhotos } from './talk.ts';
+import { dropStale, knownDanger, leaveTalk, photoOnly, talkButton, talkText, withPhotos } from './talk.ts';
 import { TT } from './talk-replies.ts';
 import type { DialogState, Hint, Input, Outcome, Ports, Resident } from './types.ts';
 
@@ -12,10 +12,11 @@ async function onMessage(ports: Ports, state: DialogState, resident: Resident, t
   const talk = await talkText(ports, state, resident, text, photos);
   if ('replies' in talk) return talk;
   const s = talk;
-  if (photos.length === 0) return onText(ports, s, resident, text, hint);
-  if (!text.trim()) return photoOnly(ports, s, resident, photos, '');
-  const out = await onText(ports, s.draft ? { ...s, draft: withPhotos(s, photos) } : s, resident, text, hint);
-  if (s.draft) return out;
+  if (photos.length > 0 && !text.trim()) return photoOnly(ports, s, resident, photos, '');
+  const danger = await knownDanger(ports, s, text, photos);
+  if (danger) return danger;
+  const out = await onText(ports, s.draft && photos.length > 0 ? { ...s, draft: withPhotos(s, photos) } : s, resident, text, hint);
+  if (s.draft || photos.length === 0) return out;
   if (out.state.draft) return { ...out, state: { ...out.state, draft: withPhotos(out.state, photos) } };
   // Подпись к фото ничего не объяснила («вот») — вопрос про само фото.
   if (out.replies[0] === T.notUnderstood) return photoOnly(ports, s, resident, photos, text);

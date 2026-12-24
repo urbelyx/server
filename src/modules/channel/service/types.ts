@@ -85,8 +85,9 @@ export interface DialogState {
   rd?: { meterId: string; label: string };
   /** Запрос к помощнику по накопленному тексту: номер и сколько сообщений в нём было. */
   ai?: { id: string; batch: number } | null;
-  /** Дополнение заявки, слова к оценке или поиск ЖЭУ: номер заявки, куда вернуться и до какого времени ждём. */
-  talk?: { number: number; back: Step; until: string };
+  /** Дополнение заявки, слова к оценке или поиск ЖЭУ: номер заявки, куда вернуться и до какого времени ждём.
+   * closed — «Дополнить» нажали у завершённой: к ней относятся только слова об опасности. */
+  talk?: { number: number; back: Step; until: string; closed?: boolean };
   /** Сотрудник написал жителю по заявке (или житель её дополнял): до этого времени его слова идут в заявку.
    * outage — обращение закрыто отключением: посторонний вопрос к нему не относится. */
   ask?: { number: number; until: string; outage?: boolean };
@@ -170,6 +171,8 @@ export interface TalkPorts {
   rate(number: number, score: number): Promise<RateResult>;
   /** true — по словам к этой заявке видно опасность («опять пахнет» к закрытой о газе). */
   rateComment(number: number, text: string): Promise<boolean>;
+  /** Последняя заявка жителя, рядом с которой эти слова значат опасность («опять пахнет», а в ней был газ). null — такой нет или она давняя. */
+  dangerNear(text: string): Promise<number | null>;
   /** Кто обслуживает дом. null — дом ни за кем не закреплён. */
   houseService(houseId: string): Promise<HouseService | null>;
 }

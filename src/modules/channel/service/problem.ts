@@ -1,4 +1,5 @@
 // Вид неисправности по словам жителя. Один вид — уверенно; несколько или ни одного — вид не определён (решит диспетчер).
+import { detectHazard } from './hazard.ts';
 import { ALL_CLEAR, ALL_CLEAR_CONTRAST, PROBLEM_CUES, PROBLEM_KINDS, type ProblemKind } from './problem-words.ts';
 
 export type { ProblemKind } from './problem-words.ts';
@@ -34,9 +35,9 @@ export function problemKind(n: string): ProblemKind | null {
   return found.length === 1 ? found[0]! : null;
 }
 
-/** Похоже на описание неисправности (вид может быть не определён). */
+/** Похоже на описание неисправности (вид может быть не определён). Слова об опасности — всегда: «пожар», «дымит». */
 export function looksLikeProblem(n: string): boolean {
-  return !isAllClear(n) && (matches(n).length > 0 || PROBLEM_CUES.test(n));
+  return !isAllClear(n) && (matches(n).length > 0 || PROBLEM_CUES.test(n) || detectHazard(n) !== null);
 }
 
 export function kindTitle(kind: ProblemKind | null): string {

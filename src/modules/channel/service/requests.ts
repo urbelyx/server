@@ -5,7 +5,7 @@ import { contactsForHouse, placeOfHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { additionOf } from '../../outages/index.ts';
 import { dangerSaid, lockForResident, recheckAddition, returnFromOutage, saysDanger, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
-import { markNotified } from '../repo/links.ts';
+import { markNotified, recentTasks } from '../repo/links.ts';
 import * as repo from '../repo/messages.ts';
 import { attachPhotos } from '../repo/photos.ts';
 import type { AddResult, RateResult, RequestAddition, TalkPorts } from './types.ts';
@@ -76,9 +76,15 @@ async function rateComment(db: PoolClient, ref: DialogRef, number: number, text:
   return saysDanger(db, task.id, text);
 }
 
+async function dangerNear(db: PoolClient, ref: DialogRef, text: string): Promise<number | null> {
+  for (const t of await recentTasks(db, ref.residentId)) if (await saysDanger(db, t.taskId, text)) return t.number;
+  return null;
+}
+
 export function dbTalkPorts(db: PoolClient, ref: DialogRef): TalkPorts {
   return {
     addToRequest: (number, a) => add(db, ref, number, a),
+    dangerNear: (text) => dangerNear(db, ref, text),
     rate: (number, score) => rate(db, ref, number, score),
     rateComment: (number, text) => rateComment(db, ref, number, text),
     requestPlace: async (number) => {

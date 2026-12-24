@@ -32,6 +32,8 @@ function fakeTalk(requests: MyRequest[]): FakeTalk {
   const rated: Fake['rated'] = [];
   const services = new Map<string, HouseService>([['h1', { title: 'ЖЭУ 1', phone: '0-00-01' }], ['h2', { title: 'ЖЭУ 2', phone: null }]]);
   const find = (n: number) => requests.find((r) => r.number === n);
+  /** «Опять пахнет» значит опасность рядом с заявкой о газе. */
+  const again = (r: MyRequest | undefined, text: string) => r?.title === 'Запах газа' && /пахнет|запах/u.test(text);
   return {
     added,
     rated,
@@ -39,10 +41,13 @@ function fakeTalk(requests: MyRequest[]): FakeTalk {
     async addToRequest(number, a) {
       const r = find(number);
       if (!r) return 'none';
-      if (r.status === 'closed' || r.status === 'cancelled') return 'closed';
+      if (r.status === 'closed' || r.status === 'cancelled') return again(r, a.text) ? 'danger' : 'closed';
       if (a.kind === 'call_request' && added.some((x) => x.number === number && x.kind === 'call_request')) return 'already';
       added.push({ number, ...a });
       return 'added';
+    },
+    async dangerNear(text) {
+      return requests.find((r) => again(r, text))?.number ?? null;
     },
     async requestPlace(number) {
       const r = find(number);

@@ -3,13 +3,13 @@
 import { parse } from './absorb.ts';
 import { faultBeside } from './fault-beside.ts';
 import { advance } from './flow.ts';
-import { detectHazard } from './hazard.ts';
+import { continuesDanger, detectHazard } from './hazard.ts';
 import { intentOf, type Intent } from './intent.ts';
 import { looksLikeProblem, problemKind } from './problem.ts';
 import { T } from './replies.ts';
 import { openRequests, serviceReply, TT } from './talk-replies.ts';
 import { looksLikeQuestion, normalize } from './text.ts';
-import { emptyDraft, type DialogState, type HouseRef, type Outcome, type Ports, type RequestAddition, type Resident, type Step } from './types.ts';
+import { emptyDraft, type AddResult, type DialogState, type HouseRef, type Outcome, type Ports, type RequestAddition, type RequestPlace, type Resident, type Step } from './types.ts';
 
 const HOUR = 3_600_000;
 const TALK_STEPS = new Set<Step>(['note', 'rate_comment', 'jeu']);
@@ -39,12 +39,21 @@ export function skipsAssistant(state: DialogState): boolean {
   return TALK_STEPS.has(s.step) || Boolean(s.ask && !s.draft);
 }
 
-function enter(state: DialogState, step: Step, number: number): DialogState {
+function enter(state: DialogState, step: Step, number: number, closed = false): DialogState {
   const s = leaveTalk(state);
-  return { ...s, step, talk: { number, back: s.step, until: until(HOUR) } };
+  return { ...s, step, talk: { number, back: s.step, until: until(HOUR), ...(closed ? { closed } : {}) } };
 }
 
 const REASON = { closed: TT.requestClosed, none: () => TT.requestUnknown };
+
+/** Дом, названный в самих словах об опасности, важнее дома прежней заявки. */
+async function placeOf(ports: Ports, old: number, text: string): Promise<RequestPlace | null> {
+  const known = await ports.requestPlace(old);
+  const p = await parse(ports, text);
+  const house = p.houses.length === 1 ? p.houses[0]! : null;
+  if (!house || house.houseId === known?.house.houseId) return known;
+  return { house, flat: p.flat, phone: p.phone ?? known?.phone ?? null };
+}
 
 /**
  * Об опасности написали к заявке, которую уже закрыли. Терять это нельзя, а ждать, пока человек ответит на вопросы, опасно:
@@ -52,7 +61,7 @@ const REASON = { closed: TT.requestClosed, none: () => TT.requestUnknown };
  */
 async function dangerAsNew(ports: Ports, state: DialogState, old: number, a: RequestAddition): Promise<Outcome> {
   const s: DialogState = { ...leaveTalk(state), ask: undefined };
-  const place = await ports.requestPlace(old);
+  const place = await placeOf(ports, old, a.text);
   // «Опять пахнет» понятно только рядом с прежней заявкой: новая на неё ссылается и считается опасной со слов жителя.
   const alone = detectHazard(normalize(a.text)) !== null;
   const problem = alone ? a.text : `К заявке №${old}: ${a.text}`;
@@ -68,9 +77,16 @@ async function dangerAsNew(ports: Ports, state: DialogState, old: number, a: Req
   return { state: next, replies: [TT.dangerAsNew(old, number, place.house.text)] };
 }
 
+/** Опасность в словах к завершённой заявке. */
+const isNewDanger = (r: AddResult, text: string) => r === 'danger' || (r === 'closed' && detectHazard(normalize(text)) !== null);
+
 async function add(ports: Ports, state: DialogState, number: number, a: RequestAddition): Promise<Outcome> {
   const r = await ports.addToRequest(number, a);
-  if (r === 'danger' || (r === 'closed' && detectHazard(normalize(a.text)))) return dangerAsNew(ports, state, number, a);
+  return isNewDanger(r, a.text) ? dangerAsNew(ports, state, number, a) : noted(state, number, a, r);
+}
+
+/** Что ответить на дописанное и куда пойдут следующие слова. */
+function noted(state: DialogState, number: number, a: RequestAddition, r: AddResult): Outcome {
   const s = leaveTalk(state);
   if (r === 'closed' || r === 'none') return { state: { ...s, ask: undefined }, replies: [REASON[r](number)] };
   if (r === 'noted') return { state: { ...s, ask: afterOutage(number) }, replies: [TT.outageNoted(number)] };
@@ -80,6 +96,32 @@ async function add(ports: Ports, state: DialogState, number: number, a: RequestA
   if (r === 'asked') return { state: next, replies: [TT.outageAsked(number)] };
   if (a.kind === 'call_request') return { state: next, replies: [r === 'already' ? TT.callAlready(number) : TT.callAsked(number)] };
   return { state: next, replies: [TT.added(number, Boolean(s.draft))] };
+}
+
+/**
+ * «Дополнить» нажали у завершённой, и об этом уже сказано: слова об опасности — новая заявка по её адресу,
+ * остальное разбирается как обычное сообщение.
+ */
+async function toClosed(ports: Ports, state: DialogState, a: RequestAddition): Promise<Outcome | null> {
+  const { number } = state.talk!;
+  const r = await ports.addToRequest(number, a);
+  if (isNewDanger(r, a.text)) return dangerAsNew(ports, state, number, a);
+  return r === 'closed' || r === 'none' ? null : noted(state, number, a, r);
+}
+
+/**
+ * «Опять пахнет», «запах ещё чувствуется» без кнопок: опасность видна только рядом с недавней заявкой, где её уже называли, — туда и слова,
+ * адрес не спрашиваем. Неисправность, понятная сама по себе, и другой дом (в сообщении или в черновике) — обычный приём.
+ */
+export async function knownDanger(ports: Ports, state: DialogState, text: string, photos: string[]): Promise<Outcome | null> {
+  const n = normalize(text);
+  if (!continuesDanger(text) || (problemKind(n) && !detectHazard(n))) return null;
+  const number = await ports.dangerNear(text);
+  if (number === null) return null;
+  const known = (await ports.requestPlace(number))?.house.houseId;
+  const { houses } = await parse(ports, text);
+  const named = houses.length > 0 ? houses : state.draft?.house ? [state.draft.house] : [];
+  return named.some((h) => h.houseId !== known) ? null : add(ports, state, number, { kind: 'message', text, photos });
 }
 
 async function askHouse(ports: Ports, state: DialogState): Promise<Outcome> {
@@ -113,7 +155,7 @@ export async function talkButton(ports: Ports, state: DialogState, resident: Res
   if (state.held) return add(ports, state, number, { kind: 'message', ...state.held });
   const mine = (await ports.myRequests()).find((r) => r.number === number);
   // Закрытое отключением дополнить можно: там может оказаться и другая неисправность.
-  if (mine && !mine.outage && openRequests([mine]).length === 0) return { state, replies: [TT.requestClosed(number)] };
+  if (mine && !mine.outage && openRequests([mine]).length === 0) return { state: enter(state, 'note', number, true), replies: [TT.requestClosed(number)] };
   return { state: enter(state, 'note', number), replies: [TT.askAddition(number)] };
 }
 
@@ -140,6 +182,7 @@ function asksService(raw: string, n: string): boolean {
 }
 
 async function stepText(ports: Ports, state: DialogState, raw: string, photos: string[]): Promise<Outcome | null> {
+  if (state.talk?.closed) return toClosed(ports, state, { kind: 'message', text: raw, photos });
   const n = normalize(raw);
   const intent = intentOf(n);
   if (LEAVE.has(intent) && photos.length === 0) return talkCancel(state);

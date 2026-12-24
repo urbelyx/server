@@ -121,6 +121,43 @@ describe('об опасности написали к завершённой з�
   });
 });
 
+describe('слова о прежней опасности без ответа на вопрос', () => {
+  it('[4-B3] «Дополнить» нажали у уже закрытой: опасность — сразу новая, по названному дому; остальное — обычный разбор', async () => {
+    const p = withRequests(req(9, 'closed'));
+    expect(textOf(await talk(p, ['[add:9]', 'сильно пахнет газом']))).toContain('сразу оформил новую');
+    await talk(p, ['[add:9]', 'пахнет газом, Примерный 11 кв 3']);
+    expect(p.submitted.map((s) => [s.draft.house?.houseId, s.draft.flat])).toEqual([['h1', '7'], ['h2', '3']]);
+    expect((await talk(p, ['[add:9]', 'течёт кран'])).state).toMatchObject({ step: 'address', draft: { problem: 'течёт кран' } });
+    expect(textOf(await talk(p, ['[add:9]', 'меню']))).not.toContain('завершена');
+    expect(p.submitted).toHaveLength(2);
+  });
+
+  const gas = (status: string) => withRequests({ ...req(3, status), title: 'Запах газа' }, req(4));
+
+  it.each(['опять пахнет', 'запах ещё чувствуется', 'снова пахнет газом', 'Выдуманная 15, всё ещё пахнет'])('[4-B4] «%s» без кнопок — к заявке о газе: открытая дополняется, вместо закрытой новая', async (text) => {
+    const [open, closed] = [gas('assigned'), gas('closed')];
+    expect(textOf(await talk(open, [text]))).toContain('Добавил к заявке №3');
+    expect(open.added).toMatchObject([{ number: 3, text }]);
+    expect(textOf(await talk(closed, [text]))).toContain('сразу оформил новую');
+    expect(closed.submitted[0]!.draft).toMatchObject({ problem: expect.stringContaining(text), house: { houseId: 'h1' } });
+  });
+
+  it('[4-B4] посреди другой заявки: в том же доме — к заявке о газе, черновик цел; дом другой — в черновик', async () => {
+    const p = gas('assigned');
+    expect((await talk(p, ['течёт кран', 'опять пахнет'])).state).toMatchObject({ step: 'address', draft: { problem: 'течёт кран' } });
+    await talk(p, ['течёт кран, Примерный 11', 'запах ещё чувствуется']);
+    await talk(p, ['Примерный 11, опять пахнет']);
+    expect(p.added).toMatchObject([{ number: 3, text: 'опять пахнет' }]);
+  });
+
+  it('понятное само по себе и без такой заявки рядом — обычный приём, а не «не понял»', async () => {
+    const p = gas('assigned');
+    for (const text of ['пахнет газом', 'опять воняет из мусоропровода', 'у нас пожар']) expect((await talk(p, [text])).state).toMatchObject({ step: 'address', draft: { problem: text } });
+    expect((await talk(withRequests(req(4)), ['опять пахнет'])).state).toMatchObject({ step: 'address', draft: { problem: 'опять пахнет' } });
+    expect(p.added).toEqual([]);
+  });
+});
+
 describe('фото', () => {
   it('без заявок — начинает новую и попадает в неё', async () => {
     const o = await talk(fakePorts(), [photo('p1'), 'течёт батарея Выдуманная 15 кв 7', '[nophone]', '[hz:no]']);

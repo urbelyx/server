@@ -28,6 +28,17 @@ export async function residentLinks(db: Queryable, residentId: string, limit: nu
   return rows;
 }
 
+/** Заявки жителя, о которых он может писать «опять»: в работе или завершённые не раньше месяца назад. Сначала последние. */
+export async function recentTasks(db: Queryable, residentId: string): Promise<{ taskId: string; number: number }[]> {
+  const { rows } = await db.query<{ taskId: string; number: number }>(
+    `select l.task_id as "taskId", l.number from channel.task_links l join core.tasks t on t.id = l.task_id
+     where l.resident_id = $1 and (t.status not in ('closed', 'cancelled') or t.updated_at > now() - interval '30 days')
+     order by l.created_at desc limit 5`,
+    [residentId],
+  );
+  return rows;
+}
+
 export interface NewsRow {
   taskId: string;
   channel: string;

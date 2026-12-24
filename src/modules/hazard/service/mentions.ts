@@ -77,6 +77,12 @@ export function saidDangers(text: string, known: HazardKind[] = []): HazardKind[
   return ordered(unitsOf(text, known).flatMap((u) => u.kinds));
 }
 
+/** Говорят о продолжении: «опять пахнет», «запах ещё чувствуется», «снова пахнет газом». Опасность ли это и какая, видно рядом с прежней заявкой. */
+export function continuesDanger(text: string): boolean {
+  const n = normalize(text);
+  return saidDangers(text, HAZARD_ORDER).length > 0 && (w.AGAIN.test(n) || detectHazards(n).length === 0);
+}
+
 const wordsOf = (text: string) => normalize(text).split(' ').filter((x) => x.length > 2 || /\d/u.test(x));
 
 /**
