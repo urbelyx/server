@@ -40,7 +40,7 @@ const actions = async (id: string) => (await k.ok('disp', 'GET', `/tasks/${id}/h
 
 describe.skipIf(!url)('дописал к закрытому отключением', () => {
   it.each([
-    ['Из трубы в подвале хлещет вода', null], ['В подъезде пахнет газом', 'gas'], ['Света тоже нет', null],
+    ['Из трубы в подвале хлещет вода', 'flood'], ['В подъезде пахнет газом', 'gas'], ['Света тоже нет', null],
   ])('[3-D5] %s — то же обращение снова в работе', async (text, hazard) => {
     const { p, old, now } = await closed();
     await p.press(`add:${old.number}`);
@@ -100,7 +100,7 @@ describe.skipIf(!url)('дописал после закрытия: порядо�
       const id = (await p.tasks())[0].id;
       const add = i % 2 ? 'Из трубы хлещет вода' : 'Пахнет газом';
       await Promise.all([p.add({ text: add }), k.ok('disp', 'POST', `/outages/${water.id}/tasks`, { taskIds: [id] })]);
-      expect(await k.task(id)).toMatchObject({ status: 'new', outage: null, hazard: i % 2 ? null : 'gas', residentWaiting: true });
+      expect(await k.task(id)).toMatchObject({ status: 'new', outage: null, hazard: i % 2 ? 'flood' : 'gas', residentWaiting: true });
     }
     await k.ok('lead', 'POST', `/outages/${water.id}/terms`, { plannedEndAt: at(120) });
   });

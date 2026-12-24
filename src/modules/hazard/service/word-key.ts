@@ -1,3 +1,5 @@
+import { isOrdinary } from './ordinary.ts';
+
 // Слово «как слышится»: «утичка», «кепяток», «абвалилась», «лефте» и «взрыф» совпадают с правильным написанием.
 const SOUND: Record<string, string> = {
   о: 'а', е: 'и', я: 'и', э: 'и', ы: 'и', ъ: '', ь: '', й: '', б: 'п', в: 'ф', г: 'к', д: 'т', ж: 'ш', з: 'с', щ: 'ш',
@@ -50,7 +52,7 @@ export class Stems<T> {
   /** Сначала — как написано, потом — как слышится, потом — с одной лишней, пропущенной или перепутанной буквой. */
   of(word: string): T[] {
     const exact = [...(this.whole.get(word) ?? []), ...this.exact.of(word)];
-    if (exact.length || word.length < SOUNDS_FROM - 1) return exact;
+    if (exact.length || word.length < SOUNDS_FROM - 1 || isOrdinary(word)) return exact;
     const key = wordKey(word);
     const sound = this.sound.of(key);
     if (sound.length || word.length < TYPO_FROM) return sound;

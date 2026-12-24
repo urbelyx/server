@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { hintsTrouble, saidDangers, type HazardKind } from '../index.ts';
 import { CALM } from './calm-phrases.ts';
-import { DANGEROUS } from './phrases.ts';
+import { DANGEROUS } from '../../../testing/danger-phrases.ts';
 
 describe.each(Object.entries(DANGEROUS) as [HazardKind, string[]][])('[4-H9] %s', (kind, phrases) => {
   it.each(phrases)('%s', (text) => {

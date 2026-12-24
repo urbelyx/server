@@ -1,5 +1,5 @@
 // Обязательные фразы: каждая поднимает тревогу своего вида при любом входе. Ниже — обычные, по которым тревоги нет. Все выдуманы.
-import type { HazardKind } from '../index.ts';
+import type { HazardKind } from '../modules/hazard/index.ts';
 
 export const DANGEROUS: Partial<Record<HazardKind, string[]>> = {
   gas: [

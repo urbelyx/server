@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import type { HazardKind } from '../../hazard/index.ts';
-import { DANGEROUS } from '../../hazard/tests/phrases.ts';
+import { DANGEROUS } from '../../../testing/danger-phrases.ts';
 import { botKit, type BotKit } from './bot-kit.ts';
 
 let b: BotKit;
