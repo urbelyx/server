@@ -1,6 +1,7 @@
 // «Возможная авария»: много обращений по одному дому за короткое время.
 import type { Queryable } from '../../../db/pool.ts';
-import { EMERGENCY, type HazardKind } from '../../hazard/index.ts';
+import { EMERGENCY } from '../../hazard/index.ts';
+import { ABOUT_PEOPLE, DANGERS } from './dangers.ts';
 
 const { LIVE, OPEN_SIGNAL, OPENS, RESOLVED, URGENT } = EMERGENCY;
 
@@ -63,15 +64,28 @@ export async function lockHouse(db: Queryable, houseId: string): Promise<void> {
  * Молча присоединяется только обращение без признака опасности или с тем же, что уже есть в группе. О людях
  * (заперт, плохо, застрял в лифте) и «есть опасность» без уточнения сообщаем всегда: это может быть другой человек.
  */
-const SAME_DANGER = `(n.hazard is null or (n.hazard not in ('trapped', 'medical', 'lift_trapped', 'reported') and exists (
-  select 1 from core.tasks y where coalesce(y.emergency_group, y.id) = coalesce(x.emergency_group, x.id) and y.id <> n.id and y.hazard = n.hazard
-    and ${OPEN('y')})))`;
+const SAME_DANGER = `not exists (select 1 from ${DANGERS('n')} d where d.kind <> 'requests' and (d.kind in (${ABOUT_PEOPLE.map((k) => `'${k}'`).join(', ')})
+  or not exists (select 1 from core.tasks y cross join lateral ${DANGERS('y')} o
+    where coalesce(y.emergency_group, y.id) = coalesce(x.emergency_group, x.id) and y.id <> n.id and o.kind = d.kind and ${OPEN('y')})))`;
+
+/**
+ * Занять живые сигналы об авариях этого дома: пока решаем, присоединить ли к ним обращение, человек их не закончит.
+ * Задача уже в группе ничего не присоединяет — тогда и занимать нечего. Порядок «сигнал, потом задачи» — как у решения человека.
+ */
+async function holdHouseSignals(db: Queryable, taskId: string, houseId: string): Promise<void> {
+  await db.query(
+    `select 1 from core.signals s where s.kind = 'emergency' and s.ended_at is null
+       and exists (select 1 from core.tasks n where n.id = $1 and n.emergency_group is null)
+       and exists (select 1 from core.tasks x where x.house_id = $2 and x.id <> $1 and coalesce(x.emergency_group, x.id) = s.subject_id)
+     order by s.id for update of s`, [taskId, houseId]);
+}
 
 /**
  * Присоединить задачу к подтверждённой аварии этого дома с тем же видом работ. Работа по ней уже идёт, поэтому
  * новое обращение никого не будит. Сколько прошло времени, не важно: авария идёт, пока в работе хоть одна её задача.
  */
 export async function joinConfirmed(db: Queryable, taskId: string, houseId: string): Promise<string | null> {
+  await holdHouseSignals(db, taskId, houseId);
   const { rows } = await db.query<{ group: string }>(
     `with a as (
        select coalesce(x.emergency_group, x.id) as id from core.tasks x join core.tasks n on n.id = $1
@@ -80,23 +94,6 @@ export async function joinConfirmed(db: Queryable, taskId: string, houseId: stri
      update core.tasks t set emergency_group = a.id, updated_at = now() from a
      where t.id = $1 and t.emergency_group is null and not t.quiet returning a.id as "group"`, [taskId, houseId]);
   return rows[0]?.group ?? null;
-}
-
-/**
- * В открытой задаче появилась новая опасность. Если её аварию уже приняли, подтвердили или устранили, те люди знают о другой беде:
- * задача выходит в свою группу, и о ней сообщит новый сигнал. Непринятый сигнал и так повторяется — его ступени не сбиваем.
- * О той же опасности, над которой уже работают соседи по группе, второй раз не сообщаем (кроме опасности для людей).
- * Версия растёт: кто открыл карточку раньше, не примет и не закроет заявку, не увидев опасности.
- */
-export async function setDanger(db: Queryable, taskId: string, danger: HazardKind, stored: HazardKind): Promise<void> {
-  await db.query(
-    `update core.tasks t set hazard = $3, version = t.version + 1, updated_at = now(), emergency_group = case when ${RESOLVED()} then gen_random_uuid() when exists (
-         select 1 from core.signals s where s.kind = 'emergency' and s.ended_at is null and (s.accepted_by is not null or s.confirmed_at is not null)
-           and s.subject_id = coalesce(t.emergency_group, t.id))
-       and ($2 in ('trapped', 'medical', 'lift_trapped') or not exists (
-         select 1 from core.tasks y where y.emergency_group = t.emergency_group and y.id <> t.id and y.hazard = $2 and ${OPEN('y')}))
-       then gen_random_uuid() else t.emergency_group end
-     where t.id = $1`, [taskId, danger, stored]);
 }
 
 /** Пометить задачи одной группой; открытые поднять не ниже начальника службы (уровень 2). */
@@ -122,12 +119,6 @@ export async function emergencyActive(db: Queryable, taskId: string): Promise<bo
   const { rowCount } = await db.query(
     `select 1 from core.tasks t join core.organizations o on o.id = t.org_id
      where t.id = $1 and ${LIVE} and ${URGENT} and (${OPEN_SIGNAL} or ${OPENS('clock_timestamp()')})`, [taskId]);
-  return (rowCount ?? 0) > 0;
-}
-
-/** Аварию этой задачи человек уже отметил устранённой: та же опасность в новых словах — новая. */
-export async function emergencyResolved(db: Queryable, taskId: string): Promise<boolean> {
-  const { rowCount } = await db.query(`select 1 from core.tasks t where t.id = $1 and ${RESOLVED()}`, [taskId]);
   return (rowCount ?? 0) > 0;
 }
 

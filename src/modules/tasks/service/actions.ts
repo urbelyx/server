@@ -4,10 +4,10 @@ import { lastActorOf, record } from '../../journal/index.ts';
 import { membershipOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { acceptedAs } from '../../services/index.ts';
-import { emergencyActive } from '../repo/emergency.ts';
 import * as repo from '../repo/tasks.ts';
 import { canAccept, canView, ensure, inQueue } from './access.ts';
 import { closeOpen } from './handover-note.ts';
+import { ensureCancellable, ensureNoEmergency, noticeDanger } from './danger.ts';
 import { closeDispatch } from './dispatch.ts';
 import { notVisible } from './moved.ts';
 import { ensureSelfTake } from './open-tasks.ts';
@@ -72,6 +72,8 @@ async function act(
   action: Action,
   expected: number | undefined,
   change: (task: repo.Task) => Promise<Omit<repo.TaskChange, 'status'>>,
+  /** Что человек написал к действию: в этом тоже может быть опасность. */
+  said?: string,
 ): Promise<repo.Task> {
   const task = action === 'take' ? await lockForTake(db, me, id, expected) : await lockVisible(db, me, id, expected);
   ensureAction(me, action, task);
@@ -80,10 +82,11 @@ async function act(
   }
   const status = nextStatus(action, task.status);
   const extra = await change(task);
+  const danger = said ? await noticeDanger(db, task, { said }) : null;
   await repo.updateTask(db, id, { status, ...extra });
   if (FINAL.includes(status)) await closeOpen(db, me, id);
   const basis = action === 'confirm' || action === 'return' ? { as: await acceptedAs(db, me, task.serviceId) } : {};
-  const details = { ...basis, from: task.status, to: status, assigneeId: extra.assigneeId ?? task.assigneeId, resolution: extra.resolution ?? null };
+  const details = { ...basis, ...(danger ?? {}), from: task.status, to: status, assigneeId: extra.assigneeId ?? task.assigneeId, resolution: extra.resolution ?? null };
   await record(db, { orgId: me.orgId, actorId: me.userId, action: `tasks.${action}`, objectType: 'task', objectId: id, details });
   // Назначили вручную, взяли или закрыли — предложения остальных исчезают в той же транзакции.
   if (task.status === 'new') await closeDispatch(db, me.orgId, me.userId, id, action);
@@ -116,19 +119,13 @@ export const complete = (db: PoolClient, me: Principal, id: string, note?: strin
     if (report) await keepReportNote(db, me.orgId, id, report);
     else await keepNote(db, me, id, 'complete', note);
     return { resultNote: note ?? null };
-  });
+    // Слова отчёта с телефона учтены, когда он пришёл (report-danger.ts): второй раз о том же не зовём.
+  }, report ? undefined : note);
 
 /** Свою работу не принимает никто: ни исполнитель, ни тот, кто сам отметил её выполненной. */
 async function ensureNotOwnWork(db: PoolClient, me: Principal, task: repo.Task): Promise<void> {
   if (task.assigneeId === me.userId || (await lastActorOf(db, 'task', task.id, 'tasks.complete')) === me.userId) {
     throw new HttpError(403, 'own_work', 'Свою работу принять нельзя: её должен принять другой ответственный');
-  }
-}
-
-/** Приёмка закрывает заявку, а с ней кончился бы и сигнал. Есть ли ещё опасность, человек решает отдельно. */
-export async function ensureNoEmergency(db: PoolClient, taskId: string): Promise<void> {
-  if (await emergencyActive(db, taskId)) {
-    throw conflict('По заявке идёт авария. Сначала отметьте в сигнале «Авария устранена», потом принимайте работу', 'emergency_active');
   }
 }
 
@@ -144,11 +141,17 @@ export const returnTask = (db: PoolClient, me: Principal, id: string, reason: st
   act(db, me, id, 'return', v, async () => {
     await keepNote(db, me, id, 'return', reason);
     return { returnReason: reason };
-  });
+  }, reason);
 
 /** Закрыть без выезда: консультация или решено по телефону. */
 export const resolve = (db: PoolClient, me: Principal, id: string, kind: repo.ResolutionKind, note: string, v?: V) =>
-  act(db, me, id, 'resolve', v, async () => ({ resolution: kind, resultNote: note, closed: true, needsAttention: false }));
+  act(db, me, id, 'resolve', v, async () => {
+    await ensureNoEmergency(db, id);
+    return { resolution: kind, resultNote: note, closed: true, needsAttention: false };
+  });
 
 export const cancel = (db: PoolClient, me: Principal, id: string, reason: string, v?: V) =>
-  act(db, me, id, 'cancel', v, async () => ({ cancelReason: reason, closed: true, needsAttention: false }));
+  act(db, me, id, 'cancel', v, async () => {
+    await ensureCancellable(db, id);
+    return { cancelReason: reason, closed: true, needsAttention: false };
+  });

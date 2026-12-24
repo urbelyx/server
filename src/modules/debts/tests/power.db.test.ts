@@ -28,7 +28,7 @@ beforeAll(async () => {
   await person('chief', ['chief'], [{ serviceId: ids.zheu, position: 'chief' }]);
   ids.w = await person('el', ['worker'], [{ serviceId: ids.zheu, position: 'worker' }]);
   await push('/integration/houses', { items: [{ externalId: 'h1', address: { text: 'ул. Выдуманная, 1' }, active: true }] });
-  const acc = (id: string) => ({ externalId: id, number: `00${id}`, houseExternalId: 'h1', premise: id.slice(1), active: true });
+  const acc = (id: string) => ({ externalId: id, number: `ЛС-${id}`, houseExternalId: 'h1', premise: id.slice(1), active: true });
   await push('/integration/accounts', { items: [acc('a1'), acc('a2'), acc('a3')] });
   const { rows } = await t.admin.query(`select house_id from core.house_links where org_id = $1`, [orgId]);
   await call('admin', 'PUT', '/houses/services', { items: [{ houseId: rows[0].house_id, serviceId: ids.zheu }] });
@@ -48,7 +48,7 @@ describe.skipIf(!url)('кандидаты', () => {
     ids.a1 = cut.items[0].accountId;
     const res = (await call('dir', 'GET', '/power/candidates?kind=restore')).body;
     expect(res.items).toEqual([expect.objectContaining({ premise: '2', powerOffSince: '2026-10-01' })]);
-    expect(JSON.stringify(cut)).not.toContain('00a1');
+    expect(JSON.stringify(cut)).not.toContain('ЛС-a1');
     expect((await call('disp', 'GET', '/power/candidates?kind=cutoff')).status).toBe(403);
     const premises = (await call('dir', 'GET', '/debts/premises?minMonths=0')).body.items;
     expect(premises.find((x: { premise: string }) => x.premise === '3').powerOffSince).toBe('2026-09-15');
@@ -65,7 +65,7 @@ describe.skipIf(!url)('задача электромонтёру', () => {
     expect(r.body).toMatchObject({ title: 'Приостановление электроснабжения', serviceId: ids.zheu, address: { text: 'ул. Выдуманная, 1, кв. 1' } });
     expect(r.body.fieldWork).toMatchObject({ kind: 'cutoff', action: 'Отключить электроэнергию', debt: 5400, months: 4,
       requires: { meterReading: true, sealNumber: true }, result: null, enteredAt: null, noticeMethod: 'registered_mail' });
-    expect(r.body.description).not.toContain('00a1');
+    expect(r.body.description).not.toContain('ЛС-a1');
     ids.task = r.body.id;
     expect((await job({ noticeDeliveredOn: daysAgo(25), noticeMethod: 'hand' })).status).toBe(409);
     expect((await call('dir', 'GET', '/power/candidates?kind=cutoff')).body.items[0].openTaskNumber).toBe(r.body.number);

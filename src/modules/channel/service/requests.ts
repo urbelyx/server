@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { getService } from '../../services/index.ts';
 import { contactsForHouse, placeOfHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
-import { dangerFromResident, lockStatus, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
+import { dangerSaid, lockStatus, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
 import * as repo from '../repo/messages.ts';
 import { attachPhotos } from '../repo/photos.ts';
 import type { AddResult, RateResult, RequestAddition, TalkPorts } from './types.ts';
@@ -29,9 +29,9 @@ async function add(db: PoolClient, ref: DialogRef, number: number, a: RequestAdd
   const messageId = await repo.insertMessage(db, { orgId: ref.orgId, taskId: task.id, side: 'resident', kind: a.kind, text: cut(a.text) || null });
   const photos = await attachPhotos(db, messageId, a.photos);
   await setResidentWaiting(db, task.id, true);
-  const hazard = await dangerFromResident(db, task.id, a.text);
+  const danger = await dangerSaid(db, task.id, a.text);
   // Текст жителя в журнал не пишется — только что он был и есть ли в нём признак опасности.
-  await journal(db, ref, task.id, 'tasks.resident_message', { kind: a.kind, length: a.text.length, photos, ...(hazard ? { hazard } : {}) });
+  await journal(db, ref, task.id, 'tasks.resident_message', { kind: a.kind, length: a.text.length, photos, ...(danger ?? {}) });
   return 'added';
 }
 
