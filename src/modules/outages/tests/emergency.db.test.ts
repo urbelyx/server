@@ -50,6 +50,17 @@ describe.skipIf(!url)('по дому идёт авария «много обра
   });
 });
 
+describe.skipIf(!url)('диспетчер объясняет, почему связывает неоднозначное обращение', () => {
+  it('назвал в причине опасность — заявка не закрыта; обычная причина — связана', async () => {
+    const { id } = await k.phone('h1', 'нет холодной воды, соседка волнуется');
+    const { version } = await k.task(id);
+    const say = async (note: string) => (await k.ok('disp', 'POST', `/outages/${water.id}/tasks`, { taskIds: [id], note, expectedVersion: version })).items;
+    expect(await say('Звонил жителю: в подвале пахнет газом')).toMatchObject([{ linked: false, code: 'emergency_active' }]);
+    expect((await k.task(id)).status).toBe('new');
+    expect(await say('Звонил жителю: волнуется из-за отключения')).toMatchObject([{ linked: true }]);
+  });
+});
+
 describe.skipIf(!url)('оператор исправил запись, а обращение закрыто отключением', () => {
   it.each(['нет холодной воды, течёт кран', 'нет холодной воды и света'])('стало «%s» — то же обращение в работе, один раз', async (text) => {
     const r = await closed();

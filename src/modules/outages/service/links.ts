@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 import { badRequest, conflict, HttpError } from '../../../http/errors.ts';
 import type { Principal } from '../../rights/index.ts';
-import { claimOf, linkToOutage } from '../../tasks/index.ts';
+import { claimOf, ensureNoDangerSaid, linkToOutage } from '../../tasks/index.ts';
 import { addHistory } from '../repo/list.ts';
 import { badState, journal, lockOutage } from './register.ts';
 import { verify } from './verify.ts';
@@ -35,6 +35,8 @@ export async function linkTasks(db: PoolClient, me: Principal, id: string, taskI
       const done = await linkToOutage(db, me, taskId, { outageId: id, version }, async (task) => {
         const refusal = await verify(db, o, await claimOf(db, task));
         if (refusal && !(refusal.code === 'reason_needed' && note)) throw conflict(refusal.message, refusal.code);
+        // Опасность, названная только в причине, иначе закрылась бы вместе с заявкой.
+        await ensureNoDangerSaid(db, task, note);
         if (note) reasons.push(`№${task.number}: ${note}`);
         return refusal !== null;
       });
