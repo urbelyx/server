@@ -10,9 +10,19 @@ import { ensureRight } from './access.ts';
 import { ensureUnique } from './duplicates.ts';
 import { sameUnit, startOf, type PlaceInput, type Unit } from './places.ts';
 import { badState, changesOf, checkPeriod, fieldsOf, journal, lockOutage, placed, placeRef, type Fields } from './register.ts';
+import { fitAt } from './verify.ts';
 
 /** Уточнять больше нечего: сигнал «проверьте отключение» закрывается. */
 const settled = (db: PoolClient, id: string, reason: string) => closeSignals(db, { kind: 'outage_check', subjectId: id, reason });
+
+/**
+ * Время отключения исправили: обращения, которые пришли до него или после восстановления, оно уже не объясняет, и они
+ * возвращаются диспетчеру. Сведения для журнала.
+ */
+async function reopenOutside(db: PoolClient, me: Principal, o: repo.OutageFull): Promise<{ reopened?: number }> {
+  const reopened = await reopenLinked(db, me, o.id, (where) => fitAt(o, where) !== null);
+  return reopened ? { reopened } : {};
+}
 
 type V = { expectedVersion?: number };
 
@@ -55,8 +65,10 @@ export async function changeTerms(db: PoolClient, me: Principal, id: string, inp
   await repo.updateFields(db, id, next);
   if (changes.some((c) => c.field === 'plannedEndAt')) await settled(db, id, 'terms');
   await addHistory(db, me.orgId, id, me.userId, 'terms', { changes, note: input.note });
-  await journal(db, me, id, 'terms', { fields: changes.map((c) => c.field) });
-  return (await repo.getOutage(db, id))!;
+  const after = (await repo.getOutage(db, id))!;
+  const reopened = changes.some((c) => c.field === 'plannedStartAt' || c.field === 'actualStartAt') ? await reopenOutside(db, me, after) : {};
+  await journal(db, me, id, 'terms', { fields: changes.map((c) => c.field), ...reopened });
+  return after;
 }
 
 interface Restoring {
@@ -115,7 +127,8 @@ export async function restore(db: PoolClient, me: Principal, id: string, input: 
   await addHistory(db, me.orgId, id, me.userId, done ? 'finished' : 'restored', {
     note: input.note, places: units.map(placeRef), changes: [{ field: 'actualEndAt', from: null, to: at }],
   });
-  await journal(db, me, id, done ? 'finished' : 'restored', { places: part.ids.length + part.inside.length });
+  const reopened = input.restoredAt ? await reopenOutside(db, me, after) : {};
+  await journal(db, me, id, done ? 'finished' : 'restored', { places: part.ids.length + part.inside.length, ...reopened });
   return (await repo.getOutage(db, id))!;
 }
 

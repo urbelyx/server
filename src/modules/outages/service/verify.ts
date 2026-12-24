@@ -2,7 +2,7 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { getOutage, type OutageFull } from '../repo/outages.ts';
 import { matches, type OutageMatch, type Where } from './match.ts';
-import { fitOf, startOf } from './places.ts';
+import { fitOf, startOf, type Fit } from './places.ts';
 import { complaintOf, type Addition } from './words.ts';
 
 /** Обращение глазами отключения. */
@@ -60,14 +60,25 @@ export async function afterLink(db: Queryable, outageId: string, where: Omit<Whe
   return waits === 'outage_overdue' ? waits : 'stays';
 }
 
+/** Действовало ли отключение по адресу обращения, когда оно поступило. */
+export function fitAt(o: OutageFull, c: Pick<Claim, 'houseId' | 'entrance' | 'at'>): Fit | null {
+  const at = new Date(c.at);
+  return c.houseId !== null && startOf(o) <= at ? fitOf(o.places, c.houseId, c.entrance ?? null, at) : null;
+}
+
+/** То же по номеру отключения; отменённое не действовало никогда. */
+export async function covers(db: Queryable, outageId: string, c: Pick<Claim, 'houseId' | 'entrance' | 'at'>): Promise<boolean> {
+  const o = await getOutage(db, outageId);
+  return o !== null && o.state !== 'cancelled' && fitAt(o, c) !== null;
+}
+
 /**
  * null — дом, время, ресурс и зона совпали, опасности и своей неисправности нет, понятны все слова. reason_needed — однозначно не понять:
  * решает диспетчер с причиной. Остальные отказы причиной не обходятся.
  */
 export async function verify(db: Queryable, o: OutageFull, c: Claim): Promise<Refusal | null> {
   if (c.hazard) return refuse('hazard_open');
-  const at = new Date(c.at);
-  const fit = c.houseId !== null && startOf(o) <= at ? fitOf(o.places, c.houseId, c.entrance ?? null, at) : null;
+  const fit = fitAt(o, c);
   if (!fit) return refuse('not_covered');
   const said = complaintOf(c);
   if (said.own || c.added?.own) return refuse('own_fault');

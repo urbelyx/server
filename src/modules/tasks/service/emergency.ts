@@ -9,7 +9,7 @@ async function recordJoined(db: PoolClient, orgId: string, actorId: string | nul
 }
 
 /** Задаче указали вид работ: возможно, она о подтверждённой аварии этого дома. Дом уже занят вызывающим. */
-export async function joinAfterClassify(db: PoolClient, orgId: string, actorId: string, id: string, houseId: string): Promise<void> {
+export async function joinAfterClassify(db: PoolClient, orgId: string, actorId: string | null, id: string, houseId: string): Promise<void> {
   const group = await joinConfirmed(db, id, houseId);
   if (group) await recordJoined(db, orgId, actorId, id, group);
 }

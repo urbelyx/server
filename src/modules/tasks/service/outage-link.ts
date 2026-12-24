@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 import { conflict } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
-import { afterLink, sumOf, type Addition, type AfterLink, type Claim } from '../../outages/index.ts';
+import { afterLink, covers, sumOf, type Addition, type AfterLink, type Claim } from '../../outages/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { canonicalHouseId, isAreaService, placeOfHouse } from '../../houses/index.ts';
 import { getService, type Service } from '../../services/index.ts';
@@ -22,11 +22,18 @@ import { dueAt, statusRu } from './rules.ts';
 
 const DAY_MIN = 24 * 60;
 
+/** Где и когда случилось то, о чём обращение. */
+export type Place = Pick<Claim, 'houseId' | 'entrance' | 'at'>;
+
+async function placeOf(db: PoolClient, t: repo.Task): Promise<Place> {
+  const houseId = t.address.houseId ? await canonicalHouseId(db, t.address.houseId) : null;
+  return { houseId, entrance: t.address.entrance?.trim() || null, at: new Date(t.receivedAt).toISOString() };
+}
+
 /** Обращение глазами отключения. Слова — нынешние: описание и вид работ мог исправить человек; плюс то, что житель дописал. */
 export async function claimOf(db: PoolClient, t: repo.Task): Promise<Claim> {
-  const houseId = t.address.houseId ? await canonicalHouseId(db, t.address.houseId) : null;
   return {
-    houseId, entrance: t.address.entrance?.trim() || null, at: new Date(t.receivedAt).toISOString(),
+    ...(await placeOf(db, t)),
     hazard: t.hazard !== null, topics: [t.title, t.originalTopic], text: t.description, place: t.address.text,
     added: sumOf(await additionsOf(db, t.id)),
   };
@@ -105,20 +112,30 @@ async function reopen(db: PoolClient, by: { orgId: string; userId: string | null
 }
 
 /**
- * Отключение отменили: его не было. Обращения, закрытые им, возвращаются диспетчеру — жителю сказали, что мастер не нужен,
- * и сам он больше не напишет. Отключение уже занято вызывающим; дома и заявки — по порядку, как у списка связей.
+ * Отключение, которым закрыли обращения, их больше не объясняет: его отменили либо исправили время, и жаловались не во время
+ * него (covered — по-прежнему во время). Такие обращения возвращаются диспетчеру: жителю сказали, что мастер не нужен, и сам он
+ * больше не напишет. Отключение уже занято вызывающим; дома и заявки — по порядку, как у списка связей.
  */
-export async function reopenLinked(db: PoolClient, me: { orgId: string; userId: string | null }, outageId: string): Promise<number> {
+export async function reopenLinked(
+  db: PoolClient, me: { orgId: string; userId: string | null }, outageId: string, covered: (where: Place) => boolean = () => false,
+): Promise<number> {
   const list = await linkedTo(db, outageId);
   await lockHousesForRecheck(db, list.map((t) => t.houseId));
   let count = 0;
   for (const { id } of list) {
     const task = (await repo.getTaskForUpdate(db, id))!;
     if (task.status !== 'closed' || task.outage?.link !== 'linked' || task.outage.id !== outageId) continue;
+    if (covered(await placeOf(db, task))) continue;
     await reopen(db, me, task, 'outage_check');
     count += 1;
   }
   return count;
+}
+
+/** Обращению, закрытому отключением, исправили адрес: на новом месте отключения тогда не было — связь снова проверяют. Дома и заявка заняты вызывающим. */
+export async function reopenIfElsewhere(db: PoolClient, by: { orgId: string; userId: string | null }, task: repo.Task, address: repo.TaskAddress): Promise<repo.Task> {
+  const elsewhere = !(await covers(db, task.outage!.id, await placeOf(db, { ...task, address })));
+  return elsewhere ? reopen(db, by, task, 'outage_check') : task;
 }
 
 /**

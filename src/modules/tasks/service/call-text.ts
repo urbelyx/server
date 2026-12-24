@@ -13,7 +13,7 @@ import { isOver, lastContinuation } from './report-danger.ts';
 import { needsRematch, rematch } from './outage-move.ts';
 
 /** В журнал идёт только отпечаток: текста обращения там быть не должно. */
-const print = (text: string) => createHash('sha256').update(text.trim()).digest('hex').slice(0, 16);
+export const print = (text: string) => createHash('sha256').update(text.trim()).digest('hex').slice(0, 16);
 
 export type NewTaskFor = (closed: repo.Task) => Promise<string>;
 
