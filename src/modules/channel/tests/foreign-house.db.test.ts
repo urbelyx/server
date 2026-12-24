@@ -92,10 +92,11 @@ describe.skipIf(!url)('бот и дом другой организации', ()
 describe.skipIf(!url)('чужой дом и опасность', () => {
   it('опасность есть, не знает или видна из слов — контактами не отделываемся, заявка у диспетчера', async () => {
     const PLACE = 'течёт батарея, Выдуманная 3 кв 5';
-    for (const steps of [['пахнет газом в квартире, Выдуманная 3 кв 5'], [PLACE, '[nophone]', '[hz:unknown]', '[send]'], [PLACE, '[hz:yes]']]) {
+    const TOLD = 'сообщил в диспетчерскую';
+    for (const [words, ...steps] of [[TOLD, 'пахнет газом в квартире, Выдуманная 3 кв 5'], ['принята', PLACE, '[nophone]', '[hz:unknown]', '[send]'], [TOLD, PLACE, '[hz:yes]']]) {
       const before = await total();
       const all = await talk(...steps);
-      expect(all.join('\n')).toMatch(/сообщил в диспетчерскую|принята/u);
+      expect(all.join('\n')).toContain(words);
       expect(all.join('\n')).not.toContain('0-00-02');
       expect(await total()).toBe(before + 1);
       expect(await last()).toMatchObject({ status: 'new', needs_attention: true, resolution_kind: null });
