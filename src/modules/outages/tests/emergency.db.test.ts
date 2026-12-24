@@ -19,6 +19,9 @@ beforeAll(async () => {
 afterAll(async () => k?.close());
 
 const link = async (outageId: string, ids: string[]) => (await k.ok('disp', 'POST', `/outages/${outageId}/tasks`, { taskIds: ids })).items;
+/** Одно обращение с причиной. */
+const linkBecause = async (id: string, note: string) =>
+  (await k.ok('disp', 'POST', `/outages/${water.id}/tasks`, { taskIds: [id], note, expectedVersion: (await k.task(id)).version })).items[0];
 const signals = async () => {
   await runSignals(k.t.appPool, { send: async () => ({ ok: true }) } as never, { warn: () => undefined } as never);
   return (await k.ok('disp', 'GET', '/signals?scope=all')).items as { id: string; kind: string; dangerAt: string | null }[];
@@ -50,14 +53,14 @@ describe.skipIf(!url)('по дому идёт авария «много обра
   });
 });
 
-describe.skipIf(!url)('диспетчер объясняет, почему связывает неоднозначное обращение', () => {
-  it('назвал в причине опасность — заявка не закрыта; обычная причина — связана', async () => {
-    const { id } = await k.phone('h1', 'нет холодной воды, соседка волнуется');
-    const { version } = await k.task(id);
-    const say = async (note: string) => (await k.ok('disp', 'POST', `/outages/${water.id}/tasks`, { taskIds: [id], note, expectedVersion: version })).items;
-    expect(await say('Звонил жителю: в подвале пахнет газом')).toMatchObject([{ linked: false, code: 'emergency_active' }]);
-    expect((await k.task(id)).status).toBe('new');
-    expect(await say('Звонил жителю: волнуется из-за отключения')).toMatchObject([{ linked: true }]);
+describe.skipIf(!url)('причина связи с отключением', () => {
+  it('в ней названа опасность — не закрывается, в истории отключения её нет; сказано, что опасности нет, — закрывается', async () => {
+    const { id } = await recorded('слабый напор холодной воды');
+    expect(await linkBecause(id, 'Житель говорит, что пахнет газом')).toMatchObject({ linked: false, code: 'emergency_active' });
+    expect(await k.task(id)).toMatchObject({ status: 'new', resolution: null });
+    const { items } = await k.ok('lead', 'GET', `/outages/${water.id}/history`);
+    expect(JSON.stringify(items)).not.toContain('пахнет');
+    expect(await linkBecause(id, 'Созвонился: воды нет совсем, газом не пахнет')).toMatchObject({ linked: true });
   });
 });
 
