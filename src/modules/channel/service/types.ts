@@ -14,12 +14,36 @@ export interface Reply {
   buttons: Button[][];
 }
 
+/** Организация, которая обслуживает чужой дом: что сказать жителю. */
+export interface PartnerContacts {
+  title: string;
+  phone: string | null;
+  hours: string | null;
+}
+
 export interface HouseRef {
   houseId: string;
   text: string;
+  /** Дом другой организации, и её телефон проверен: житель получает контакты вместо заявки. */
+  partner?: PartnerContacts;
 }
 
 export type HazardAnswer = 'yes' | 'no' | 'unknown';
+
+export type OutageAnswer = 'house' | 'own' | 'part' | 'check';
+
+/** Подтверждённое отключение по адресу жителя. */
+export interface OutageInfo {
+  id: string;
+  resource: 'cold_water' | 'hot_water' | 'heating' | 'electricity' | 'gas';
+  planned: boolean;
+  reason: string;
+  /** Срок восстановления; null — неизвестен. */
+  until: Date | null;
+  overdue: boolean;
+  /** Отключена только часть дома: попадает ли туда житель, неизвестно. */
+  part: boolean;
+}
 
 /** Черновик заявки: бот спрашивает только то, чего не хватает. */
 export interface Draft {
@@ -36,12 +60,15 @@ export interface Draft {
   kindByAi?: boolean;
   /** Помощник видит возможную опасность — пометка для диспетчера (вопрос жителю задают правила). */
   aiHazard?: boolean;
+  /** По адресу действует отключение: какое и что ответил житель. check — срок прошёл, решает диспетчер. */
+  outage?: { id: string; answer: OutageAnswer | null };
   /** Номера присланных фото. */
   photos?: string[];
 }
 
 export type Step =
   | 'idle' | 'problem' | 'address' | 'house_choice' | 'flat' | 'phone' | 'hazard' | 'confirm'
+  | 'outage_scale'
   | 'acc_phone' | 'acc_number' | 'acc_amount' | 'acc_reading'
   | 'note' | 'rate_comment' | 'jeu';
 
@@ -60,8 +87,9 @@ export interface DialogState {
   ai?: { id: string; batch: number } | null;
   /** Дополнение заявки, слова к оценке или поиск ЖЭУ: номер заявки, куда вернуться и до какого времени ждём. */
   talk?: { number: number; back: Step; until: string };
-  /** Сотрудник написал жителю по заявке (или житель её дополнял): до этого времени его слова идут в заявку. */
-  ask?: { number: number; until: string };
+  /** Сотрудник написал жителю по заявке (или житель её дополнял): до этого времени его слова идут в заявку.
+   * outage — обращение закрыто отключением: посторонний вопрос к нему не относится. */
+  ask?: { number: number; until: string; outage?: boolean };
   /** Фото, про которое спросили «к какой заявке»: ждёт один ответ. */
   held?: { text: string; photos: string[] };
 }
@@ -99,12 +127,17 @@ export interface MyRequest {
   addressText: string;
   /** Закрыта без выезда мастера. */
   withoutVisit?: boolean;
+  /** Связана с известным отключением. */
+  outage?: boolean;
+  /** Дом обслуживает другая организация: дали её контакты или передали ей. */
+  partnerTitle?: string | null;
 }
 
 export interface FoundHouse {
   houseId: string;
   text: string;
   tokens: string[];
+  partner?: PartnerContacts;
 }
 
 export interface HouseService {
@@ -116,14 +149,27 @@ export interface RequestAddition {
   text: string;
   photos: string[];
 }
-/** already — просьба связаться уже есть и без ответа; closed — заявка завершена; none — не его заявка. */
-export type AddResult = 'added' | 'already' | 'closed' | 'none';
+/**
+ * already — просьба связаться уже есть и без ответа; closed — заявка завершена; danger — завершена, а в словах опасность; none — не его заявка. Обращение было закрыто
+ * отключением: noted — записано, отключение то же; returned — снова в работе; asked — диспетчер прочитает и решит.
+ */
+export type AddResult = 'added' | 'already' | 'closed' | 'danger' | 'none' | 'noted' | 'returned' | 'asked';
 export type RateResult = 'saved' | 'already' | 'not_closed' | 'none';
+
+/** Куда и по какому телефону была прежняя заявка — чтобы об опасности не переспрашивать. */
+export interface RequestPlace {
+  house: HouseRef;
+  flat: string | null;
+  phone: string | null;
+}
 
 export interface TalkPorts {
   addToRequest(number: number, addition: RequestAddition): Promise<AddResult>;
+  /** null — заявка не его или дом в ней не определён. */
+  requestPlace(number: number): Promise<RequestPlace | null>;
   rate(number: number, score: number): Promise<RateResult>;
-  rateComment(number: number, text: string): Promise<void>;
+  /** true — по словам к этой заявке видно опасность («опять пахнет» к закрытой о газе). */
+  rateComment(number: number, text: string): Promise<boolean>;
   /** Кто обслуживает дом. null — дом ни за кем не закреплён. */
   houseService(houseId: string): Promise<HouseService | null>;
 }
@@ -136,7 +182,12 @@ export interface Ports extends AccountPorts, TalkPorts {
   reference(normalized: string): Promise<{ code: string; answer: Answer } | null>;
   topic(code: string): Promise<Answer | null>;
   topics(): Promise<{ code: string; title: string }[]>;
-  submit(draft: Draft, seq: number): Promise<{ number: number }>;
+  /** contacts — обращение записано, но ремонт ведёт другая организация: жителю дали её контакты. */
+  submit(draft: Draft, seq: number): Promise<{ number: number; contacts?: PartnerContacts | null }>;
+  /** Действующее отключение того, на что жалуется житель, по его дому. */
+  outage(kind: ProblemKind, houseId: string): Promise<OutageInfo | null>;
+  /** Сохранить обращение и связать с отключением, без заявки на ремонт. null — отключение завершили или в словах не всё понятно. */
+  report(draft: Draft, seq: number): Promise<{ number: number } | null>;
   myRequests(): Promise<MyRequest[]>;
   /** Действующие приборы на подтверждённых счетах жителя. */
   readingMeters(): Promise<{ id: string; label: string }[]>;

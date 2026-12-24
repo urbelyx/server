@@ -1,7 +1,8 @@
 // Движок диалога с жителем: вход — событие, выход — новое состояние и ответы. Без базы и сети (всё через порты).
-import { onButton, onContact } from './engine-buttons.ts';
+import { onButton, onContact, settlePartner } from './engine-buttons.ts';
 import { onText } from './engine-text.ts';
 import { closedText, isUrgent } from './hours.ts';
+import { besideAnswer, onScale, scaleAnswer, withOutage } from './outage-talk.ts';
 import { menu, reply, T } from './replies.ts';
 import { dropStale, leaveTalk, photoOnly, talkButton, talkText, withPhotos } from './talk.ts';
 import { TT } from './talk-replies.ts';
@@ -46,11 +47,14 @@ async function route(ports: Ports, state: DialogState, resident: Resident, input
 
 export async function handle(ports: Ports, state: DialogState, resident: Resident, input: Input): Promise<Outcome> {
   const before = dropStale(state);
-  const out = await route(ports, before, resident, input);
+  const scale = scaleAnswer(before, input);
+  const talked = scale ? await onScale(ports, before, resident, scale, besideAnswer(input)) : await withOutage(ports, await route(ports, before, resident, input), before, resident);
+  // Чужой дом: контакты — после вопроса об отключении, иначе житель не узнает его причину и срок.
+  const out = await settlePartner(ports, talked);
   // Фото, про которое спросили «к какой заявке», ждёт только один ответ — в чужую заявку потом не попадёт.
   if (out.state.held && out.state.held === before.held) out.state = { ...out.state, held: undefined };
   // Приём закрыт: сказать сразу, как начали заявку, а не в конце.
-  if (!before.draft && out.state.draft && !isUrgent(out.state.draft)) {
+  if (!before.draft && out.state.draft && out.state.step !== 'outage_scale' && !isUrgent(out.state.draft)) {
     const closed = await closedText(ports);
     if (closed) out.replies.unshift(reply(`${closed}\n\nЗаявку можно подготовить сейчас — я её сохраню.`));
   }

@@ -1,9 +1,11 @@
 // Разговор вокруг поданной заявки (без базы): дополнить, ответить на вопрос сотрудника, приложить фото,
 // попросить связаться, оценить, узнать своё ЖЭУ. Черновик новой заявки при этом не теряется.
 import { parse } from './absorb.ts';
+import { faultBeside } from './fault-beside.ts';
 import { advance } from './flow.ts';
+import { detectHazard } from './hazard.ts';
 import { intentOf, type Intent } from './intent.ts';
-import { looksLikeProblem } from './problem.ts';
+import { looksLikeProblem, problemKind } from './problem.ts';
 import { T } from './replies.ts';
 import { openRequests, serviceReply, TT } from './talk-replies.ts';
 import { looksLikeQuestion, normalize } from './text.ts';
@@ -12,6 +14,8 @@ import { emptyDraft, type DialogState, type HouseRef, type Outcome, type Ports, 
 const HOUR = 3_600_000;
 const TALK_STEPS = new Set<Step>(['note', 'rate_comment', 'jeu']);
 export const PHOTO_LIMIT = 10;
+/** Обращение только что закрыто отключением: следующие слова жителя — ещё о нём. */
+export const afterOutage = (number: number) => ({ number, until: until(HOUR), outage: true });
 /** Сколько ждём ответа жителя на вопрос сотрудника. */
 export const ASK_MS = 3 * 24 * HOUR;
 const until = (ms: number) => new Date(Date.now() + ms).toISOString();
@@ -42,12 +46,38 @@ function enter(state: DialogState, step: Step, number: number): DialogState {
 
 const REASON = { closed: TT.requestClosed, none: () => TT.requestUnknown };
 
+/**
+ * Об опасности написали к заявке, которую уже закрыли. Терять это нельзя, а ждать, пока человек ответит на вопросы, опасно:
+ * адрес известен из прежней заявки, новая уходит сразу. Дом неизвестен — обычный приём новой заявки.
+ */
+async function dangerAsNew(ports: Ports, state: DialogState, old: number, a: RequestAddition): Promise<Outcome> {
+  const s: DialogState = { ...leaveTalk(state), ask: undefined };
+  const place = await ports.requestPlace(old);
+  // «Опять пахнет» понятно только рядом с прежней заявкой: новая на неё ссылается и считается опасной со слов жителя.
+  const alone = detectHazard(normalize(a.text)) !== null;
+  const problem = alone ? a.text : `К заявке №${old}: ${a.text}`;
+  const said = { problem, kind: problemKind(normalize(a.text)), photos: a.photos, ...(alone ? {} : { hazard: 'yes' as const }) };
+  if (!place) {
+    const whole = s.draft?.problem ? `${s.draft.problem}. ${problem}` : problem;
+    const draft = { ...withPhotos(s, a.photos), problem: whole, kind: said.kind ?? s.draft?.kind ?? null, hazard: 'yes' as const };
+    return advance({ ...s, draft }, { phone: null, lastAddress: null }, [TT.requestClosed(old)]);
+  }
+  const { number } = await ports.submit({ ...emptyDraft(), ...said, ...place }, s.seq + 1);
+  // Дописанное следом относится уже к новой заявке.
+  const next: DialogState = { ...s, seq: s.seq + 1, ask: { number, until: until(HOUR) } };
+  return { state: next, replies: [TT.dangerAsNew(old, number, place.house.text)] };
+}
+
 async function add(ports: Ports, state: DialogState, number: number, a: RequestAddition): Promise<Outcome> {
   const r = await ports.addToRequest(number, a);
+  if (r === 'danger' || (r === 'closed' && detectHazard(normalize(a.text)))) return dangerAsNew(ports, state, number, a);
   const s = leaveTalk(state);
   if (r === 'closed' || r === 'none') return { state: { ...s, ask: undefined }, replies: [REASON[r](number)] };
+  if (r === 'noted') return { state: { ...s, ask: afterOutage(number) }, replies: [TT.outageNoted(number)] };
   // Житель часто дописывает следом: ещё час его слова идут в эту же заявку.
   const next: DialogState = { ...s, ask: { number, until: until(HOUR) } };
+  if (r === 'returned') return { state: next, replies: [TT.outageReturned(number, detectHazard(normalize(a.text)) !== null)] };
+  if (r === 'asked') return { state: next, replies: [TT.outageAsked(number)] };
   if (a.kind === 'call_request') return { state: next, replies: [r === 'already' ? TT.callAlready(number) : TT.callAsked(number)] };
   return { state: next, replies: [TT.added(number, Boolean(s.draft))] };
 }
@@ -82,7 +112,8 @@ export async function talkButton(ports: Ports, state: DialogState, resident: Res
   if (m[1] === 'rate') return m[3] ? rate(ports, state, number, Number(m[3])) : null;
   if (state.held) return add(ports, state, number, { kind: 'message', ...state.held });
   const mine = (await ports.myRequests()).find((r) => r.number === number);
-  if (mine && openRequests([mine]).length === 0) return { state, replies: [TT.requestClosed(number)] };
+  // Закрытое отключением дополнить можно: там может оказаться и другая неисправность.
+  if (mine && !mine.outage && openRequests([mine]).length === 0) return { state, replies: [TT.requestClosed(number)] };
   return { state: enter(state, 'note', number), replies: [TT.askAddition(number)] };
 }
 
@@ -103,8 +134,8 @@ const MY_SERVICE = /(?:^|\s)(?:жэу|жеу|участ(?:ок|ка|ке))(?=\s|
 const MY_SERVICE_ASK = /(?:^|\s)(?:мое|моего|наше|нашего|какое|какой|телефон\p{L}*|номер\p{L}*|контакт\p{L}*|где|адрес|позвонить)(?=\s|$)|^(?:жэу|жеу)$/u;
 const WHO_SERVES = /кто\s+(?:\p{L}+\s+){0,3}обслуживает|обслуживающ\p{L}+\s+организац/u;
 
-function asksService(n: string): boolean {
-  if (WHO_SERVES.test(n)) return true;
+function asksService(raw: string, n: string): boolean {
+  if (WHO_SERVES.test(n)) return !faultBeside(raw, 'jeu_contacts');
   return n.split(' ').length <= 9 && MY_SERVICE.test(n) && MY_SERVICE_ASK.test(n) && !looksLikeProblem(n);
 }
 
@@ -120,7 +151,8 @@ async function stepText(ports: Ports, state: DialogState, raw: string, photos: s
   const number = state.talk!.number;
   if (state.step === 'note') return add(ports, state, number, { kind: 'message', text: raw, photos });
   if (!raw.trim()) return null;
-  if (intent !== 'no') await ports.rateComment(number, raw);
+  const danger = intent !== 'no' && (await ports.rateComment(number, raw));
+  if (danger || detectHazard(normalize(raw))) return dangerAsNew(ports, state, number, { kind: 'message', text: raw, photos });
   return { state: leaveTalk(state), replies: [intent === 'no' ? TT.rateThanks : TT.rateSaved] };
 }
 function talkCancel(state: DialogState): Outcome {
@@ -150,6 +182,7 @@ async function asksToAdd(ports: Ports, state: DialogState, raw: string, n: strin
 async function answersStaff(ports: Ports, state: DialogState, raw: string, n: string, photos: string[]): Promise<Outcome | null> {
   if (!state.ask || state.draft || state.step !== 'idle') return null;
   if (COMMANDS.has(intentOf(n)) || n === 'справка' || n === 'мои заявки') return null;
+  if (state.ask.outage && photos.length === 0 && looksLikeQuestion(raw) && !looksLikeProblem(n) && !detectHazard(n)) return null;
   const p = await parse(ports, raw);
   if (p.houses.length > 0 && looksLikeProblem(normalize(p.rest))) return null;
   return add(ports, state, state.ask.number, { kind: 'message', text: raw, photos });
@@ -164,7 +197,7 @@ export async function talkText(ports: Ports, state: DialogState, resident: Resid
   if (state.step.startsWith('acc_')) return state;
   const n = normalize(raw);
   const s = leaveTalk(state);
-  if (asksService(n)) return myService(ports, s, resident, (await parse(ports, raw)).houses);
+  if (asksService(raw, n)) return myService(ports, s, resident, (await parse(ports, raw)).houses);
   const added = await asksToAdd(ports, s, raw, n, photos);
   if (added) return added;
   const answer = await answersStaff(ports, s, raw, n, photos);

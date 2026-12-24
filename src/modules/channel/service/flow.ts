@@ -1,4 +1,5 @@
 // Что спросить дальше: только недостающее. Порядок: что случилось → адрес → квартира → телефон → опасность → проверка.
+import { contactsInstead } from './hours.ts';
 import { COMMON_PLACE } from './address.ts';
 import { asksHazard } from './problem.ts';
 import { B, btn, confirmCard, reply, T } from './replies.ts';
@@ -29,6 +30,8 @@ function pending(d: Draft, resident: Resident): [Step, Reply] {
   if (!d.problem) return ['problem', T.askProblem];
   if (!d.house && d.options.length > 1) return ['house_choice', askHouse(d)];
   if (!d.house) return ['address', askAddress(resident)];
+  // Чужой дом: квартира и телефон для контактов не нужны, но про опасность спросить обязаны.
+  if (contactsInstead(d)) return !d.hazard && asksHazard(d.kind) ? ['hazard', T.askHazard] : ['confirm', confirmCard(d)];
   if (needsFlat(d)) return ['flat', T.askFlat];
   if (!d.phone && !d.noPhone) return ['phone', T.askPhone];
   if (!d.hazard && asksHazard(d.kind)) return ['hazard', T.askHazard];

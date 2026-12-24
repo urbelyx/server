@@ -1,0 +1,92 @@
+// Оператор внешней системы исправил текст записи, по которой у нас уже есть заявка. Повторное чтение той же записи ничего не меняет.
+import { createHash } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import { newDangers } from '../../hazard/index.ts';
+import { record } from '../../journal/index.ts';
+import { additionOf } from '../../outages/index.ts';
+import * as repo from '../repo/tasks.ts';
+import { seenSourceText } from '../repo/source-text.ts';
+import { noticeDanger } from './danger.ts';
+import { joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
+import { returnFromOutage } from './outage-link.ts';
+import { isOver, lastContinuation } from './report-danger.ts';
+import { needsRematch, rematch } from './outage-move.ts';
+
+/** В журнал идёт только отпечаток: текста обращения там быть не должно. */
+const print = (text: string) => createHash('sha256').update(text.trim()).digest('hex').slice(0, 16);
+
+export type NewTaskFor = (closed: repo.Task) => Promise<string>;
+
+/** Новый текст виден в заявке: заменяет прежний, а если описание правил человек — добавляется к нему. */
+function merged(task: repo.Task, text: string, seen: string): string {
+  const now = task.description?.trim() ?? '';
+  return !now || print(now) === seen ? text : `${now}\nИсправлено в записи звонка: ${text}`;
+}
+
+/**
+ * Возвращает true, если текст записи новый. Заявка уже закрыта, а в новом тексте новая опасность — заводится новая заявка (reopen):
+ * закрытую никто не увидит.
+ */
+export async function callTextChanged(
+  db: PoolClient, w: { orgId: string; actorId: string }, before: repo.Task, input: string | null, reopen: NewTaskFor | null,
+): Promise<boolean> {
+  const text = input?.trim();
+  if (!text || before.quiet || (await seenPrint(db, before)) === print(text)) return false;
+  // Дом занимается раньше задачи — в том же порядке, что у нового обращения.
+  await lockHousesForRecheck(db, [before.address.houseId ?? null]);
+  const task = (await repo.getTaskForUpdate(db, before.id))!;
+  const seen = await seenPrint(db, task);
+  // Первый текст этой заявки не сохранён: отличие от описания ещё не значит, что оператор что-то дописал.
+  const unknown = seen === null && !newDangers([task.description], text).length;
+  if (task.quiet || unknown || seen === print(text)) return false;
+  const log = (details: object) => record(db, {
+    ...w, action: 'tasks.edit', objectType: 'task', objectId: task.id, details: { sourceText: print(text), ...details },
+  });
+  const byOutage = task.status === 'closed' && task.outage?.link === 'linked';
+  if (reopen && byOutage) return outageTextChanged(db, w, task, text, seen ?? '', log);
+  if (isOver(task)) {
+    const next = await lastContinuation(db, task.id);
+    if (next && !isOver(next)) {
+      // Продолжение ещё открыто: исправленная запись — это его текст, вторая заявка о том же не нужна.
+      await log({ changes: [] });
+      return callTextChanged(db, w, next, continuedText(task.number, text), null);
+    }
+    const again = reopen && newDangers([task.description, task.originalText, next?.originalText ?? null], text).length > 0;
+    await log({ changes: [], ...(again ? { continuedAs: await reopen(task) } : {}) });
+    return Boolean(again);
+  }
+  const description = merged(task, text, seen ?? '');
+  const danger = await noticeDanger(db, task, { description: text, before: task.originalText });
+  await repo.setTextFields(db, task.id, task.address, description);
+  // Ждёт проверки связи с отключением: по новым словам связь проверяется заново.
+  const waiting = needsRematch(task, task.address, description);
+  if (waiting) await rematch(db, { orgId: w.orgId, userId: w.actorId }, { ...task, hazard: danger?.hazard ?? task.hazard }, task.address, description);
+  await log({ changes: CHANGED, ...(danger ?? {}) });
+  if (danger && !waiting && task.address.houseId) await joinAfterClassify(db, w.orgId, w.actorId, task.id, task.address.houseId);
+  return true;
+}
+
+/** Текст заявки, которой продолжили закрытую. */
+export const continuedText = (closed: number, text: string) => `Дополнение к заявке №${closed}: ${text}`;
+
+const CHANGED = [{ field: 'description', from: null, to: null }];
+
+/**
+ * Обращение закрыто отключением, а запись исправили: то же обращение возвращается, если в новых словах опасность, своя неисправность
+ * или другой ресурс, а непонятное ждёт диспетчера. Работу внешняя система закончила сама (reopen не дан) — не возвращается.
+ */
+async function outageTextChanged(
+  db: PoolClient, w: { orgId: string; actorId: string }, task: repo.Task, text: string, seen: string, log: (d: object) => Promise<unknown>,
+): Promise<boolean> {
+  const dangerous = newDangers([task.description, task.originalText], text).length > 0;
+  await repo.setTextFields(db, task.id, task.address, merged(task, text, seen));
+  await returnFromOutage(db, w.actorId, task.id, { about: additionOf(text, false, task.address.text), danger: dangerous });
+  const danger = dangerous ? await noticeDanger(db, task, { description: text, before: task.originalText }) : null;
+  await log({ changes: CHANGED, ...(danger ?? {}) });
+  if (danger && task.address.houseId) await joinAfterClassify(db, w.orgId, w.actorId, task.id, task.address.houseId);
+  return true;
+}
+
+async function seenPrint(db: PoolClient, task: repo.Task): Promise<string | null> {
+  return (await seenSourceText(db, task.id)) ?? (task.originalText === null ? null : print(task.originalText));
+}

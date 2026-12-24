@@ -1,13 +1,17 @@
 import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import * as actions from '../service/actions.ts';
+import { finish } from '../service/finish.ts';
 import type { FieldResult } from '../service/field-rules.ts';
 import { classify } from '../service/classify.ts';
 import { edit, type EditInput } from '../service/edit.ts';
 import * as tasks from '../service/tasks.ts';
 import { acting, opts } from './common.ts';
 import { flowRoutes } from './flow.ts';
+import { handoverRoutes } from './handovers.ts';
+import { offerRoutes } from './offers.ts';
 import { photoRoutes } from './photos.ts';
+import { reportRoutes } from './reports.ts';
 import { suggestionRoutes } from './suggestions.ts';
 
 type Tid = { taskId: string };
@@ -28,7 +32,10 @@ export async function tasksRoutes(app: FastifyInstance, ctx: ModuleContext): Pro
   );
   actionRoutes(app, ctx);
   flowRoutes(app, ctx);
+  handoverRoutes(app, ctx);
+  offerRoutes(app, ctx);
   photoRoutes(app, ctx);
+  reportRoutes(app, ctx);
   suggestionRoutes(app, ctx);
 }
 
@@ -43,7 +50,7 @@ function actionRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   );
   app.post<{ Params: Tid; Body: { note?: string; fieldResult?: FieldResult } & V }>('/tasks/:taskId/complete', opts('completeTask'), async (req) =>
     acting(ctx, req, op('complete', req.params.taskId), (db, me) =>
-      actions.complete(db, me, req.params.taskId, req.body?.note, req.body?.expectedVersion, req.body?.fieldResult)),
+      finish(db, me, req.params.taskId, req.body ?? {})),
   );
   app.post<{ Params: Tid; Body?: V }>('/tasks/:taskId/confirm', opts('confirmTask'), async (req) =>
     acting(ctx, req, op('confirm', req.params.taskId), (db, me) => actions.confirm(db, me, req.params.taskId, req.body?.expectedVersion)),
