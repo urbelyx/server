@@ -1,6 +1,7 @@
 // Правка адреса и описания открытой заявки (договор 0.34.0): опечатка диспетчера, житель уточнил адрес.
 import type { PoolClient } from 'pg';
 import { badRequest, conflict } from '../../../http/errors.ts';
+import { worsens } from '../../hazard/index.ts';
 import { canonicalHouseId, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
@@ -8,11 +9,11 @@ import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
-import { bothDangers, dangerMoved, noticeDanger } from './danger.ts';
+import { bothDangers, noticeDanger } from './danger.ts';
 import { checkEmergency, joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { closeOpen, type Who } from './handover-note.ts';
 import { placeFor, placeUnknown, type Place } from './insert.ts';
-import { raiseLeftBehind } from './left-behind.ts';
+import { dangerMoved, raiseLeftBehind } from './left-behind.ts';
 import { noPlace, withoutPlaceLines } from './no-place.ts';
 import { deliveryOf } from './deliver.ts';
 import { restartDispatch } from './dispatch.ts';
@@ -93,7 +94,7 @@ export async function applyEdit(
   if (!changes.length) return;
   const moved = houseOf(address) !== houseOf(task.address);
   const place = moved ? await serviceAfterMove(db, task, houseOf(address)) : null;
-  const away = moved || (!address.houseId && address.text !== task.address.text) ? await dangerMoved(db, task) : null;
+  const away = moved || (!address.houseId && address.text !== task.address.text) ? await dangerMoved(db, task, houseOf(address)) : null;
   const named = description !== task.description ? await noticeDanger(db, task, { description }) : null;
   const danger = bothDangers(named, away?.danger ?? null);
   await repo.setTextFields(db, id, address, description);
@@ -118,16 +119,18 @@ export async function applyEdit(
     ...(service && service.id !== task.serviceId ? { fromServiceId: task.serviceId, serviceId: service.id, assigneeId } : {}),
   };
   await record(db, { orgId: by.orgId, actorId: by.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });
-  if (!waiting) await countAtHouse(db, by, { ...task, address }, moved, danger !== null);
+  const worse = worsens(description, [task.description]);
+  if (!waiting) await countAtHouse(db, by, { ...task, address }, { moved, danger: danger !== null, worse });
   const left = moved ? houseOf(task.address) : null;
-  if (left) await raiseLeftBehind(db, by, task, left);
+  if (left && away) await raiseLeftBehind(db, by, task, left, away.parted);
 }
 
 /** Обращение теперь об этом доме: там могла уже идти авария или как раз набралось обращений на «возможную». Дом занят. */
-async function countAtHouse(db: PoolClient, by: Who, task: repo.Task, moved: boolean, danger: boolean): Promise<void> {
+async function countAtHouse(db: PoolClient, by: Who, task: repo.Task, c: { moved: boolean; danger: boolean; worse: boolean }): Promise<void> {
   const houseId = houseOf(task.address);
   if (!houseId || task.quiet || task.status === 'closed') return;
-  if (!moved) return danger ? joinAfterClassify(db, by.orgId, by.userId, task.id, houseId) : undefined;
+  const t = { id: task.id, houseId, worse: c.worse };
+  if (!c.moved) return c.danger ? joinAfterClassify(db, by, t) : undefined;
   // Работа, которую организация выдала сама, обращением не считается.
-  if (!task.fieldWork) await checkEmergency(db, by.orgId, by.userId, { id: task.id, houseId, receivedAt: new Date(task.receivedAt).toISOString() });
+  if (!task.fieldWork) await checkEmergency(db, by.orgId, by.userId, { ...t, receivedAt: new Date(task.receivedAt).toISOString() });
 }

@@ -1,12 +1,12 @@
 // Причины сигналов — по состоянию задач. Проверка ищет задачи, о которых сигнала ещё нет, и сигналы, причина которых ушла.
 // Поэтому сигнал нельзя потерять: не важно, кто и как изменил задачу, и работал ли сервер в эту минуту.
 import type { Queryable } from '../../../db/pool.ts';
+import { LIVE_HELD, SUBJECT, UNDER_ALARM as CALLED } from '../../dangers/index.ts';
 import { EMERGENCY } from '../../hazard/index.ts';
 
 const OPEN = `t.status in ('new', 'assigned', 'in_progress') and not t.quiet`;
-const { LIVE, URGENT, OPEN_SIGNAL } = EMERGENCY;
-/** Об аварии уже зовёт свой сигнал — обычный о той же задаче не нужен. Своего сигнала нет — задача идёт обычным порядком, а не молчит. */
-const CALLED = `(${URGENT} and ${OPEN_SIGNAL})`;
+const { LIVE, URGENT } = EMERGENCY;
+// CALLED: об аварии уже зовёт свой сигнал — обычный о той же задаче не нужен. Своего сигнала нет — задача идёт обычным порядком, а не молчит.
 
 /** Исполнителя отключили, а открытая заявка осталась за ним: сама она никому не перейдёт, назначить другого должен человек. */
 const ORPHANED = `(${OPEN} and exists (select 1 from core.people p where p.id = t.assignee_id and not p.active))`;
@@ -52,15 +52,15 @@ async function openTaskSignals(db: Queryable, kind: TaskKind, at: string): Promi
      on conflict do nothing`, [at, kind]);
 }
 
-/** Авария — один сигнал на группу обращений (или на одну задачу с признаком опасности). */
+/** Авария — один сигнал на группу обращений или на одну заявку. Причина — незаконченная опасность: сколько дней заявке, не важно. */
 async function openEmergencies(db: Queryable, at: string): Promise<void> {
   await db.query(
     `insert into core.signals (org_id, kind, subject_id, task_id, service_id, reports, opened_at, next_at)
-     select t.org_id, 'emergency', coalesce(t.emergency_group, t.id), (array_agg(t.id order by t.received_at, t.id))[1],
-       (array_agg(t.service_id order by t.received_at, t.id))[1], sum(t.reports), $1, $1
-     from core.tasks t join core.organizations o on o.id = t.org_id
-     where ${EMERGENCY.OPENS('$1::timestamptz')} and not ${OPEN_SIGNAL}
-     group by t.org_id, coalesce(t.emergency_group, t.id)
+     select x.org_id, 'emergency', x.subject, (array_agg(x.id order by x.received_at, x.id))[1],
+       (array_agg(x.service_id order by x.received_at, x.id))[1], sum(x.reports), $1, $1
+     from (select distinct t.id, t.org_id, ${SUBJECT} as subject, t.service_id, t.reports, t.received_at from ${LIVE_HELD}) x
+     where not exists (select 1 from core.signals s where s.kind = 'emergency' and s.ended_at is null and s.subject_id = x.subject)
+     group by x.org_id, x.subject
      on conflict do nothing`, [at]);
 }
 
@@ -78,8 +78,7 @@ async function closeGone(db: Queryable, at: string): Promise<void> {
   }
   await db.query(
     `update core.signals s set ended_at = $1::timestamptz, end_reason = 'cause_gone'
-     where s.kind = 'emergency' and s.ended_at is null and not exists (
-       select 1 from core.tasks t where coalesce(t.emergency_group, t.id) = s.subject_id and ${LIVE} and ${URGENT})`, [at]);
+     where s.kind = 'emergency' and s.ended_at is null and not exists (select 1 from ${LIVE_HELD} where ${SUBJECT} = s.subject_id)`, [at]);
 }
 
 /** Задача перешла в другую службу: прежний ответственный уже ни при чём, порядок начинается заново. */
@@ -95,24 +94,26 @@ async function followService(db: Queryable, at: string): Promise<void> {
      where s.ended_at is null and t.id = s.task_id and s.service_id <> t.service_id and s.kind = 'emergency'`);
 }
 
-/**
- * Обращений по аварии прибавилось. Не подтверждена — сообщить ещё раз; подтверждена — только обновить число,
- * каждое обращение остаётся своей задачей. Заодно сигнал переходит на открытую задачу, если работа по прежней сдана или закрыта.
- */
+/** Число обращений за аварией. Заодно сигнал переходит на открытую задачу, если работа по прежней сдана или закрыта. */
 async function followGroups(db: Queryable): Promise<void> {
   await db.query(
     `with g as (
-       select coalesce(t.emergency_group, t.id) as subject, sum(t.reports)::int as reports,
+       select ${SUBJECT} as subject, sum(t.reports)::int as reports,
          coalesce(array_agg(t.id order by t.received_at, t.id) filter (where ${OPEN}),
            array_agg(t.id order by t.received_at, t.id) filter (where ${LIVE})) as open
        from core.tasks t where ${URGENT} and not t.quiet and t.status <> 'cancelled'
-         and coalesce(t.emergency_group, t.id) in (select subject_id from core.signals where kind = 'emergency' and ended_at is null)
+         and ${SUBJECT} in (select subject_id from core.signals where kind = 'emergency' and ended_at is null)
        group by 1)
-     update core.signals s set reports = greatest(s.reports, g.reports),
-       bumped = s.bumped or (g.reports > s.reports and s.confirmed_at is null),
-       task_id = case when s.task_id = any(g.open) then s.task_id else g.open[1] end
+     update core.signals s set reports = greatest(s.reports, g.reports), task_id = case when s.task_id = any(g.open) then s.task_id else g.open[1] end
      from g where s.kind = 'emergency' and s.ended_at is null and s.subject_id = g.subject and g.open is not null
        and (g.reports > s.reports or not s.task_id = any(g.open))`);
+}
+
+/** Назвали новую опасность, стало хуже или сказали снова: сигнал разбирается сейчас, а не когда подойдёт срок (service/engine.ts). */
+async function followNews(db: Queryable): Promise<void> {
+  await db.query(
+    `update core.signals s set bumped = true where s.kind = 'emergency' and s.ended_at is null and not s.bumped
+       and s.subject_id in (select ${SUBJECT} from ${LIVE_HELD} where h.untold is not null)`);
 }
 
 /**
@@ -136,30 +137,34 @@ export async function sweep(db: Queryable, now: Date): Promise<void> {
   await followGroups(db);
   await skipDisabled(db, at);
   await openEmergencies(db, at);
+  await followNews(db);
   for (const kind of Object.keys(CAUSES) as TaskKind[]) await openTaskSignals(db, kind, at);
 }
 
 /** Действия, по которым видно, что делом занимаются, — если их сделал сотрудник, а не бот, агент или само ядро. */
-const PROGRESS = ['tasks.assign', 'tasks.take', 'tasks.start', 'tasks.edit', 'tasks.note', 'tasks.transfer', 'tasks.classify',
+export const PROGRESS = ['tasks.assign', 'tasks.take', 'tasks.start', 'tasks.edit', 'tasks.note', 'tasks.transfer', 'tasks.classify',
   'tasks.outage_repair'];
 
+/** С какого времени работа отвечает на эту опасность: её обнаружили или стало хуже. */
+const CALLED_AT = 'greatest(s.opened_at, h.alert_at)';
 /** Задачу сдал отчёт с телефона, а сама работа сделана до сигнала. Запись отчёта и сдача — одна операция, время у них одно. */
 const DONE_BEFORE = `exists (select 1 from core.task_notes n where n.task_id = t.id and n.report_id is not null
-  and n.created_at = t.done_at and n.performed_at <= s.opened_at)`;
+  and n.created_at = t.done_at and n.performed_at <= ${CALLED_AT})`;
+/** По опасности h работы идут или все сданы уже после сигнала о ней. */
+const HANDLED = `(bool_or(t.status = 'in_progress')
+  or (bool_or(t.status = 'done' and t.done_at > ${CALLED_AT} and not ${DONE_BEFORE}) and not bool_or(t.status in ('new', 'assigned'))))`;
 
 /**
- * Сдвинулось ли дело с прошлой проверки: срок и «не взяли» — человек что-то сделал; авария — работы идут или все сданы
- * уже после сигнала. Сданное до сигнала о новой опасности ничего не говорит, как и отчёт без сети о работе, сделанной
+ * Сдвинулось ли дело с прошлой проверки: срок и «не взяли» — человек что-то сделал; авария — занимаются каждой её опасностью: по одной
+ * работа идёт, а другую могли забыть. Сданное до сигнала о новой опасности ничего не говорит, как и отчёт без сети о работе, сделанной
  * до него: дошёл он позже, а об опасности работник ещё не знал.
  */
 export async function isMoving(db: Queryable, s: { kind: string; subjectId: string; taskId: string | null }, since: Date): Promise<boolean> {
   if (s.kind === 'emergency') {
-    const { rowCount } = await db.query(
-      `select 1 from core.tasks t join core.signals s on s.kind = 'emergency' and s.subject_id = $1 and s.ended_at is null
-       where coalesce(t.emergency_group, t.id) = $1
-       having bool_or(t.status = 'in_progress') or (bool_or(t.status = 'done' and t.done_at > s.opened_at and not ${DONE_BEFORE}) and not bool_or(t.status in ('new', 'assigned')))`,
-      [s.subjectId]);
-    return (rowCount ?? 0) > 0;
+    const { rowCount: standing } = await db.query(
+      `select 1 from ${LIVE_HELD} join core.signals s on s.kind = 'emergency' and s.subject_id = $1 and s.ended_at is null
+       where ${SUBJECT} = $1 group by h.id having not ${HANDLED}`, [s.subjectId]);
+    return !standing;
   }
   if (s.kind !== 'overdue' && s.kind !== 'not_taken') return false;
   const { rowCount } = await db.query(

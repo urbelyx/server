@@ -59,12 +59,13 @@ async function follow(db: PoolClient, m: Moved, ctx: Ctx): Promise<void> {
     if (dropped) people.push(...(await onDuty(db, m, ctx.now)));
   }
   const to = [...new Map(people.map((p) => [p.personId, p])).values()];
+  const round = to.length ? await extraRound(db, s.id) : s.round;
   if (to.length) {
     // Позже отметки о приёме: такое обращение приём диспетчером не гасит (repo/recipients.ts, claimTodo).
     const at = new Date(Math.max(ctx.now.getTime(), (s.acceptedAt?.getTime() ?? 0) + 1));
-    await addRecipients(db, ctx.orgId, s.id, s.step, await extraRound(db, s.id), to, at);
+    await addRecipients(db, ctx.orgId, s.id, s.step, round, to, at);
   }
-  await log(db, ctx.orgId, null, s, 'signal_moved', { entryIds: m.entryIds, serviceIds: m.serviceIds, to });
+  await log(db, ctx.orgId, null, s, 'signal_moved', { entryIds: m.entryIds, serviceIds: m.serviceIds, to, round, ...(m.placed && to.length ? { news: true } : {}) });
 }
 
 export async function followMoved(db: PoolClient, ctx: Ctx): Promise<void> {

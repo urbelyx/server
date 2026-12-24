@@ -7,7 +7,7 @@ import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, ensure, ensureDirect } from './access.ts';
 import { closeOpen } from './handover-note.ts';
-import { noticeDanger } from './danger.ts';
+import { noticeDanger, openKinds } from './danger.ts';
 import { rematch, waitsCheck } from './outage-move.ts';
 import { notVisible } from './moved.ts';
 import { deliveryOf } from './deliver.ts';
@@ -84,7 +84,7 @@ export async function classify(
     // Новый вид работ — новые слова о беде: связь с отключением проверяется заново и до решения диспетчера исполнителя нет.
     const now = (await repo.getTask(db, id))!;
     await rematch(db, me, now, now.address, now.description);
-  } else if (task.address.houseId && !task.quiet) await joinAfterClassify(db, me.orgId, me.userId, task.id, task.address.houseId);
+  } else if (task.address.houseId && !task.quiet) await joinAfterClassify(db, me, { id: task.id, houseId: task.address.houseId });
   return (await repo.getTask(db, id))!;
 }
 
@@ -116,6 +116,8 @@ export async function classifyByDictionary(
   if (!task || task.status !== 'new' || task.workTypeId !== null || waitsCheck(task)) return none;
   const wt = await getWorkType(db, workTypeId);
   if (!wt) return none;
-  await apply(db, orgId, actorId, task, wt, await resolveService(db, serviceId ?? wt.serviceId), extra);
-  return { applied: true, leftGroup: extra.quiet ? task.emergencyGroup : null };
+  // Тревогу снимает человек: заявка с незаконченной опасностью или из подтверждённой аварии записью «из прошлого» не становится.
+  const quiet = Boolean(extra.quiet) && !task.emergencyConfirmed && !(await openKinds(db, taskId)).length;
+  await apply(db, orgId, actorId, task, wt, await resolveService(db, serviceId ?? wt.serviceId), { ...extra, quiet });
+  return { applied: true, leftGroup: quiet ? task.emergencyGroup : null };
 }

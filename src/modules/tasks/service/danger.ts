@@ -1,12 +1,18 @@
 // Опасность, о которой сказали по уже созданной заявке: правка, вид работ, житель, исполнитель, причины. Одно правило на все входы.
 import type { PoolClient } from 'pg';
 import { conflict } from '../../../http/errors.ts';
-import { detectHazards, HAZARD_ORDER, newDangers, normalize, saidDangers, type HazardKind } from '../../hazard/index.ts';
-import { ABOUT_PEOPLE, carriedByOthers, dangerState, everNamed, hasNeighbours, lockSubject, markDanger, setHazard } from '../repo/dangers.ts';
+import {
+  formerKind, formerKinds, heirOf, markOf, mergeInto, notPlain, openOf, placedOf, reportDangers, sharedOf, type FormerKind, type Reported, type Saying,
+  type Source,
+} from '../../dangers/index.ts';
+import {
+  ABOUT_PEOPLE, detectHazards, HAZARD_ORDER, newMentions, normalize, saidDangers, saidMentions, worsens, type HazardKind, type Mention,
+} from '../../hazard/index.ts';
+import { allowsService, type Principal } from '../../rights/index.ts';
+import { dangerState, everNamed, lockSubject, lockTasks, markDanger, neighbours, setHazard } from '../repo/dangers.ts';
 import { emergencyActive } from '../repo/emergency.ts';
 import { getTaskForUpdate, type Task } from '../repo/tasks.ts';
 import { closeDispatch } from './dispatch.ts';
-import { noPlace } from './no-place.ts';
 import { rematch, waitsCheck } from './outage-move.ts';
 
 /** Что изменилось или сказано. Правка сравнивается с прежним текстом, сказанное — всегда новое упоминание. */
@@ -20,30 +26,49 @@ export interface Words {
   reported?: boolean;
   /** Другие заявки того же человека: «запах ещё чувствуется» понятно и по опасности, которую он называл в них. */
   near?: string[];
+  /** Чьи это слова; не указано — сотрудника. */
+  source?: Source;
 }
 
-/** Для сведений записи журнала: `{ ...(danger ?? {}) }`. По ним открывается сигнал и меняется dangerAt. */
+/**
+ * Для сведений записи журнала: `{ ...(danger ?? {}) }`. hazard и dangers — прежними словами: журнал читает и предыдущая версия ядра,
+ * если вернуться на неё. Точный вид и номера опасностей — в dangerKinds и dangerIds.
+ */
 export interface Danger {
   /** Главная из названных. */
-  hazard: HazardKind;
+  hazard: FormerKind;
   /** Все названные. */
-  dangers: HazardKind[];
+  dangers: FormerKind[];
+  dangerIds: string[];
+  dangerKinds: HazardKind[];
 }
 
-const worst = (kinds: HazardKind[]): HazardKind => HAZARD_ORDER.find((k) => kinds.includes(k)) ?? kinds[0]!;
+/** Главная — та, из-за которой зовут людей, иначе самая страшная. */
+export function dangerOf(list: Pick<Reported, 'id' | 'kind' | 'alert'>[]): Danger | null {
+  const kinds = HAZARD_ORDER.filter((k) => list.some((d) => d.kind === k));
+  if (!kinds.length) return null;
+  const main = kinds.find((k) => list.some((d) => d.kind === k && d.alert)) ?? kinds[0]!;
+  return { hazard: formerKind(main), dangers: formerKinds(kinds), dangerIds: list.map((d) => d.id), dangerKinds: kinds };
+}
 
-function kindsOf(task: Task, next: Words, known: HazardKind[]): HazardKind[] {
-  const found: HazardKind[] = saidDangers(next.said ?? '', known);
+function sayingOf(task: Task, next: Words, known: HazardKind[]): Saying {
+  const mentions: Mention[] = saidMentions(next.said ?? '', known);
+  let worse = worsens(next.said ?? null);
   // Работу, которую организация выдала сама, своим же описанием аварией не делаем.
   if (!task.fieldWork) {
+    if (next.description !== undefined) {
+      const before = [task.description, next.before ?? null];
+      mentions.push(...newMentions(before, next.description, known));
+      worse ||= worsens(next.description, before);
+    }
     if (next.title !== undefined) {
       const had = detectHazards(normalize(task.title));
-      found.push(...detectHazards(normalize(next.title)).filter((k) => !had.includes(k)));
+      const named = detectHazards(normalize(next.title)).filter((k) => !had.includes(k) && !mentions.some((m) => m.kind === k));
+      mentions.push(...named.map((kind) => ({ kind, place: null, also: false })));
     }
-    if (next.description !== undefined) found.push(...newDangers([task.description, next.before ?? null], next.description, known));
   }
-  if (!found.length && next.reported) return ['reported'];
-  return HAZARD_ORDER.filter((k) => found.includes(k));
+  if (!mentions.length && next.reported) mentions.push({ kind: 'reported', place: null, also: false });
+  return { mentions, worse, source: next.source ?? 'staff' };
 }
 
 /** Что когда-либо называли в этих заявках. */
@@ -56,63 +81,61 @@ async function namedIn(db: PoolClient, taskIds: string[]): Promise<HazardKind[]>
 const knownOf = async (db: PoolClient, task: Task, near: string[] = []): Promise<HazardKind[]> =>
   [...new Set([...(task.hazard ? [task.hazard] : []), ...(await namedIn(db, [task.id, ...near]))])];
 
+/** Незаконченные опасности самой заявки, без «много обращений». */
+export async function openKinds(db: PoolClient, taskId: string): Promise<HazardKind[]> {
+  return (await openOf(db, taskId)).map((d) => d.kind).filter((k): k is HazardKind => k !== 'requests');
+}
+
 /**
- * Назвали опасность — пометить задачу и вернуть сведения для журнала; ничего нового — null. Строку задачи уже занял вызывающий,
- * запись в журнал с этими сведениями он делает в той же транзакции: по ней сигнал и узнаёт о новом упоминании.
- * Аварию уже устранили или её сигнал приняли, а о такой опасности там не знают, — задача выходит в свою группу, и о ней сообщит
- * новый сигнал. Иначе сигнал прежний, но закончить его по старой карточке нельзя. Снимает опасность только человек.
+ * Назвали опасность — завести или дополнить её запись, пометить задачу и вернуть сведения для журнала; ничего нового — null.
+ * Строку задачи уже занял вызывающий.
+ * Новая опасность при принятом или уже законченном сигнале: задача выходит в свою группу, и о ней по порядку зовёт новый сигнал.
+ * Стало хуже — тот же сигнал снова зовёт всех; простой повтор узнаёт принявший (modules/signals). Объединённые человеком опасности
+ * сама программа не разводит: новая тогда остаётся в той же аварии, и зовут о ней тоже всех. Снимает опасность только человек.
  * Версия задачи растёт: по старой карточке её не примут и не закроют (keepVersion — для записи исполнителя, она версию не меняет).
  */
 export async function noticeDanger(db: PoolClient, task: Task, next: Words, keepVersion = false): Promise<Danger | null> {
   if (task.quiet) return null;
-  const dangers = kindsOf(task, next, await knownOf(db, task, next.near));
-  if (!dangers.length) return null;
+  const saying = sayingOf(task, next, await knownOf(db, task, next.near));
+  if (!saying.mentions.length) return null;
   const s = await dangerState(db, task.id);
-  const isKnown = (k: HazardKind) => s.own.includes(k) || (s.near.includes(k) && !ABOUT_PEOPLE.includes(k));
-  const split = s.resolved || (s.heard && !dangers.every(isKnown));
-  const stored = worst([...dangers, ...(task.hazard && !s.resolved ? [task.hazard] : [])]);
-  await markDanger(db, task.id, stored, split, !keepVersion);
+  const reported = await reportDangers(db, task, saying);
+  // Заявка с названной опасностью — уже не «просто обращение» в общем счёте.
+  await notPlain(db, task.id);
+  const split = s.resolved || (s.heard && reported.some((r) => r.fresh) && !(await sharedOf(db, task.id)).length);
+  const mark = markOf(await openKinds(db, task.id))!;
+  await markDanger(db, task.id, mark, split, !keepVersion);
   // У аварии свой порядок: подбор останавливается, предложения отзываются.
   await closeDispatch(db, task.orgId, null, task.id, 'emergency');
-  const hazard = dangers.find((k) => !s.own.includes(k)) ?? dangers[0]!;
   // Ждала проверки связи с отключением — это уже самостоятельная заявка. Счёт обращений по дому не меняется. При правке текста
   // и вида работ связь проверяет сам вызывающий: новых слов в задаче ещё нет.
-  if (next.said && waitsCheck(task)) await rematch(db, { orgId: task.orgId, userId: null }, { ...task, hazard: stored }, task.address, task.description, false);
-  return { hazard, dangers };
+  if (next.said && waitsCheck(task)) await rematch(db, { orgId: task.orgId, userId: null }, { ...task, hazard: mark }, task.address, task.description, false);
+  return dangerOf(reported);
 }
 
 /**
- * У заявки с живой аварией исправили дом. Принявший сигнал поехал бы по прежнему адресу, а соседи по группе — о другом доме:
- * заявка выходит со своими опасностями, о новом месте зовёт новый сигнал, прежний остаётся за остальными.
- * Ещё никто не принял и заявка одна — сигнал тот же, но закончить его по старой карточке нельзя. Адреса до этого не было вовсе —
- * тоже тот же: принявший его и ждал.
- * left — заявка была в группе только из-за числа обращений по прежнему дому: дальше она обычная.
+ * Часть опасностей этих заявок закончилась или перешла: пометка — по самой страшной из оставшихся. leave — заявка, где ничего не осталось,
+ * выходит из аварии и идёт обычным порядком.
  */
-export async function dangerMoved(db: PoolClient, task: Task): Promise<{ danger: Danger | null; left: boolean }> {
-  const none = { danger: null, left: false };
-  if (task.quiet || !(await emergencyActive(db, task.id))) return none;
-  const s = await dangerState(db, task.id);
-  const neighbours = await hasNeighbours(db, task.id);
-  const dangers = HAZARD_ORDER.filter((k) => s.own.includes(k));
-  if (!dangers.length) {
-    if (neighbours) await setHazard(db, task.id, null, true);
-    return { danger: null, left: neighbours };
+export async function markLeft(db: PoolClient, taskIds: string[], leave: boolean): Promise<void> {
+  for (const id of taskIds) {
+    const open = await openOf(db, id);
+    await setHazard(db, id, markOf(open.map((d) => d.kind).filter((k): k is HazardKind => k !== 'requests')), leave && !open.length);
   }
-  await markDanger(db, task.id, dangers[0]!, !noPlace(task.address) && (s.heard || neighbours), true);
-  return { danger: { hazard: dangers[0]!, dangers }, left: false };
 }
 
 /** Опасности двух событий одной правки — одной записью. */
 export function bothDangers(a: Danger | null, b: Danger | null): Danger | null {
   if (!a || !b) return a ?? b;
-  return { hazard: a.hazard, dangers: HAZARD_ORDER.filter((k) => a.dangers.includes(k) || b.dangers.includes(k)) };
+  const kinds = HAZARD_ORDER.filter((k) => a.dangerKinds.includes(k) || b.dangerKinds.includes(k));
+  return { hazard: a.hazard, dangers: formerKinds(kinds), dangerIds: [...new Set([...a.dangerIds, ...b.dangerIds])], dangerKinds: kinds };
 }
 
-/** То же, когда известен только номер задачи: сообщение жителя, отчёт отключённого сотрудника. near — другие заявки того же человека. */
+/** То же, когда известен только номер задачи: сообщение жителя. near — другие заявки того же человека. */
 export async function dangerSaid(db: PoolClient, taskId: string, text: string | null | undefined, near: string[] = []): Promise<Danger | null> {
   if (!text?.trim()) return null;
   const task = await getTaskForUpdate(db, taskId);
-  return task ? noticeDanger(db, task, { said: text, near }) : null;
+  return task ? noticeDanger(db, task, { said: text, near, source: 'resident' }) : null;
 }
 
 /** Какие опасности в словах, если читать их рядом с этими заявками; от самой страшной. */
@@ -134,6 +157,10 @@ export async function ensureNoEmergency(db: PoolClient, taskId: string): Promise
   if (await emergencyActive(db, taskId)) throw active();
 }
 
+/** Опасности других открытых заявок той же аварии. */
+const beside = async (db: PoolClient, task: Task) =>
+  (task.emergencyGroup ? await placedOf(db, { subject: task.emergencyGroup }) : []).filter((d) => d.taskId !== task.id && d.open);
+
 /**
  * Причина или запись, с которой заявку закрывают, сама называет опасность — отказ с объяснением: сигнал о закрытой заявке не откроется,
  * а пометить и закрыть нельзя. Опасность, которую уже несут другие открытые заявки той же аварии («дубль, о газе есть заявка»), не мешает.
@@ -142,15 +169,27 @@ export async function ensureNoDangerSaid(db: PoolClient, task: Task, text: strin
   if (task.quiet || !text?.trim()) return;
   const said = saidDangers(text, await knownOf(db, task));
   if (!said.length) return;
-  const { near } = await dangerState(db, task.id);
-  if (said.every((k) => near.includes(k) && !ABOUT_PEOPLE.includes(k))) return;
+  const near = await beside(db, task);
+  if (said.every((k) => near.some((d) => d.kind === k) && !ABOUT_PEOPLE.includes(k))) return;
   throw conflict('В тексте названа опасность, заявку так не закрыть. Допишите её в описание заявки: уйдёт сигнал об аварии. '
     + 'Если опасности уже нет, так и напишите', 'emergency_active');
 }
 
-/** Отмена: лишнюю заявку той же аварии убрать можно, пока опасность остаётся в другой открытой. */
-export async function ensureCancellable(db: PoolClient, taskId: string): Promise<void> {
-  if (!(await emergencyActive(db, taskId))) return;
-  await lockSubject(db, taskId);
-  if (!(await carriedByOthers(db, taskId))) throw active();
+/**
+ * Отмена лишней заявки той же аварии: её опасности дальше ведёт другая открытая заявка, история каждой остаётся, причина отмены —
+ * основание. Вести некому, словами названо другое место или у человека нет прав на ту заявку — отказ.
+ */
+export async function passDangers(db: PoolClient, me: Principal, task: Task, reason: string): Promise<void> {
+  if (!(await emergencyActive(db, task.id))) return;
+  await lockSubject(db, task.id);
+  if (!(await neighbours(db, task.id)).open) throw active();
+  await lockTasks(db, (await beside(db, task)).map((d) => d.taskId));
+  const others = await beside(db, task);
+  const mine = (await placedOf(db, { taskId: task.id })).filter((d) => d.kind !== 'requests');
+  for (const id of new Set(mine.map((d) => d.id))) {
+    if (others.some((d) => d.id === id)) continue;
+    const heir = heirOf(mine.filter((d) => d.id === id), others.filter((d) => allowsService(me, 'tasks.assign', d.serviceId)));
+    if (!heir) throw active();
+    await mergeInto(db, id, heir, me.userId, reason);
+  }
 }

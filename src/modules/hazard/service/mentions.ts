@@ -2,12 +2,17 @@
 // Неясно — считаем, что опасность есть: решит человек.
 import { detectHazards, withoutDenied, type HazardKind } from './hazard.ts';
 import { isSameWord, normalize } from './normalize.ts';
+import { placesIn, type DangerPlace } from './place.ts';
 import * as w from './mention-words.ts';
 
 /** От самой опасной; «reported» — житель сказал, что опасно, без уточнения. */
 export const HAZARD_ORDER: HazardKind[] = [
-  'gas', 'carbon_monoxide', 'trapped', 'medical', 'fire', 'electric_water', 'burst', 'explosion', 'lift_trapped', 'reported',
+  'gas', 'carbon_monoxide', 'trapped', 'medical', 'fire', 'collapse', 'electric_water', 'electricity', 'burst', 'explosion', 'falling', 'open_shaft', 'flood',
+  'lift_trapped', 'reported',
 ];
+
+/** О людях: в другой заявке это может быть другой человек. То же — в справочнике core.danger_kinds. */
+export const ABOUT_PEOPLE: HazardKind[] = ['trapped', 'medical', 'lift_trapped', 'reported'];
 
 const ordered = (kinds: Iterable<HazardKind>) => {
   const set = new Set(kinds);
@@ -77,6 +82,52 @@ export function saidDangers(text: string, known: HazardKind[] = []): HazardKind[
   return ordered(unitsOf(text, known).flatMap((u) => u.kinds));
 }
 
+/** Опасность и место, если его назвали. */
+export interface Mention {
+  kind: HazardKind;
+  place: DangerPlace | null;
+  /** «Тоже», «ещё и», «теперь»: речь о другом месте, а не о прежнем точнее. */
+  also: boolean;
+}
+
+/** Где: место из того же предложения. Опасностей и мест несколько — каждой опасности место из её части, иначе оно неизвестно. */
+function placesOf(u: Unit, kind: HazardKind): (DangerPlace | null)[] {
+  const all = placesIn(u.text);
+  if (u.kinds.length === 1 || all.length < 2) return all;
+  const own = u.text.split(w.CLAUSES).filter((c) => detectHazards(normalize(c)).includes(kind as never));
+  return placesIn(own.join(', '));
+}
+
+/** Место отдельной фразой: «Пахнет газом. 3 подъезд, 2 этаж». Предложение о другом («в подвале темно») местом опасности не считается. */
+function placeApart(text: string): DangerPlace | null {
+  const bare = sentencesOf(text).filter((s) => normalize(s).replace(w.ABOUT_PLACE, ' ').trim().split(/\s+/u).filter(Boolean).length <= 1);
+  const places = placesIn(bare.join(', '));
+  return places.length === 1 ? places[0]! : null;
+}
+
+function mentionsOf(units: Unit[], text: string): Mention[] {
+  const apart = placeApart(text);
+  const list = units.flatMap((u) => u.kinds.flatMap((kind) => {
+    const places = placesOf(u, kind);
+    return (places.length ? places : [apart]).map((place): Mention => ({ kind, place, also: w.ALSO.test(normalize(u.text)) }));
+  }));
+  const seen = new Map(list.map((m) => [JSON.stringify([m.kind, m.place]), m]));
+  return [...seen.values()].sort((a, b) => HAZARD_ORDER.indexOf(a.kind) - HAZARD_ORDER.indexOf(b.kind));
+}
+
+/** То же, что saidDangers, но с местом: одна опасность в двух местах — два упоминания. */
+export const saidMentions = (text: string, known: HazardKind[] = []): Mention[] => mentionsOf(unitsOf(text, known), text);
+
+const worseIn = (text: string | null): string[] => (text ? [...normalize(text).replace(w.NOT_WORSE, ' ').matchAll(w.WORSE)].map((m) => m[0]) : []);
+
+/** По словам стало хуже, чем было: повторное сообщение с ними снова зовёт всех. before — что уже было написано: правка об этом не повторяет. */
+export function worsens(text: string | null, before: (string | null)[] = []): boolean {
+  const had = before.map(worseIn);
+  const times = (list: string[], x: string) => list.filter((y) => y === x).length;
+  const now = worseIn(text);
+  return now.some((x) => times(now, x) > Math.max(0, ...had.map((h) => times(h, x))));
+}
+
 /**
  * Слова без того, чего уже нет: «газом не пахнет» и «запах газа устранили» убраны, остальное на месте. Для правил, которые узнают
  * опасность по теме обращения, — чтобы отрицание они понимали так же.
@@ -103,7 +154,7 @@ const wordsOf = (text: string) => normalize(text).split(' ').filter((x) => x.len
  * Правка текста: опасности, о которых сказано заново. Запятые, порядок слов, опечатки и слова в других предложениях — не новость;
  * новые слова в предложении об опасности или ещё одно такое предложение — новость.
  */
-export function newDangers(before: (string | null)[], after: string | null, known: HazardKind[] = []): HazardKind[] {
+function newUnits(before: (string | null)[], after: string | null, known: HazardKind[]): Unit[] {
   const had = new Set(before.flatMap((t) => (t ? saidDangers(t, known) : [])));
   // Прежний текст бывает в двух видах (описание и первый текст): слово из обоих считается один раз.
   const pool: string[] = [];
@@ -121,11 +172,17 @@ export function newDangers(before: (string | null)[], after: string | null, know
     pool.splice(at, 1);
     return true;
   };
-  const fresh: HazardKind[] = [];
   // «Снова пахнет» относится и к тому, что было названо в прежнем тексте.
-  for (const u of unitsOf(after ?? '', ordered([...known, ...had]))) {
+  return unitsOf(after ?? '', ordered([...known, ...had])).flatMap((u) => {
     const added = wordsOf(u.text).filter((x) => !take(x, (a, b) => a === b)).filter((x) => !take(x, isSameWord));
-    fresh.push(...u.kinds.filter((k) => added.length > 0 || !had.has(k)));
-  }
-  return ordered(fresh);
+    const kinds = u.kinds.filter((k) => added.length > 0 || !had.has(k));
+    return kinds.length ? [{ ...u, kinds }] : [];
+  });
 }
+
+export const newDangers = (before: (string | null)[], after: string | null, known: HazardKind[] = []): HazardKind[] =>
+  ordered(newUnits(before, after, known).flatMap((u) => u.kinds));
+
+/** То же с местом. */
+export const newMentions = (before: (string | null)[], after: string | null, known: HazardKind[] = []): Mention[] =>
+  mentionsOf(newUnits(before, after, known), after ?? '');

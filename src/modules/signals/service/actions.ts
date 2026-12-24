@@ -6,6 +6,7 @@ import { namesOf } from '../../people/index.ts';
 import { allowsService, type Principal } from '../../rights/index.ts';
 import { getOrgSettings, ruleOf } from '../../settings/index.ts';
 import { releaseTriage as freeTask, resumeDispatch, takeTriage as claimTask } from '../../tasks/index.ts';
+import { answered, takeNews } from '../repo/news.ts';
 import { isRecipient } from '../repo/recipients.ts';
 import { onShift } from '../repo/shifts.ts';
 import * as repo from '../repo/signals.ts';
@@ -32,6 +33,11 @@ async function markAccepted(db: PoolClient, me: Principal, s: repo.SignalRow): P
   const { urgent } = await factsOf(db, s.taskId);
   const onDuty = (await onShift(db, [me.userId], now)).size > 0;
   await repo.accept(db, s.id, me.userId, onDuty, plus(now, ruleOf(signalRules, s.kind, urgent).controlMinutes));
+  if (s.kind === 'emergency') {
+    // Принял раньше, чем сигнал ушёл первой ступени: он увидел его на экране, звать снова не о чем.
+    if (s.step < 0) await takeNews(db, s.subjectId);
+    await answered(db, s.subjectId, now);
+  }
   await log(db, me.orgId, me.userId, s, 'signal_accepted', { step: s.step, handoverFrom: s.handoverFrom });
 }
 

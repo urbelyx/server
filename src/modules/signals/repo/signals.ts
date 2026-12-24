@@ -65,6 +65,13 @@ export async function lockSignal(db: Queryable, id: string): Promise<SignalRow |
   return rows[0] ?? null;
 }
 
+/** Идущие сигналы этих аварий, по порядку номеров: так же их занимает проверка причин. */
+export async function lockEmergencies(db: Queryable, subjects: string[]): Promise<SignalRow[]> {
+  const { rows } = await db.query<SignalRow>(
+    `select ${COLS} from core.signals where kind = 'emergency' and ended_at is null and subject_id = any($1::uuid[]) order by id for update`, [subjects]);
+  return rows;
+}
+
 /** Открытый сигнал этого вида о задаче. */
 export async function openFor(db: Queryable, kind: SignalKind, taskId: string): Promise<SignalRow | null> {
   const { rows } = await db.query<SignalRow>(
@@ -73,7 +80,7 @@ export async function openFor(db: Queryable, kind: SignalKind, taskId: string): 
 }
 
 /**
- * Что пора разобрать: подошёл срок, прибавились обращения или сигнал кем-то принят (вдруг его смена кончилась).
+ * Что пора разобрать: подошёл срок, есть новое (repo/sweep.ts, followNews) или сигнал кем-то принят (вдруг его смена кончилась).
  * Аварии первыми. Занятые другим сервером или действием человека пропускаются до следующего запуска.
  */
 export async function lockDue(db: Queryable, now: Date, limit: number, skip: string[]): Promise<SignalRow[]> {
@@ -107,7 +114,12 @@ export async function postpone(db: Queryable, id: string, nextAt: Date): Promise
   await db.query(`update core.signals set next_at = $2, bumped = false where id = $1`, [id, nextAt.toISOString()]);
 }
 
-/** Сообщить тому, кто уже принял (прибавились обращения): новый раунд, срок проверки прежний. */
+/** Новое разобрано, звать никого не нужно: ступень и срок прежние. */
+export async function calm(db: Queryable, id: string): Promise<void> {
+  await db.query(`update core.signals set bumped = false where id = $1`, [id]);
+}
+
+/** Сообщить тому, кто уже принял (сказали снова или прибавились обращения): новый раунд, срок проверки прежний. */
 export async function nextRound(db: Queryable, id: string): Promise<number> {
   const { rows } = await db.query<{ round: number }>(
     `update core.signals set round = round + 1, bumped = false where id = $1 returning round`, [id]);
@@ -121,12 +133,12 @@ export async function accept(db: Queryable, id: string, personId: string, onDuty
     [id, personId, onDuty, controlAt.toISOString()]);
 }
 
-/** Снова открыть принятый сигнал. fromStart — с первой ступени (передача), иначе — со следующей (дело не сдвинулось). */
-export async function reopen(db: Queryable, id: string, from: string | null, fromStart: boolean, now: Date): Promise<void> {
+/** Снова открыть принятый сигнал. fromStart — с первой ступени (передача), иначе ступень прежняя. from — кто его вёл, если передают. */
+export async function reopen(db: Queryable, id: string, from: string | null, fromStart: boolean, nextAt: Date): Promise<void> {
   await db.query(
     `update core.signals set accepted_by = null, accepted_at = null, accepted_on_duty = false, handover_from = $2,
        step = case when $3 then -1 else step end, next_at = $4 where id = $1`,
-    [id, from, fromStart, now.toISOString()]);
+    [id, from, fromStart, nextAt.toISOString()]);
 }
 
 export async function confirm(db: Queryable, id: string, personId: string): Promise<void> {

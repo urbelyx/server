@@ -26,8 +26,10 @@ export { checkNotice, ACTIONS as POWER_ACTIONS, type PowerKind } from './service
 export { FIELD_WORK_JSON } from './repo/field-work.ts';
 export { giveContacts, type GivenContacts } from './service/referral.ts';
 export { taskForAction, taskToView } from './service/lookup.ts';
-export { dangerSaid, dangersIn, ensureNoDangerSaid, ensureNoEmergency, noticeDanger, saysDanger, type Danger } from './service/danger.ts';
-export { DANGERS_JSON, dangersByTask, listedDangers, setHazard, type DangerKind } from './repo/dangers.ts';
+export {
+  dangerOf, dangerSaid, dangersIn, ensureNoDangerSaid, ensureNoEmergency, markLeft, noticeDanger, openKinds, saysDanger, type Danger,
+} from './service/danger.ts';
+export { adoptAll, adoptDangers, adoptOnce, openFormerly } from './service/adopt.ts';
 export { reopenLinked, returnFromOutage } from './service/outage-link.ts';
 export { dangerInChat, lockForResident, recheckAddition } from './service/addition.ts';
 export { NO_PLACE, placeLines, withMaybe } from './service/no-place.ts';

@@ -3,7 +3,7 @@ import { dbNow } from '../../../db/clock.ts';
 import { withOrg } from '../../../db/pool.ts';
 import type { PushLog, Sender } from '../../push/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
-import { organizationIds } from '../../tasks/index.ts';
+import { adoptOnce, organizationIds } from '../../tasks/index.ts';
 import { lockDue } from '../repo/signals.ts';
 import { sweep } from '../repo/sweep.ts';
 import { deliver } from './deliver.ts';
@@ -20,6 +20,7 @@ const MAX_BATCHES = 20;
  * ими записаны сроки, смены и замещения, а часы ядра могут отставать.
  */
 export async function runForOrg(pool: pg.Pool, orgId: string, sender: Sender | null, log: PushLog, at?: Date): Promise<number> {
+  await adoptOnce(pool, orgId);
   const now = at ?? new Date(await dbNow(pool));
   await withOrg(pool, orgId, async (db) => {
     await sweep(db, now);

@@ -54,7 +54,7 @@ async function keepProgress(db: PoolClient, me: Principal, task: repo.Task, text
   const taskId = task.id;
   const note = await insertNote(db, { orgId: me.orgId, taskId, authorId: me.userId, kind: 'progress', text });
   // Закрытую заявку никто не увидит: опасность из неё уходит в новую.
-  const danger = isOver(task) ? await reportDanger(db, { orgId: me.orgId, actorId: me.userId }, task, text) : await noticeDanger(db, task, { said: text }, true);
+  const danger = isOver(task) ? await reportDanger(db, { orgId: me.orgId, actorId: me.userId }, task, text) : await noticeDanger(db, task, { said: text, source: 'report' }, true);
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.note', objectType: 'task', objectId: taskId, details: { noteId: note.id, ...(danger ?? {}) } });
   return (await named(db, [note]))[0]!;
 }

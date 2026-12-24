@@ -15,6 +15,7 @@ import {
 } from './modules/auth/index.ts';
 import { appVersionRoutes, policyFromEnv, updateRequired, type AppVersion } from './modules/appversion/index.ts';
 import { channelRoutes } from './modules/channel/index.ts';
+import { dangersRoutes } from './modules/dangers/index.ts';
 import { integrationRoutes } from './modules/integration/index.ts';
 import { journalRoutes } from './modules/journal/index.ts';
 import { debtsRoutes } from './modules/debts/index.ts';
@@ -135,6 +136,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   connectOfferWithdrawal();
   connectOfferSwitches();
   app.register(signalsRoutes, ctx);
+  app.register(dangersRoutes, ctx);
   app.register(integrationRoutes, ctx);
   app.register(settingsRoutes, ctx);
   app.register(noticesRoutes, ctx);

@@ -23,8 +23,11 @@ export interface Todo {
   taskId: string | null;
   subjectId: string;
   step: number;
+  round: number;
   reports: number;
   handover: boolean;
+  /** Этого человека по этому сигналу уже звали. */
+  again: boolean;
 }
 
 /**
@@ -44,8 +47,9 @@ export async function claimTodo(db: Queryable, now: Date, limit: number): Promis
      update core.signal_recipients r set attempts = r.attempts + 1,
        try_at = $1::timestamptz + make_interval(secs => least(300, 10 * power(2, least(r.attempts, 5))::int))
      from todo, core.signals s where r.id = todo.id and s.id = r.signal_id
-     returning r.id, r.signal_id as "signalId", r.person_id as "personId", s.kind, s.task_id as "taskId", s.subject_id as "subjectId", r.step, s.reports,
-       s.handover_from is not null as handover`,
+     returning r.id, r.signal_id as "signalId", r.person_id as "personId", s.kind, s.task_id as "taskId", s.subject_id as "subjectId", r.step, r.round, s.reports,
+       s.handover_from is not null as handover, exists (
+         select 1 from core.signal_recipients p where p.signal_id = r.signal_id and p.person_id = r.person_id and p.round < r.round) as again`,
     [now.toISOString(), limit]);
   return rows;
 }

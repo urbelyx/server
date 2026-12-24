@@ -6,7 +6,7 @@ import { acceptedAs } from '../../services/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { canAccept, canView, ensure, inQueue } from './access.ts';
 import { closeOpen } from './handover-note.ts';
-import { ensureCancellable, ensureNoDangerSaid, ensureNoEmergency, noticeDanger } from './danger.ts';
+import { ensureNoDangerSaid, ensureNoEmergency, noticeDanger, passDangers } from './danger.ts';
 import { closeDispatch } from './dispatch.ts';
 import { notVisible } from './moved.ts';
 import { ensureSelfTake } from './open-tasks.ts';
@@ -95,7 +95,7 @@ async function act(
   if (!OUTAGE_ALLOWED.includes(action)) ensureNotWaiting(task);
   const status = nextStatus(action, task.status);
   const extra = await change(task);
-  const danger = said ? await noticeDanger(db, task, { said }) : null;
+  const danger = said ? await noticeDanger(db, task, { said, source: action === 'complete' ? 'report' : 'staff' }) : null;
   await repo.updateTask(db, id, { status, ...extra });
   if (FINAL.includes(status)) await closeOpen(db, me, id);
   const basis = action === 'confirm' || action === 'return' ? { as: await acceptedAs(db, me, task.serviceId) } : {};
@@ -164,7 +164,7 @@ export const resolve = (db: PoolClient, me: Principal, id: string, kind: repo.Re
 
 export const cancel = (db: PoolClient, me: Principal, id: string, reason: string, v?: V) =>
   act(db, me, id, 'cancel', v, async (task) => {
-    await ensureCancellable(db, id);
+    await passDangers(db, me, task, reason);
     await ensureNoDangerSaid(db, task, reason);
     return { cancelReason: reason, closed: true, needsAttention: false };
   });

@@ -41,7 +41,7 @@ async function continuation(db: PoolClient, taskId: string): Promise<repo.Task |
 /** Слова видны в новой заявке записью, тревога — по её же правилам. */
 async function addTo(db: PoolClient, w: Who, next: repo.Task, said: string): Promise<void> {
   const note = await insertNote(db, { orgId: w.orgId, taskId: next.id, authorId: w.actorId, kind: 'progress', text: said.trim() });
-  const danger = await noticeDanger(db, next, { said });
+  const danger = await noticeDanger(db, next, { said, source: 'report' });
   await record(db, { ...w, action: 'tasks.note', objectType: 'task', objectId: next.id, details: { noteId: note.id, ...(danger ?? {}) } });
 }
 
@@ -52,7 +52,7 @@ async function startNew(db: PoolClient, w: Who, over: repo.Task, said: string, h
     workTypeId: wt?.id ?? null, service: await resolveService(db, over.serviceId), title: over.title,
     description: `Из отчёта по заявке №${over.number}: ${said.trim()}`, address: over.address, applicantPhone: over.applicantPhone,
     source: { kind: 'manual', externalId: null }, dueAt: dueAt(now, wt?.dueMinutes ?? DAY_MIN), receivedAt: now.toISOString(), externalDueAt: null,
-    originalText: said.trim(), hazard,
+    originalText: said.trim(), hazard, fromReport: true,
   });
 }
 
@@ -64,7 +64,7 @@ export async function reportDanger(
   db: PoolClient, w: Who, task: repo.Task, said: string | null | undefined,
 ): Promise<Danger | { continuedAs: string } | null> {
   if (!said?.trim()) return null;
-  if (!isOver(task)) return noticeDanger(db, task, { said });
+  if (!isOver(task)) return noticeDanger(db, task, { said, source: 'report' });
   if (task.quiet) return null;
   const kinds = saidDangers(said, await everNamed(db, task.id));
   if (!kinds.length) return null;
