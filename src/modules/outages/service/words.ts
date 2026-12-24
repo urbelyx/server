@@ -1,5 +1,6 @@
 // Слова отключения в записи оператора и в словах жителя. Сомнение — в пользу обычной заявки: её точно увидят.
 import type { Resource } from '../repo/outages.ts';
+import { onlyMissing } from './missing.ts';
 import { allKnown, asksWhen, courtesy, plain } from './known.ts';
 
 const NAMED: [Resource, RegExp][] = [
@@ -29,7 +30,7 @@ export interface Complaint {
   resources: Resource[];
   /** Просто «нет воды»: считаем холодной, но речь может быть и о горячей. */
   anyWater: boolean;
-  /** Понятны все слова: сказано только о ресурсе, и каждый названный распознан. */
+  /** Понятны все слова: сказано только о ресурсе, каждый названный распознан, и о каждом сказано, что его нет. */
   known: boolean;
   /** Ресурс, который называет вид работ, а в тексте его нет: слова расходятся. */
   otherwise: Resource[];
@@ -57,7 +58,7 @@ export function complaintOf(c: { topics: (string | null | undefined)[]; text: st
   const otherwise = list.length ? named(topics[0] ?? '').filter((r) => !list.includes(r)) : [];
   // «Нет холодной воды, и горячей» — вторая вода упомянута, но в жалобу не попала: слова поняты не до конца.
   const missed = (/горяч/u.test(said) && !list.includes('hot_water')) || (/холодн/u.test(said) && !list.includes('cold_water') && !list.includes('heating'));
-  return { own, lack, resources: list, anyWater, known: !missed && allKnown(c.text, c.place), otherwise };
+  return { own, lack, resources: list, anyWater, known: !missed && allKnown(c.text, c.place) && onlyMissing(c.text), otherwise };
 }
 
 /** Что житель дописал к заявке, глазами отключения. Пусто — ничего не меняет. Хранится в журнале вместо самих слов. */

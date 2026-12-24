@@ -39,6 +39,14 @@ describe.skipIf(!url)('бот при отключении', () => {
     // Слова из ответа остались в обращении.
     expect(task.description).toContain(x);
   });
+  it.each(['а у соседей вода', 'вода в квартире', 'вода по дому'])('слова знакомые, а вода где-то есть — «%s»: сама не закрывается ни в жалобе, ни в ответе', async (x) => {
+    const [a, b] = [new Resident(k, bot), new Resident(k, bot)];
+    await a.text(`Выдуманная 15 кв 3, нет холодной воды, ${x}`);
+    await a.press('out:house');
+    await b.text('Выдуманная 15 кв 3, нет холодной воды');
+    await b.text(`во всём доме, ${x}`);
+    expect([await closed(a), await closed(b)]).toEqual([false, false]);
+  });
   it('вместо ответа о масштабе назвал поломку, потом нажал «Во всём доме»: слова не потеряны, сама не закрывается', async () => {
     const p = new Resident(k, bot);
     await p.text('Выдуманная 15 кв 3, нет холодной воды');
