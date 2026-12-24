@@ -32,10 +32,13 @@ async function leads(db: PoolClient, serviceId: string, permission: string): Pro
 /** Разбирает диспетчер в панели: тема, участок или хозяин дома не определены. */
 const DISPATCHER_ONLY = new Set(['unknown_topic', 'no_area', 'foreign_house', 'house_unclear', 'work_conflict']);
 
+/** Назначенному. Пока уведомление ждало связи, заявку могли передать: прежнему сообщать уже не о чем. */
+const toAssignee = (task: PushBrief, id: string): Delivery | null => (id === task.assigneeId ? { kind: 'assigned', to: [id] } : null);
+
 /** Новая задача или новая служба: есть исполнитель — ему; нет — тем, кто назначает в службе. */
 async function delivered(db: PoolClient, task: PushBrief, d: Record<string, unknown>): Promise<Delivery | null> {
   const assignee = typeof d.assigneeId === 'string' ? d.assigneeId : null;
-  if (assignee) return { kind: 'assigned', to: [assignee] };
+  if (assignee) return toAssignee(task, assignee);
   if (d.outageLink) return null; // ждёт проверки связи с отключением — тоже диспетчер
   if (DISPATCHER_ONLY.has(String(d.attentionReason))) return null;
   if (task.status !== 'new') return null;
@@ -72,7 +75,7 @@ export async function deliveryFor(db: PoolClient, e: RecentEntry, task: PushBrie
     case 'tasks.outage_repair':
       return delivered(db, task, d);
     case 'tasks.assign':
-      return typeof d.assigneeId === 'string' ? { kind: 'assigned', to: [d.assigneeId] } : null;
+      return typeof d.assigneeId === 'string' ? toAssignee(task, d.assigneeId) : null;
     case 'tasks.return':
       return task.assigneeId ? { kind: 'returned', to: [task.assigneeId] } : null;
     case 'tasks.resident_message':

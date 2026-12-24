@@ -82,6 +82,15 @@ describe.skipIf(!url)('сбои', () => {
     await k.sql(`update core.tasks set status = 'closed' where id = $1`, [task]);
   });
 
+  it('Firebase молчал четверть часа — об аварии сообщает в первые же полминуты после возвращения связи', async () => {
+    k.broken = true;
+    const task = await k.phoneCall('Пахнет газом', k.ids.wt, null);
+    for (let min = 0; min < 15; min++) expect(await k.run(min)).toEqual([]);
+    k.broken = false;
+    expect(await k.run(14.5)).toEqual(expect.arrayContaining(['chief:emergency', 'd1:emergency', 'd2:emergency']));
+    await k.sql(`update core.tasks set status = 'closed' where id = $1`, [task]);
+  });
+
   it('две проверки одновременно не шлют дважды', async () => {
     const task = await k.phoneCall('Пахнет газом', k.ids.wt, null);
     await Promise.all([k.run(), k.run(), k.run()]);

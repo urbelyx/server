@@ -27,6 +27,9 @@ export interface Todo {
   handover: boolean;
 }
 
+/** Пока отправка не удаётся, пробуем всё реже, но не реже раза в столько секунд. Аварии — чаще: связь вернулась, а люди ещё не знают. */
+const SLOWEST_SEC = `case when s.kind = 'emergency' then 30 else 300 end`;
+
 /**
  * Взять в отправку то, что ещё не ушло на телефон, аварийное — первым. Попытка записывается заранее: упадёт сервер — повторит следующий запуск.
  * Принятый сигнал остальным больше не шлётся, кроме обращений уже после приёма (аварию передали в новую службу); человеку идёт только последнее обращение, старые гаснут.
@@ -42,7 +45,7 @@ export async function claimTodo(db: Queryable, now: Date, limit: number): Promis
        select r.id from core.signal_recipients r join core.signals s on s.id = r.signal_id where r.outcome is null and r.try_at <= $1
        order by (s.kind = 'emergency') desc, r.try_at limit $2 for update of r skip locked)
      update core.signal_recipients r set attempts = r.attempts + 1,
-       try_at = $1::timestamptz + make_interval(secs => least(300, 10 * power(2, least(r.attempts, 5))::int))
+       try_at = $1::timestamptz + make_interval(secs => least(${SLOWEST_SEC}, 10 * power(2, least(r.attempts, 5))::int))
      from todo, core.signals s where r.id = todo.id and s.id = r.signal_id
      returning r.id, r.signal_id as "signalId", r.person_id as "personId", s.kind, s.task_id as "taskId", s.subject_id as "subjectId", r.step, s.reports,
        s.handover_from is not null as handover`,
