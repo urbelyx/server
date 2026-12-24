@@ -6,7 +6,7 @@ import type { Principal } from '../../rights/index.ts';
 import { acceptedAs } from '../../services/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { canAccept, canView, ensure, inQueue } from './access.ts';
-import { ensureCancellable, ensureNoEmergency, noticeDanger } from './danger.ts';
+import { ensureCancellable, ensureNoDangerSaid, ensureNoEmergency, noticeDanger } from './danger.ts';
 import { closeDispatch } from './dispatch.ts';
 import { notVisible } from './moved.ts';
 import { ensureSelfTake } from './open-tasks.ts';
@@ -140,13 +140,15 @@ export const returnTask = (db: PoolClient, me: Principal, id: string, reason: st
 
 /** Закрыть без выезда: консультация или решено по телефону. */
 export const resolve = (db: PoolClient, me: Principal, id: string, kind: repo.ResolutionKind, note: string, v?: V) =>
-  act(db, me, id, 'resolve', v, async () => {
+  act(db, me, id, 'resolve', v, async (task) => {
     await ensureNoEmergency(db, id);
+    await ensureNoDangerSaid(db, task, note);
     return { resolution: kind, resultNote: note, closed: true, needsAttention: false };
   });
 
 export const cancel = (db: PoolClient, me: Principal, id: string, reason: string, v?: V) =>
-  act(db, me, id, 'cancel', v, async () => {
+  act(db, me, id, 'cancel', v, async (task) => {
     await ensureCancellable(db, id);
+    await ensureNoDangerSaid(db, task, reason);
     return { cancelReason: reason, closed: true, needsAttention: false };
   });
