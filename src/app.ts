@@ -4,6 +4,7 @@ import { findOperation } from './contract/index.ts';
 import type { ModuleContext } from './http/context.ts';
 import { HttpError } from './http/errors.ts';
 import { whyFailed } from './http/failure.ts';
+import { addJsonParser } from './http/json.ts';
 import { contractSchema } from './http/schema.ts';
 import { createAuthenticator } from './http/authenticate.ts';
 import { addRateLimit, limitsFromEnv, type RateLimits } from './http/ratelimit.ts';
@@ -15,6 +16,7 @@ import {
 } from './modules/auth/index.ts';
 import { appVersionRoutes, policyFromEnv, updateRequired, type AppVersion } from './modules/appversion/index.ts';
 import { channelRoutes } from './modules/channel/index.ts';
+import { dangersRoutes } from './modules/dangers/index.ts';
 import { integrationRoutes } from './modules/integration/index.ts';
 import { journalRoutes } from './modules/journal/index.ts';
 import { debtsRoutes } from './modules/debts/index.ts';
@@ -109,6 +111,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   const app = Fastify({ logger: false, ajv: { customOptions: { strict: false } }, trustProxy: opts.trustProxy ?? false });
   const ctx: ModuleContext = { pool: opts.pool ?? null };
   app.addSchema(contractSchema());
+  addJsonParser(app);
   const policy = opts.appVersion ?? policyFromEnv();
   addVersionHook(app, policy);
   addRateLimit(app, opts.rateLimits ?? limitsFromEnv());
@@ -134,6 +137,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   connectOfferWithdrawal();
   connectOfferSwitches();
   app.register(signalsRoutes, ctx);
+  app.register(dangersRoutes, ctx);
   app.register(integrationRoutes, ctx);
   app.register(settingsRoutes, ctx);
   app.register(noticesRoutes, ctx);

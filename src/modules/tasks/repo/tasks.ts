@@ -151,9 +151,10 @@ export async function insertTask(db: Queryable, orgId: string, t: NewTask): Prom
 /**
  * Строка задачи под блокировкой — чтобы два действия над одной задачей не прошли одновременно. Сначала блокировка, потом
  * чтение: после ожидания база перечитывает только саму строку, а подзапросы (подбор, опасность, исполнитель) были бы прежними.
+ * «no key» — ссылаться на занятую задачу можно: проход сигналов не ждёт человека, а человек — проход (иначе взаимная блокировка).
  */
 export async function getTaskForUpdate(db: Queryable, id: string): Promise<Task | null> {
-  await db.query('select 1 from core.tasks where id = $1 for update', [id]);
+  await db.query('select 1 from core.tasks where id = $1 for no key update', [id]);
   return getTask(db, id);
 }
 

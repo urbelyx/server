@@ -1,15 +1,18 @@
 // Общее создание задачи для всех источников: ручная, из звонка внешней системы, позже из MAX.
 import type { PoolClient } from 'pg';
 import { badRequest, conflict, fromDbError } from '../../../http/errors.ts';
-import { detectHazards, HAZARD_ORDER, normalize, type HazardKind } from '../../hazard/index.ts';
+import { markOf, passReports, reportDangers, touch, type Source } from '../../dangers/index.ts';
+import { detectHazards, saidMentions, worsens, type HazardKind, type Mention } from '../../hazard/index.ts';
 import { canonicalHouseId, isAreaService, placeOfHouse, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { getDefaultService, getService, type Service } from '../../services/index.ts';
 import type { WorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
-import { checkEmergency } from './emergency.ts';
+import { dangerOf, type Danger } from './danger.ts';
+import { checkEmergency, lockHousesForRecheck } from './emergency.ts';
 import { deliveryOf } from './deliver.ts';
 import { restartDispatch } from './dispatch.ts';
+import { noPlace } from './no-place.ts';
 import type { Delivery } from './rules.ts';
 
 export interface Place {
@@ -28,6 +31,11 @@ export async function placeFor(db: PoolClient, wt: WorkType | null, serviceId?: 
   const house = await placeOfHouse(db, houseId, wt?.id ?? null);
   if (house.attention) return { service: await resolveService(db, null), attention: house.attention };
   return { service: await resolveService(db, house.serviceId ?? wt?.serviceId) };
+}
+
+/** Адреса ещё нет: заявка у диспетчера. Службу, которой дом не важен (газ, лифт), она уже знает, исполнителя — нет. */
+export async function placeUnknown(db: PoolClient, wt: WorkType | null): Promise<Place & { attention: string }> {
+  return { service: await resolveService(db, wt?.overHouse ? wt.serviceId : null), attention: wt ? 'no_area' : 'unknown_topic' };
 }
 
 /** Дом другой организации или неясно чей: решает только диспетчер, что бы ещё ни было известно. */
@@ -78,17 +86,57 @@ export interface Planned {
   ownWork?: boolean;
   /** Опасность, о которой сообщил сам житель; признаки в тексте ядро находит само. */
   hazard?: HazardKind | null;
+  /** Её увидел помощник (ИИ): в истории видно, чья это догадка. */
+  hazardByAi?: boolean;
+  /** История внешней системы, загруженная при подключении: людей не зовёт, остаётся пометка. Опоздавшее из-за простоя сюда не относится. */
+  history?: boolean;
+  /** Опасность названа в отчёте исполнителя. */
+  fromReport?: boolean;
+  /** Опасности отменённой заявки, которые эта ведёт дальше: записи прежние, а из текста они могут быть и не видны. */
+  carries?: { taskId: string; dangers: { id: string; kind: HazardKind }[] };
   /** Обращение, каким оно пришло; не указано — описание и заголовок. */
   originalText?: string | null;
   originalTopic?: string | null;
 }
 
-/** Признаки опасности в обращении, от самой опасной. Работа, которую организация выдала сама, обращением не считается. */
-function dangersOf(p: Planned): HazardKind[] {
+/**
+ * Опасности, названные в обращении, с местом. Работа, которую организация выдала сама, обращением не считается.
+ * «Запах газа устранили» в словах — не новая авария, как и в дополнении к заявке; тема «Запах газа» — всегда опасность.
+ */
+function mentionsOf(p: Planned): Mention[] {
   if (p.ownWork || p.finalStatus) return [];
-  const found: HazardKind[] = [p.originalText ?? p.description, p.originalTopic ?? p.title].flatMap((t) => detectHazards(normalize(t)));
-  if (!found.length && p.hazard) return [p.hazard];
-  return HAZARD_ORDER.filter((k) => found.includes(k));
+  const said = saidMentions(p.originalText ?? p.description ?? '');
+  const topic = detectHazards(p.originalTopic ?? p.title).filter((k) => !said.some((m) => m.kind === k));
+  const found: Mention[] = [...said, ...topic.map((kind) => ({ kind, place: null, also: false }))];
+  if (!found.length && p.hazard) return [{ kind: p.hazard, place: null, also: false }];
+  return found.filter((m) => !p.carries?.dangers.some((d) => d.kind === m.kind));
+}
+
+const SOURCE: Record<repo.Task['source']['kind'], Source> = { manual: 'staff', call: 'call', messenger: 'resident' };
+
+/** Чьи это слова. Опасность увидел только помощник (ИИ) — так и записано. */
+function sourceOf(p: Planned): Source {
+  if (p.fromReport) return 'report';
+  const byAi = p.aiCreated || (p.hazardByAi && !saidMentions(p.originalText ?? '').length);
+  return byAi ? 'assistant' : SOURCE[p.source.kind];
+}
+
+/** Записи нет, а что было названо, в журнале остаётся: по нему понятно «снова пахнет». */
+const past = (mentions: Mention[]) => {
+  const danger = dangerOf(mentions.map((m) => ({ id: '', kind: m.kind, alert: false })));
+  return danger ? { ...danger, dangerIds: [] } : {};
+};
+
+/** Записи об опасностях новой заявки: по ним её увидит сигнал. */
+async function keepDangers(db: PoolClient, orgId: string, id: string, p: Planned, mentions: Mention[]): Promise<Danger | null> {
+  const carried = p.carries?.dangers ?? [];
+  if (p.carries) {
+    const ids = carried.map((d) => d.id);
+    await passReports(db, p.carries.taskId, id, ids);
+    await touch(db, ids, 'alert');
+  }
+  const named = mentions.length && !p.history ? await reportDangers(db, { id, orgId }, { mentions, worse: false, source: sourceOf(p) }) : [];
+  return dangerOf([...carried.map((d) => ({ ...d, alert: true })), ...named]);
 }
 
 async function delivery(db: PoolClient, p: Planned): Promise<Delivery> {
@@ -101,14 +149,19 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   // Дом не указан — пробуем определить по тексту адреса (для «возможной аварии» и карточки дома).
   // Склеенный дом (миграция 0034) ведёт к главному: бот и старые ссылки могут помнить прежний номер.
   const given = planned.address.houseId;
-  const houseId = given ? await canonicalHouseId(db, given) : await resolveHouse(db, planned.address.text);
+  const byText = () => (noPlace(planned.address) ? null : resolveHouse(db, planned.address.text));
+  const houseId = given ? await canonicalHouseId(db, given) : await byText();
   const p: Planned = { ...planned, address: { ...planned.address, houseId } };
   if (p.outage?.link === 'linked') p.finalStatus = 'closed';
   const d = await delivery(db, p);
-  const dangers = dangersOf(p);
-  const hazard = dangers[0] ?? null;
+  const mentions = mentionsOf(p);
+  const hazard = markOf([...mentions, ...(p.carries?.dangers ?? [])].map((m) => m.kind));
   // Признак опасности — аварийный порядок: заявка в очереди службы, людей зовёт сигнал, подбора нет.
   const dispatch = d.dispatch && !hazard;
+  // Обращения об известном отключении сами по себе «возможную аварию» не создают. Дом занимается раньше, чем заявка получает
+  // номер: счётчик один на организацию, и занявший его первым ждал бы дом у того, кто ждёт номер.
+  const counted = houseId !== null && !p.ownWork && !p.outage;
+  if (counted) await lockHousesForRecheck(db, [houseId]);
   const id = await repo
     .insertTask(db, orgId, {
       workTypeId: p.workTypeId, title: p.title, description: p.description, address: p.address,
@@ -118,13 +171,15 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
       originalText: p.originalText ?? p.description, originalTopic: p.originalTopic ?? p.title,
     })
     .catch((e) => Promise.reject(fromDbError(e) ?? e));
+  const danger = await keepDangers(db, orgId, id, p, mentions);
   const details = {
     serviceId: p.service.id, delivery: p.service.deliveryMode, assigneeId: d.assigneeId, source: p.source.kind,
-    status: d.status, attentionReason: d.attentionReason, ...(dispatch ? { dispatch } : {}), ...(hazard ? { hazard, dangers } : {}), ...(p.outage ? { outageId: p.outage.id, outageLink: p.outage.link } : {}), ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
+    status: d.status, attentionReason: d.attentionReason, ...(dispatch ? { dispatch } : {}), ...(danger ?? past(mentions)),
+    ...(hazard && p.hazardByAi ? { dangerBy: 'assistant' } : {}), ...(p.outage ? { outageId: p.outage.id, outageLink: p.outage.link } : {}),
+    ...(p.aiCreated ? { aiCreated: true, reports: p.reports } : {}),
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
   if (dispatch) await restartDispatch(db, orgId, actorId, id, true);
-  // Обращения об известном отключении сами по себе «возможную аварию» не создают.
-  if (houseId && !p.ownWork && !p.outage) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt });
+  if (counted) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt, past: Boolean(p.history), worse: Boolean(p.carries) || worsens(p.originalText ?? p.description) });
   return id;
 }

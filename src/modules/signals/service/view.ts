@@ -3,13 +3,14 @@ import { notFound } from '../../../http/errors.ts';
 import { allowsService, hasPermission, serviceFilter, type Principal } from '../../rights/index.ts';
 import type { SignalKind } from '../../settings/index.ts';
 import { briefTitles } from '../../tasks/index.ts';
+import type { HeldReport } from '../repo/dangers.ts';
 import * as repo from '../repo/list.ts';
-import { inOrder, lastAt } from './dangers.ts';
+import { cardDangers, lastAt } from './dangers.ts';
 
 const TITLE: Partial<Record<SignalKind, string>> = { outage_check: 'Уточните отключение' };
 
 const isMine = (me: Principal, s: repo.ListedSignal) => s.acceptedBy?.id === me.userId || s.recipients.some((r) => r.personId === me.userId);
-const sees = (me: Principal, s: repo.ListedSignal) => s.assigneeId === me.userId || allowsService(me, 'tasks.view', s.serviceId);
+const sees = (me: Principal, s: { assigneeId: string | null; serviceId: string }) => s.assigneeId === me.userId || allowsService(me, 'tasks.view', s.serviceId);
 
 /** Принять может получатель или тот, кто вправе назначать в службе. */
 export const mayAccept = (me: Principal, s: { serviceId: string }, recipient: boolean): boolean =>
@@ -22,7 +23,8 @@ function present(me: Principal, s: repo.ListedSignal, brief: Map<string, string>
   const open = endedAt === null;
   const lead = allowsService(me, 'tasks.assign', s.serviceId);
   return {
-    ...s, dangers: inOrder(s.dangers), dangerAt: lastAt(s.dangers), assigneeId: undefined, title: (sees(me, s) ? s.title : brief.get(s.taskId ?? '')) ?? TITLE[s.kind] ?? 'Сигнал', addressText: sees(me, s) ? s.addressText : null,
+    ...s, dangers: cardDangers(s.dangers, (r: HeldReport) => sees(me, r)), dangerAt: lastAt(s.dangers), assigneeId: undefined,
+    title: (sees(me, s) ? s.title : brief.get(s.taskId ?? '')) ?? TITLE[s.kind] ?? 'Сигнал', addressText: sees(me, s) ? s.addressText : null,
     state: !open ? 'ended' : s.acceptedBy ? 'accepted' : 'open', mine,
     canAccept: open && !s.acceptedBy && mayAccept(me, s, mine),
     canRelease: open && s.acceptedBy !== null && (s.acceptedBy.id === me.userId || lead),
@@ -45,6 +47,13 @@ export async function list(db: PoolClient, me: Principal, q: ListInput) {
   const rows = await repo.listSignals(db, {
     personId: me.userId, serviceIds: may ? serviceFilter(me, 'tasks.view') : [], mineOnly: q.scope !== 'all', ended: q.state === 'ended', taskId: q.taskId ?? null,
   });
+  const brief = await briefFor(db, me, rows);
+  return { items: rows.map((s) => present(me, s, brief)) };
+}
+
+/** Сигналы этих аварий — после того, как опасности объединили или разделили. */
+export async function ofAlarms(db: PoolClient, me: Principal, subjects: string[]) {
+  const rows = await repo.emergenciesOf(db, subjects);
   const brief = await briefFor(db, me, rows);
   return { items: rows.map((s) => present(me, s, brief)) };
 }

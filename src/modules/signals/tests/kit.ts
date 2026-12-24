@@ -66,11 +66,26 @@ export class Kit {
 
   /** Звонок из внешней системы; без вида работ — тема не распознана. */
   phoneCall = (text: string, workTypeId: string | null = null, houseId: string | null = this.ids.house!,
-    state: 'transferred' | 'dispatcher_closed' = 'transferred') =>
+    state: 'transferred' | 'dispatcher_closed' = 'transferred', agoMs = 0, history = false) =>
     withOrg(this.t.appPool, this.orgId, (db) => taskFromCall(db, this.orgId, null as unknown as string, {
-      sourceId: `accounting:${this.calls++}`, receivedAt: new Date().toISOString(), workTypeId, serviceId: workTypeId ? this.ids.svc! : null,
-      topicLabel: workTypeId ? 'Отопление' : 'Прочее', text, address: { text: 'ул. Выдуманная, 1', houseId }, applicantPhone: null, externalDueAt: null, state,
+      sourceId: `accounting:${this.calls++}`, receivedAt: new Date(Date.now() - agoMs).toISOString(), workTypeId, serviceId: workTypeId ? this.ids.svc! : null,
+      topicLabel: workTypeId ? 'Отопление' : 'Прочее', text, address: { text: 'ул. Выдуманная, 1', houseId }, applicantPhone: null, externalDueAt: null, state, history,
     }, null)).then((r) => r.taskId);
+
+  /** Свой дом для одной проверки: чужие обращения в его счёт не попадают. */
+  async home(text = 'ул. Выдуманная, 77') {
+    const id = (await this.sql(`insert into core.houses (org_id, address) values ($1, $2) returning id`, [this.orgId, { text }])).rows[0].id as string;
+    return {
+      id, text, call: (words: string, wt = this.ids.wt!) => this.phoneCall(words, wt, id),
+      done: () => this.sql(`update core.tasks set status = 'closed', closed_at = now() where house_id = $1`, [id]),
+    };
+  }
+
+  /** Кому ушло на телефон об авариях через столько минут. */
+  emergencies = async (afterMin = 0) => (await this.run(afterMin)).filter((x) => x.endsWith(':emergency'));
+
+  /** Опасности заявки, идущие и прошлые, глазами диспетчера. */
+  dangers = async (taskId: string, who = 'duty') => (await this.call(who, 'GET', `/tasks/${taskId}/dangers`)).body.items;
 
   /** Проверка сигналов через столько минут от сейчас ('as_scheduled' — время берёт само ядро, как в работе). Возвращает, кому что ушло на телефон. */
   async run(afterMin: number | 'as_scheduled' = 0): Promise<string[]> {
@@ -86,6 +101,9 @@ export class Kit {
     return this.sent.filter((s) => s.data.type !== 'digest').map((s) => `${s.who}:${s.data.signalKind}`).sort();
   }
 
+  /** Карточка заявки, какой её видит диспетчер. */
+  task = async (id: string, who = 'duty') => (await this.call(who, 'GET', `/tasks/${id}`)).body;
+
   /** Карточка аварийного сигнала этой задачи (или её группы), какой её видит человек. */
   card = async (taskId: string, who = 'duty') => {
     const s = (await this.sql(`select s.id from core.signals s join core.tasks t on coalesce(t.emergency_group, t.id) = s.subject_id
@@ -93,11 +111,11 @@ export class Kit {
     const all = [...(await this.call(who, 'GET', '/signals?scope=all')).body.items, ...(await this.call(who, 'GET', '/signals?scope=all&state=ended')).body.items];
     return all.find((x: { id: string }) => x.id === s?.id);
   };
-  /** «Авария устранена» или «Не авария» по свежей карточке, обо всех опасностях сразу. */
-  end = async (taskId: string, how: 'resolve' | 'dismiss' = 'resolve', body: object = {}, who = 'duty') => {
+  /** «Авария устранена» или «Не авария» по свежей карточке: обо всех опасностях сразу или только о названных видах. */
+  end = async (taskId: string, how: 'resolve' | 'dismiss' = 'resolve', { kinds, ...body }: { kinds?: string[] } & Record<string, unknown> = {}, who = 'duty') => {
     const c = await this.card(taskId);
-    const kinds = c.dangers.map((d: { kind: string }) => d.kind);
-    return this.call(who, 'POST', `/signals/${c.id}/${how}`, { dangerAt: c.dangerAt, ...(kinds.length ? { kinds } : {}), ...body });
+    const dangers = c.dangers.filter((d: { kind: string }) => !kinds || kinds.includes(d.kind)).map((d: { id: string }) => d.id);
+    return this.call(who, 'POST', `/signals/${c.id}/${how}`, { dangerAt: c.dangerAt, basis: 'Проверили на месте', ...(dangers.length ? { dangers } : {}), ...body });
   };
 
   signal = async (kind: string, taskId?: string) => (await this.sql(

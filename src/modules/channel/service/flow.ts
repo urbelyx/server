@@ -9,13 +9,13 @@ import type { DialogState, Draft, Reply, Resident, Step } from './types.ts';
 const COMMON_KINDS = new Set(['stairway_light', 'garbage_chute', 'lift_failure', 'intercom_door', 'roof_leak']);
 
 function needsFlat(d: Draft): boolean {
-  if (d.flat || d.common) return false;
+  if (d.flat || d.common || d.noFlat) return false;
   if (d.kind && COMMON_KINDS.has(d.kind)) return false;
   return !COMMON_PLACE.test(normalize(d.problem ?? ''));
 }
 
-function askAddress(resident: Resident): Reply {
-  const r = reply('Напишите адрес: улицу и номер дома, например «Ленина 15 кв 7».');
+function askAddress(d: Draft, resident: Resident): Reply {
+  const r = reply(d.number === undefined ? 'Напишите адрес: улицу и номер дома, например «Ленина 15 кв 7».' : T.askDangerPlace);
   if (resident.lastAddress) r.buttons.push([btn(`Тот же адрес: ${resident.lastAddress.text}`.slice(0, 64), 'addr:last')]);
   r.buttons.push([B.drop]);
   return r;
@@ -29,7 +29,7 @@ function askHouse(d: Draft): Reply {
 function pending(d: Draft, resident: Resident): [Step, Reply] {
   if (!d.problem) return ['problem', T.askProblem];
   if (!d.house && d.options.length > 1) return ['house_choice', askHouse(d)];
-  if (!d.house) return ['address', askAddress(resident)];
+  if (!d.house) return ['address', askAddress(d, resident)];
   // Чужой дом: квартира и телефон для контактов не нужны, но про опасность спросить обязаны.
   if (contactsInstead(d)) return !d.hazard && asksHazard(d.kind) ? ['hazard', T.askHazard] : ['confirm', confirmCard(d)];
   if (needsFlat(d)) return ['flat', T.askFlat];

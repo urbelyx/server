@@ -4,7 +4,7 @@ import { dbNow } from '../../../db/clock.ts';
 import { withOrg } from '../../../db/pool.ts';
 import type { PushLog, Sender } from '../../push/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
-import { organizationIds } from '../../tasks/index.ts';
+import { adoptOnce, organizationIds } from '../../tasks/index.ts';
 import { lockDue } from '../repo/signals.ts';
 import { sweep } from '../repo/sweep.ts';
 import { deliver } from './deliver.ts';
@@ -47,6 +47,7 @@ const send = async (pool: pg.Pool, orgId: string, sender: Sender, log: PushLog, 
 
 /** Одна организация: причины, ступени и, если есть чем, отправка. */
 export async function runForOrg(pool: pg.Pool, orgId: string, sender: Sender | null, log: PushLog, at?: Date): Promise<number> {
+  await adoptOnce(pool, orgId);
   const now = at ?? (await clock(pool));
   await settle(pool, orgId, now);
   return sender ? send(pool, orgId, sender, log, now) : 0;

@@ -31,9 +31,12 @@ describe.skipIf(!url)('бот при отключении', () => {
   it.each(EXTRA)('[3-B4] [3-B5] на вопрос о масштабе ответил: во всём доме, и %s: сама не закрывается, слова сохранены', async (x) => {
     const p = new Resident(k, bot);
     await p.text('Выдуманная 15 кв 3, нет холодной воды');
-    await p.text(`во всём доме, и ${x}`);
+    const said = await p.text(`во всём доме, и ${x}`);
     expect(await closed(p)).toBe(false);
-    await p.finish();
+    // Фонтан в подвале — опасность: заявка уже у диспетчера, остаётся телефон. Остальное — обычный порядок.
+    const danger = x.includes('фонтан');
+    expect(said.includes('Об опасности уже сообщил')).toBe(danger);
+    await (danger ? p.contact() : p.finish());
     const [task] = await p.tasks();
     expect(task.status).toBe('new');
     // Слова из ответа остались в обращении.

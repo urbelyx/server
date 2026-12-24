@@ -39,7 +39,8 @@ export async function settlePartner(ports: Ports, out: Outcome): Promise<Outcome
 
 async function send(ports: Ports, state: DialogState): Promise<Outcome> {
   const d = state.draft;
-  if (!d || state.step !== 'confirm') return { state, replies: [menu(Boolean(d))] };
+  // Заявка об опасности уже у диспетчера: «Отправить» под старым сообщением второй не заводит.
+  if (!d || state.step !== 'confirm' || d.number !== undefined) return { state, replies: [menu(Boolean(d))] };
   // Черновик остаётся на шаге проверки: когда приём откроется, житель нажмёт «Отправить» ещё раз.
   const closed = isUrgent(d) ? null : await closedText(ports);
   if (closed) return { state, replies: [reply(`${closed}\n\nЗаявку я сохранил. Когда приём откроется, нажмите «Отправить».`, [B.send], [B.menu])] };
@@ -61,7 +62,8 @@ function draftButton(state: DialogState, resident: Resident, action: string): Ou
   if (action === 'resume') return advance(state, resident);
   if (action === 'common') return advance({ ...state, draft: { ...d, common: true } }, resident);
   if (action === 'nophone') return advance({ ...state, draft: { ...d, noPhone: true } }, resident);
-  if (action in HAZARD) return advance({ ...state, draft: { ...d, hazard: HAZARD[action]! } }, resident);
+  // Старая кнопка «Нет» под прежним вопросом тревогу не отменяет: заявка уже у диспетчера.
+  if (action in HAZARD) return advance(d.number === undefined ? { ...state, draft: { ...d, hazard: HAZARD[action]! } } : state, resident);
   if (action === 'edit_address') return advance({ ...state, draft: { ...d, house: null, options: [], flat: null, common: false } }, resident);
   return null;
 }

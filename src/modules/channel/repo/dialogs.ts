@@ -46,18 +46,21 @@ export async function addPending(db: Queryable, id: string, text: string | null,
   );
 }
 
-/** Диалоги, где пауза прошла, об опасности — первыми; занятые другим запросом пропускаются. */
-export async function dueDialogs(db: Queryable, limit: number): Promise<DialogRow[]> {
+/**
+ * Диалог, где пауза прошла раньше других, причём не меньше lateMs назад; об опасности — первым; занятые другим запросом пропускаются.
+ */
+export async function dueDialog(db: Queryable, lateMs: number): Promise<DialogRow | null> {
   const { rows } = await db.query<DialogRow>(
-    `select ${COLS} from channel.dialogs d where process_after <= clock_timestamp() order by ${IN_DANGER} desc, process_after limit $1 for update skip locked`,
-    [limit],
-  );
-  return rows;
+    `select ${COLS} from channel.dialogs d where process_after <= clock_timestamp() - make_interval(secs => $1::float / 1000)
+     order by ${IN_DANGER} desc, process_after limit 1 for update skip locked`, [lateMs]);
+  return rows[0] ?? null;
 }
 
-/** Отложить разбор, ничего не меняя в словах жителя. */
-export async function postpone(db: Queryable, id: string, ms: number): Promise<void> {
-  await db.query(`update channel.dialogs set process_after = clock_timestamp() + make_interval(secs => $2::float / 1000) where id = $1`, [id, ms]);
+/** Разобрать не вышло: вернуться к диалогу позже. Сообщения жителя остаются ждать разбора. */
+export async function postponeDialog(db: Queryable, id: string, ms: number): Promise<void> {
+  await db.query(
+    `update channel.dialogs set process_after = clock_timestamp() + make_interval(secs => $2::float / 1000) where id = $1 and process_after is not null`,
+    [id, ms]);
 }
 
 export async function saveDialog(db: Queryable, id: string, state: DialogState, clearPending: boolean): Promise<void> {

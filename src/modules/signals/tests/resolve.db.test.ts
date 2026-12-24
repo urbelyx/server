@@ -36,7 +36,7 @@ const about = async (id: string, min = 0) => {
   return k.sent.filter((s) => s.data.taskId === id && s.data.signalKind === 'emergency').length;
 };
 const signal = async (id: string) => k.signal('emergency', id);
-const finish = (id: string, how: 'resolve' | 'dismiss' = 'resolve', body: object = {}) => k.end(id, how, body);
+const finish = (id: string, how: 'resolve' | 'dismiss' = 'resolve', body: Record<string, unknown> = {}) => k.end(id, how, body);
 const card = (id: string) => k.card(id);
 
 describe.skipIf(!url)('приёмка и авария', () => {
@@ -56,9 +56,8 @@ describe.skipIf(!url)('приёмка и авария', () => {
     expect(history.find((h) => h.action === 'emergency_resolved')?.actorId).toBe(k.ids.duty);
   });
 
-  it('старая запись, по которой сигнала не будет, приёмку не держит; «не авария» — тоже', async () => {
-    const late = await call('Пахнет газом');
-    await k.sql(`update core.tasks set received_at = now() - interval '3 days' where id = $1`, [late]);
+  it('запись из загруженной истории, по которой сигнала не будет, приёмку не держит; «не авария» — тоже', async () => {
+    const late = await k.phoneCall('Пахнет газом', k.ids.wt!, null, 'transferred', 3 * 86_400_000, true);
     await work(late);
     await k.run();
     await post('chief', `/tasks/${late}/confirm`);

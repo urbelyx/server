@@ -1,11 +1,12 @@
 // Что житель делает с поданной заявкой: дописать, приложить фото, попросить связаться, оценить. Чужие номера не открываются.
 import type { PoolClient } from 'pg';
+import { continuesDanger } from '../../hazard/index.ts';
 import { getService } from '../../services/index.ts';
 import { contactsForHouse, placeOfHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { additionOf } from '../../outages/index.ts';
-import { dangerSaid, lockForResident, recheckAddition, returnFromOutage, saysDanger, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
-import { markNotified } from '../repo/links.ts';
+import { dangerSaid, dangersIn, lockForResident, recheckAddition, returnFromOutage, saysDanger, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
+import { markNotified, recentTasks } from '../repo/links.ts';
 import * as repo from '../repo/messages.ts';
 import { attachPhotos } from '../repo/photos.ts';
 import type { AddResult, RateResult, RequestAddition, TalkPorts } from './types.ts';
@@ -22,22 +23,26 @@ async function own(db: PoolClient, ref: DialogRef, number: number) {
 const journal = (db: PoolClient, ref: DialogRef, taskId: string, action: string, details: Record<string, unknown>) =>
   record(db, { orgId: ref.orgId, actorId: ref.actorId, action, objectType: 'task', objectId: taskId, details });
 
-async function add(db: PoolClient, ref: DialogRef, number: number, a: RequestAddition): Promise<AddResult> {
+/** «Запах ещё чувствуется» в словах по одной заявке бывает и о газе из другой: для тревоги важны все недавние заявки жителя. */
+const recentIds = async (db: PoolClient, ref: DialogRef) => (await recentTasks(db, ref.residentId)).map((t) => t.taskId);
+
+export async function addToRequest(db: PoolClient, ref: DialogRef, number: number, a: RequestAddition): Promise<AddResult> {
   const id = await repo.ownTask(db, ref.residentId, number);
   if (!id) return 'none';
   await lockForResident(db, id);
   const task = (await taskBriefs(db, [id]))[0]!;
+  const near = await recentIds(db, ref);
   const byOutage = task.status === 'closed' && task.resolution === 'outage';
-  if (!byOutage && (task.status === 'closed' || task.status === 'cancelled')) return (await saysDanger(db, task.id, a.text)) ? 'danger' : 'closed';
+  if (!byOutage && (task.status === 'closed' || task.status === 'cancelled')) return (await saysDanger(db, task.id, a.text, near)) ? 'danger' : 'closed';
   if (a.kind === 'call_request' && (await repo.callPending(db, task.id))) return 'already';
   const messageId = await repo.insertMessage(db, { orgId: ref.orgId, taskId: task.id, side: 'resident', kind: a.kind, text: cut(a.text) || null });
   const photos = await attachPhotos(db, messageId, a.photos);
   const about = additionOf(a.text, a.photos.length > 0 || a.kind === 'call_request');
-  const danger = byOutage && (await saysDanger(db, task.id, a.text));
+  const danger = byOutage && (await saysDanger(db, task.id, a.text, near));
   const verdict = byOutage ? await returnFromOutage(db, ref.actorId, task.id, { about, danger }) : null;
   // «Спасибо» к закрытому обращению читать некому и незачем.
   if (!byOutage || Object.keys(about).length || danger) await setResidentWaiting(db, task.id, true);
-  const named = await dangerSaid(db, task.id, a.text);
+  const named = await dangerSaid(db, task.id, a.text, near);
   // Текст жителя в журнал не пишется — только что он был, есть ли признак опасности и о чём он для отключения.
   await journal(db, ref, task.id, 'tasks.resident_message', { kind: a.kind, length: a.text.length, photos, about, ...(named ?? {}) });
   if (verdict === 'stays') return 'noted';
@@ -73,12 +78,22 @@ async function rateComment(db: PoolClient, ref: DialogRef, number: number, text:
   const comment = cut(text);
   if (!task || !comment) return false;
   if (await repo.setRatingComment(db, task.id, comment)) await setResidentWaiting(db, task.id, true);
-  return saysDanger(db, task.id, text);
+  return saysDanger(db, task.id, text, await recentIds(db, ref));
+}
+
+async function dangerNear(db: PoolClient, ref: DialogRef, text: string) {
+  if (!continuesDanger(text)) return null;
+  for (const { taskId, number } of await recentTasks(db, ref.residentId)) {
+    const [kind] = await dangersIn(db, taskId, text);
+    if (kind) return { number, kind };
+  }
+  return null;
 }
 
 export function dbTalkPorts(db: PoolClient, ref: DialogRef): TalkPorts {
   return {
-    addToRequest: (number, a) => add(db, ref, number, a),
+    addToRequest: (number, a) => addToRequest(db, ref, number, a),
+    dangerNear: (text) => dangerNear(db, ref, text),
     rate: (number, score) => rate(db, ref, number, score),
     rateComment: (number, text) => rateComment(db, ref, number, text),
     requestPlace: async (number) => {

@@ -1,5 +1,5 @@
 import type { Queryable } from '../../../db/pool.ts';
-import { EMERGENCY } from '../../hazard/index.ts';
+import { IN_DANGER } from '../../dangers/index.ts';
 import type { TaskStatus } from './rules.ts';
 
 /** Сведения о задаче для уведомления сотруднику: без адреса, телефона и текста жителя. */
@@ -11,7 +11,7 @@ export interface PushBrief {
   serviceId: string;
   assigneeId: string | null;
   workTypeTitle: string | null;
-  /** Признак опасности: о такой задаче зовёт сигнал «авария». Аварию устранили — пусто: заявка идёт обычным порядком. */
+  /** Опасность не закончена: о такой задаче зовёт сигнал «авария». Устранили или это запись из прошлого — пусто: заявка идёт обычным порядком. */
   hazard: string | null;
 }
 
@@ -19,7 +19,7 @@ export async function pushBriefs(db: Queryable, ids: string[]): Promise<Map<stri
   if (ids.length === 0) return new Map();
   const { rows } = await db.query<PushBrief>(
     `select t.id, t.number::int as number, t.status, t.quiet, t.service_id as "serviceId", t.assignee_id as "assigneeId",
-       case when not ${EMERGENCY.RESOLVED()} then t.hazard end as hazard,
+       case when ${IN_DANGER()} then t.hazard end as hazard,
        (select w.title from core.work_types w where w.id = t.work_type_id) as "workTypeTitle"
      from core.tasks t where t.id = any($1::uuid[])`,
     [ids],

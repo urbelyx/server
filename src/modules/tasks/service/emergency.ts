@@ -1,17 +1,71 @@
 import type { PoolClient } from 'pg';
+import { countRequests, hush, knownThere, moreRequests, noRequests, placedOf } from '../../dangers/index.ts';
 import { record } from '../../journal/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
+import { moveEmergency } from '../../signals/index.ts';
+import {
+  dissolveGroup, groupSize, holdConfirmed, holdHouseSignals, houseRequests, joinConfirmed, joinSubject, lockHouse, markEmergency, raiseReports, type HouseRequest,
+} from '../repo/emergency.ts';
 import { closeDispatch } from './dispatch.ts';
-import { dissolveGroup, groupSize, houseRequests, joinConfirmed, lockHouse, markEmergency, raiseReports } from '../repo/emergency.ts';
+import { isPast } from './past.ts';
 
-async function recordJoined(db: PoolClient, orgId: string, actorId: string | null, id: string, group: string): Promise<void> {
-  await record(db, { orgId, actorId, action: 'tasks.emergency_joined', objectType: 'task', objectId: id, details: { group } });
+/**
+ * Всё, что в обращении названо, уже ведёт авария этого дома: тот же вид и точно то же место. Обращение присоединяется к ней: о повторе
+ * узнает только принявший, а если стало хуже — снова все. Место не названо или другое — авария своя, со своим сигналом для всех.
+ */
+async function joinKnown(db: PoolClient, t: AtHouse, signals: Awaited<ReturnType<typeof holdHouseSignals>>): Promise<string | null> {
+  const held = (await placedOf(db, { houseId: t.houseId })).filter((d) => d.kind !== 'requests');
+  const mine = held.filter((d) => d.taskId === t.id);
+  if (!mine.length) return null;
+  const others = held.filter((d) => d.taskId !== t.id && d.open);
+  const subject = [...new Set(others.map((d) => d.subject))].find((s) => knownThere(mine, others.filter((d) => d.subject === s)));
+  if (!subject || !(await joinSubject(db, t.id, subject))) return null;
+  const signal = signals.find((s) => s.subject === subject);
+  if (!t.worse) await hush(db, mine.map((d) => d.id), signal?.accepted && !signal.confirmed ? 'repeat' : null);
+  return subject;
 }
 
-/** Задаче указали вид работ: возможно, она о подтверждённой аварии этого дома. Дом уже занят вызывающим. */
-export async function joinAfterClassify(db: PoolClient, orgId: string, actorId: string, id: string, houseId: string): Promise<void> {
-  const group = await joinConfirmed(db, id, houseId);
-  if (group) await recordJoined(db, orgId, actorId, id, group);
+export interface AtHouse {
+  id: string;
+  houseId: string;
+  /** По словам обращения стало хуже. */
+  worse?: boolean;
+}
+
+export interface NewAtHouse extends AtHouse {
+  receivedAt: string;
+  /** Обращение из прошлого (история внешней системы): людей не зовёт, остаётся только пометка. Не указано — по времени обращения. */
+  past?: boolean;
+}
+
+/** Обращение может быть об аварии дома, о которой уже знают. Дом уже занят вызывающим. */
+async function joinExisting(db: PoolClient, orgId: string, actorId: string | null, t: AtHouse): Promise<boolean> {
+  const signals = await holdHouseSignals(db, t.id, t.houseId);
+  const group = (await joinKnown(db, t, signals)) ?? (await joinConfirmed(db, t.id, t.houseId));
+  if (!group) return false;
+  await countRequests(db, orgId, group, [t.id], null);
+  await record(db, { orgId, actorId, action: 'tasks.emergency_joined', objectType: 'task', objectId: t.id, details: { group } });
+  return true;
+}
+
+/** Задаче указали вид работ или назвали в ней опасность: возможно, она об уже известной аварии этого дома. Дом уже занят вызывающим. */
+export async function joinAfterClassify(db: PoolClient, by: { orgId: string; userId: string | null }, t: AtHouse): Promise<void> {
+  await joinExisting(db, by.orgId, by.userId, t);
+}
+
+/**
+ * Обращения дома, которые вместе с новым (id) могут быть одной аварией. Подтверждённая живёт своей жизнью: обращение о другой поломке к ней
+ * не добавляется и ею не заслоняется. Принявший сигнал знает только то, что в нём названо, и ему достаётся лишь счёт обращений, если он
+ * уже идёт; названная опасность — отдельно, своим сигналом для всех.
+ */
+function together(found: HouseRequest[], id: string): HouseRequest[] {
+  const list = found.filter((x) => !x.confirmed);
+  const free = list.filter((x) => !x.heard);
+  const me = list.find((x) => x.id === id);
+  const lead = me?.heard ? me : me && !me.named ? list.find((x) => x.heard && x.counted) : undefined;
+  if (!lead) return free;
+  const led = list.filter((x) => x.heard && x.subject === lead.subject);
+  return led.some((x) => x.counted) ? [...led, ...free.filter((x) => x.group === null && !x.named)] : led;
 }
 
 /**
@@ -23,27 +77,27 @@ export async function checkEmergency(
   db: PoolClient,
   orgId: string,
   actorId: string | null,
-  t: { id: string; houseId: string; receivedAt: string },
+  t: NewAtHouse,
 ): Promise<void> {
   const cfg = await getOrgSettings(db);
   const at = Date.parse(t.receivedAt);
   const span = cfg.emergencyWindowMinutes * 60_000;
   await lockHouse(db, t.houseId);
-  const joined = await joinConfirmed(db, t.id, t.houseId);
-  if (joined) return recordJoined(db, orgId, actorId, t.id, joined);
+  if (await joinExisting(db, orgId, actorId, t)) return;
   const found = await houseRequests(db, t.houseId, new Date(at - span).toISOString(), new Date(at + span).toISOString());
-  // Подтверждённая авария живёт своей жизнью: обращение о другой поломке к ней не добавляется и ею не заслоняется.
-  const list = found.filter((x) => !x.confirmed);
+  const list = together(found, t.id);
   // Задача из домового чата — это сразу несколько жителей (reports), остальные считаются за одно обращение.
   const count = list.reduce((n, x) => n + x.reports, 0);
   if (count < cfg.emergencyThreshold) return;
   const existing = list.map((x) => x.group).find((g) => g !== null) ?? null;
   const group = await markEmergency(db, list.map((x) => x.id), existing);
   if (!group) return;
+  await moveEmergency(db, list.map((x) => x.subject).filter((s): s is string => s !== null && s !== group), group);
+  const dangerId = t.past ?? isPast(t.receivedAt) ? null : await countRequests(db, orgId, group, list.map((x) => x.id), 'repeat');
   // Авария идёт своим порядком: предложения отзываются, заявка остаётся в очереди службы.
   // Кто уже был в группе, у тех подбор закрыт: иначе пачка звонков одного дома обходила бы весь дом на каждом звонке.
   for (const x of list) if (x.group === null) await closeDispatch(db, orgId, actorId, x.id, 'emergency');
-  const details = { group, count, houseId: t.houseId };
+  const details = { group, count, houseId: t.houseId, dangerIds: dangerId ? [dangerId] : [] };
   // Сигнал — по открытой задаче: само обращение могло прийти уже закрытым, а о закрытых уведомления не идут.
   const open = list.filter((x) => x.open);
   const about = open.find((x) => x.id === t.id) ?? open.at(-1);
@@ -54,7 +108,9 @@ export async function checkEmergency(
 export async function moreReports(db: PoolClient, orgId: string, t: { id: string; houseId: string }, reports: number): Promise<void> {
   await lockHouse(db, t.houseId);
   const row = await raiseReports(db, t.id, reports);
-  if (row && !row.group) await checkEmergency(db, orgId, null, { id: t.id, houseId: row.houseId, receivedAt: new Date(row.receivedAt).toISOString() });
+  if (!row) return;
+  if (row.group) return moreRequests(db, row.group);
+  await checkEmergency(db, orgId, null, { id: t.id, houseId: row.houseId, receivedAt: new Date(row.receivedAt).toISOString(), past: false });
 }
 
 /**
@@ -66,10 +122,16 @@ export async function lockHousesForRecheck(db: PoolClient, houseIds: (string | n
   for (const h of ids) await lockHouse(db, h);
 }
 
-/** Группы, из которых ушли задачи (стали тихими): если считаемых осталось меньше порога — группа снимается. */
+/**
+ * Группы, из которых ушли задачи (стали тихими): считаемых осталось меньше порога — догадка ядра «возможная авария» снимается, а названные
+ * опасности ведутся дальше тем же сигналом. Аварию, которую подтвердил человек, снимает только человек.
+ */
 export async function recheckEmergencyGroups(db: PoolClient, groups: string[]): Promise<void> {
   const cfg = await getOrgSettings(db);
   for (const g of new Set(groups)) {
-    if ((await groupSize(db, g)) < cfg.emergencyThreshold) await dissolveGroup(db, g);
+    if ((await groupSize(db, g)) >= cfg.emergencyThreshold || (await holdConfirmed(db, g))) continue;
+    await noRequests(db, g, 'Обращений по дому осталось меньше, чем нужно для «возможной аварии»');
+    const [first, ...rest] = await dissolveGroup(db, g);
+    if (first && !rest.length) await moveEmergency(db, [g], first);
   }
 }

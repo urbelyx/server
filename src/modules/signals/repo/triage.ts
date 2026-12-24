@@ -8,7 +8,7 @@ export async function dropTriage(db: Queryable, taskId: string): Promise<void> {
 /** Задачи аварии и их службы. */
 export async function groupTasks(db: Queryable, subjectId: string): Promise<{ id: string; serviceId: string }[]> {
   const { rows } = await db.query<{ id: string; serviceId: string }>(
-    `select id, service_id as "serviceId" from core.tasks where coalesce(emergency_group, id) = $1 order by received_at, id for update`, [subjectId]);
+    `select id, service_id as "serviceId" from core.tasks where coalesce(emergency_group, id) = $1 order by received_at, id for no key update`, [subjectId]);
   return rows;
 }
 

@@ -1,5 +1,5 @@
 {
-  "contract": "0.43.0",
+  "contract": "0.44.0",
   "permissions": [
     {
       "code": "self.view",
@@ -1718,6 +1718,34 @@
       "operationId": "resolveEmergency",
       "method": "POST",
       "path": "/signals/{signalId}/resolve",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "listDangerKinds",
+      "method": "GET",
+      "path": "/danger-kinds",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "listTaskDangers",
+      "method": "GET",
+      "path": "/tasks/{taskId}/dangers",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "mergeDanger",
+      "method": "POST",
+      "path": "/dangers/{dangerId}/merge",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "splitDanger",
+      "method": "POST",
+      "path": "/dangers/{dangerId}/split",
       "permission": "tasks.assign",
       "public": false
     },

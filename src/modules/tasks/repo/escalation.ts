@@ -24,7 +24,7 @@ export async function lockOpenTasks(db: Queryable, limit: number, after: string 
      where t.status in ('new', 'assigned', 'in_progress') and not t.quiet
        and ($2::uuid is null or t.id > $2)
      order by t.id limit $1
-     for update of t skip locked`,
+     for no key update of t skip locked`,
     [limit, after],
   );
   return rows;

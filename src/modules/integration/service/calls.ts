@@ -1,13 +1,13 @@
 // Приём обращений из журнала звонков внешней системы: каждое обращение — своя задача ядра или оповещение по дому; склейки нет.
 import type { PoolClient } from 'pg';
 import { conflict } from '../../../http/errors.ts';
-import { detectHazard, normalize } from '../../hazard/index.ts';
+import { detectHazard } from '../../hazard/index.ts';
 import { houseByExternal, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { noticeFromSource } from '../../notices/index.ts';
 import { callComplaint, isPlannedNotice, matchOutage } from '../../outages/index.ts';
 import { getDefaultService } from '../../services/index.ts';
-import { taskFromCall, type CallState } from '../../tasks/index.ts';
+import { firstCallAt, taskFromCall, type CallState } from '../../tasks/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
 import { findCall, lockDispatch, saveCall } from '../repo/calls.ts';
 import { workTypeForTopic } from '../repo/mappings.ts';
@@ -15,6 +15,9 @@ import { saveStream } from '../repo/state.ts';
 import { eachItem, isNewer, type BatchMeta, type BatchResult, type Outcome } from './batch.ts';
 import { hintsFor, loadRules } from './hints.ts';
 import { serviceFor } from './route.ts';
+
+/** Записи последних суток перед подключением — ещё не история: по ним может идти авария. */
+const DAY = 24 * 60 * 60_000;
 
 interface Call {
   externalId: string;
@@ -35,6 +38,8 @@ interface Who {
   actorId: string;
   connector: string;
   readAt: string;
+  /** Обращения раньше этого времени — история, загруженная при подключении. Всё, что позже, поступило при нас, даже если пришло через неделю простоя. */
+  since: number;
   /**
    * Уточнения темы оператора на всю пачку (считаются заранее в отдельном потоке) — по самой записи пачки,
    * а не по номеру обращения: одно обращение может прийти в пачке дважды с разным текстом.
@@ -59,7 +64,7 @@ async function toNotice(db: PoolClient, w: Who, c: Call, title: string, houseId:
  */
 async function outageFor(db: PoolClient, w: Who, c: Call, wt: WorkType | null, houseId: string | null) {
   const topic = c.topicText ?? c.topicCode;
-  if (!houseId || detectHazard(normalize(c.text)) || detectHazard(normalize(topic))) return null;
+  if (!houseId || detectHazard(c.text ?? '') || detectHazard(topic)) return null;
   const resources = callComplaint({ topic, workType: wt?.title, hint: w.hints.get(c), text: c.text ?? null });
   if (!resources) return null;
   let first: { id: string; overdue: boolean } | null = null;
@@ -82,6 +87,7 @@ async function toTask(db: PoolClient, w: Who, c: Call, wt: WorkType | null, hous
     topicLabel: c.topicText ?? c.topicCode, hint: w.hints.get(c) ?? null, text: c.text ?? null,
     address: { houseId: house, text: c.address.text, premise: c.address.premise ?? null, entrance: c.address.entrance ?? null },
     applicantPhone: c.applicantPhone ?? null, externalDueAt: c.externalDueAt ?? null, state: c.state, outage,
+    history: Date.parse(c.receivedAt) < w.since,
   }, taskId);
   return { taskId: t.taskId, noticeId: null, result: t.result };
 }
@@ -95,7 +101,7 @@ async function acceptCall(db: PoolClient, w: Who, c: Call): Promise<Outcome> {
   // Плановые отключения учётная система ведёт обычными темами: узнаём их по словам, жалобы остаются заявками.
   const planned = Boolean(wt?.notification) || isPlannedNotice(c.topicText ?? c.topicCode, c.text ?? null);
   // Названа опасность — это заявка, даже среди слов о плановых работах: черновик оповещения никого не позовёт.
-  const danger = detectHazard(normalize(c.text)) !== null;
+  const danger = detectHazard(c.text ?? '') !== null;
   // Обращение, уже ставшее задачей или оповещением, своим видом не меняется; опасность, дописанная к оповещению, заводит заявку.
   const over = c.state === 'finished' || c.state === 'cancelled';
   const asNotice = existing ? existing.taskId === null && (!danger || over) : planned && !danger;
@@ -136,7 +142,8 @@ export async function pushCalls(
   // Класть звонки некуда: пусть подождут у агента, пока службу укажут. Отказать каждому по отдельности — значит потерять их.
   if (batch.items.length > 0 && !(await getDefaultService(db))) throw conflict('Нет службы по умолчанию: звонки ждут у агента', 'no_default_service');
   const hints = await batchHints(db, orgId, batch.connector, batch.items);
-  const who = { orgId, actorId, connector: batch.connector, readAt: batch.readAt, hints };
+  const since = (await firstCallAt(db, batch.connector) ?? new Date()).getTime() - DAY;
+  const who = { orgId, since, actorId, connector: batch.connector, readAt: batch.readAt, hints };
   const result = await eachItem<Call>(db, batch.items, 'Call', (c) => c.externalId, (c) => acceptCall(db, who, c));
   if (result.rejected.length > 0) {
     // Отвергнутую запись агент второй раз не пришлёт: след остаётся в журнале, чтобы человек нашёл звонок во внешней системе.

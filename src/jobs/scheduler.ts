@@ -3,7 +3,7 @@
 // Пока прошлый запуск проверки не кончился, новый не начинается. Поэтому долгое (отправка на телефоны) и срочное (сигналы) — разные проверки.
 import type pg from 'pg';
 import { runAuthCleanup } from '../modules/auth/index.ts';
-import { runAccountJobs, runHouseChatJobs, runPhotoCleanup } from '../modules/channel/index.ts';
+import { runAccountJobs, runHouseChatJobs, runPhotoCleanup, runUnfinished } from '../modules/channel/index.ts';
 import { runOutageChecks } from '../modules/outages/index.ts';
 import { runPush, senderFromEnv } from '../modules/push/index.ts';
 import { runSignals, sendSignals } from '../modules/signals/index.ts';
@@ -22,6 +22,8 @@ export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) =
     { name: 'task-reports', everyMs: 60_000, run: (p) => runReportSweep(p) },
     // Сигналы идут и без уведомлений на телефон: их видно в панели и приложении. Отправка — отдельно, чтобы не держала сами сигналы.
     { name: 'signals', everyMs: 5_000, run: (p) => runSignals(p, null) },
+    // Слова жителей, за ответом на которые бот не пришёл, и отметка «житель не завершил обращение» в заявке об опасности.
+    { name: 'unfinished-talks', everyMs: 60_000, run: (p) => runUnfinished(p) },
     // Срок отключения прошёл или неизвестен — попросить ответственного уточнить.
     { name: 'outages', everyMs: 60_000, run: (p) => runOutageChecks(p) },
     { name: 'auth-cleanup', everyMs: 3_600_000, run: (p) => runAuthCleanup(p) },

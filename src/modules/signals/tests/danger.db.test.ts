@@ -77,12 +77,12 @@ describe.skipIf(!url)('диспетчер дописал опасность в �
 });
 
 describe.skipIf(!url)('новая опасность в заявке, авария которой уже известна', () => {
-  it('прежнюю приняли — о другой сообщает новый сигнал; не приняли — ступени не начинаются заново', async () => {
+  it('не приняли — о другой сразу узнают все тем же сигналом; приняли — о третьей сообщает новый', async () => {
     const id = await call('Прорвало трубу, хлещет кипяток');
     expect(await emergencies()).toEqual(BOTH);
     const first = (await k.signal('emergency', id)).id;
     await edit(id, { description: 'Прорвало трубу, хлещет кипяток. Застряли в лифте' });
-    expect(await emergencies()).toEqual([]);
+    expect(await emergencies()).toEqual(BOTH);
     expect((await k.signal('emergency', id)).id).toBe(first);
     await act(id, 'accept');
     expect((await edit(id, { description: 'Прорвало трубу, хлещет кипяток. Застряли в лифте. Пахнет газом' })).hazard).toBe('gas');
@@ -91,16 +91,18 @@ describe.skipIf(!url)('новая опасность в заявке, авари
     expect((await k.sql(`select end_reason from core.signals where id = $1`, [first])).rows[0].end_reason).toBe('cause_gone');
   });
 
-  it('о той же подтверждённой аварии дома второй раз не зовём', async () => {
+  it('о той же подтверждённой аварии в том же месте второй раз не зовём, без места — зовём', async () => {
     const { houseId } = await house();
-    const gas = await call('Пахнет газом', k.ids.wt, houseId);
+    const gas = await call('Пахнет газом в подвале', k.ids.wt, houseId);
     await emergencies();
     await act(gas, 'confirm');
     const id = await call('Капает кран', k.ids.wt2, houseId);
     await k.call('duty', 'POST', `/tasks/${id}/classify`, { workTypeId: k.ids.wt });
-    await edit(id, { description: 'Пахнет газом' });
+    await edit(id, { description: 'Пахнет газом в подвале' });
     expect(await emergencies()).toEqual([]);
     expect(await get(id)).toMatchObject({ hazard: 'gas', emergencyConfirmed: true });
+    await edit(await call('Капает кран', k.ids.wt, houseId), { description: 'Пахнет газом' });
+    expect(await emergencies()).toEqual(BOTH);
   });
 });
 
@@ -143,9 +145,9 @@ describe.skipIf(!url)('вид работ и адрес', () => {
 });
 
 describe.skipIf(!url)('опасность есть, а сигнала об аварии нет', () => {
-  it('запись пришла с большим опозданием: авария не объявляется, но просрочка не молчит', async () => {
-    const id = await call('Пахнет газом');
-    await k.sql(`update core.tasks set received_at = now() - interval '3 days', due_at = now() + interval '1 minute' where id = $1`, [id]);
+  it('запись из истории, загруженной при подключении: авария не объявляется, но просрочка не молчит', async () => {
+    const id = await k.phoneCall('Пахнет газом', k.ids.wt!, null, 'transferred', 3 * 86_400_000, true);
+    await k.sql(`update core.tasks set due_at = now() + interval '1 minute' where id = $1`, [id]);
     const sent = (await k.run(2)) && k.sent.filter((s) => s.data.taskId === id).map((s) => s.data.signalKind);
     expect(sent).toEqual(['overdue']);
   });

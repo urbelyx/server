@@ -15,7 +15,7 @@ export { endAllSessions, endSession, loginsOf, runAuthCleanup, sessionsOf, touch
 export { hashPassword } from './service/password.ts';
 export { hashToken } from './service/token.ts';
 export { issueAgentKey, revokeAgent } from './service/agents.ts';
-export type { ConnectorRole } from './repo/agents.ts';
+export { messengerId, type ConnectorRole } from './repo/agents.ts';
 export { resetFor as resetSecondFactor } from './service/second-factor.ts';
 export { approveDevice, approversOf, devicesOfPerson, listDevices, removeDevice, sessionGate } from './service/devices.ts';
 export { issueCode as issueLoginCode } from './service/login-code.ts';

@@ -18,7 +18,15 @@ const REVIEW = `case when core.tasks.status = 'done' then coalesce((
     from core.signals s where s.task_id = core.tasks.id and s.kind = 'review' and s.ended_at is null),
     json_build_object('level', 'waiting', 'responsible', '[]'::json)) end`;
 
-export const SIGNAL_FIELDS = `hazard, original_text as "originalText", original_topic as "originalTopic",
+/**
+ * Точный вид самой страшной опасности: незаконченной, а если их не осталось — бывшей. В самой заявке он прежними словами: их знает
+ * предыдущая версия ядра. Записи может и не быть: обращение из прошлого людей не зовёт, но пометка остаётся.
+ */
+const HAZARD = `case when core.tasks.hazard is not null then coalesce((
+    select d.kind from core.danger_reports r join core.dangers d on d.id = r.danger_id join core.danger_kinds k on k.code = d.kind
+    where r.task_id = core.tasks.id and r.left_at is null and d.kind <> 'requests' order by d.ended_at is not null, k.rank limit 1), core.tasks.hazard) end`;
+
+export const SIGNAL_FIELDS = `${HAZARD} as hazard, original_text as "originalText", original_topic as "originalTopic",
   exists (select 1 from core.signals s where s.kind = 'emergency' and s.ended_at is null and s.confirmed_at is not null
     and s.subject_id = coalesce(core.tasks.emergency_group, core.tasks.id)) as "emergencyConfirmed",
   case when triage_by is not null then json_build_object('by', json_build_object('id', triage_by,

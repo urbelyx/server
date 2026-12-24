@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { basesOf } from '../../dangers/index.ts';
 import { entriesFor, type JournalRow } from '../../journal/index.ts';
 import { namesOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
@@ -21,7 +22,7 @@ export interface HistoryItem {
   level: number | null;
   changes?: { field: string; from: string | null; to: string | null }[];
   people?: string[];
-  /** Передача — причина словами, подбор — код. */
+  /** Передача и решение об опасности — словами, подбор — код. */
   reason: string | null;
   until?: string;
 }
@@ -36,11 +37,26 @@ const ACTION: Record<string, string> = { created: 'created', escalated: 'escalat
 /** Служебные записи для уведомлений: в истории они повторяли бы соседнюю строку. */
 const HIDDEN = ['tasks.handover_worker', 'tasks.handover_emergency'];
 
-type Reasons = Awaited<ReturnType<typeof reasonsOf>>;
+interface Reasons {
+  handovers: Awaited<ReturnType<typeof reasonsOf>>;
+  /** Основания решений об опасностях, по номерам. */
+  bases: Map<string, string>;
+}
 
-/** Причина рядом с шагом: просьба, отказ, решение диспетчера. В журнале её нет — только номер передачи. */
+const ENDED = ['tasks.emergency_resolved', 'tasks.emergency_dismissed', 'tasks.danger_resolved', 'tasks.danger_dismissed'];
+
+/** Где записано, почему так решили: у законченной опасности, у той, что присоединили, или у обращений, которые от неё отделили. */
+function basisIds(r: JournalRow): string[] {
+  if (r.action === 'tasks.danger_split') return list(r.details.reportIds);
+  if (r.action === 'tasks.dangers_merged') return list(r.details.dangerIds).slice(0, 1);
+  return ENDED.includes(r.action) ? list(r.details.dangerIds) : [];
+}
+
+/** Причина рядом с шагом: просьба, отказ, решение диспетчера, основание снятия опасности. В журнале её нет — только номера записей. */
 function reasonOf(r: JournalRow, reasons: Reasons): string | null {
-  const h = reasons.get(str(r.details.handoverId) ?? '');
+  const bases = new Set(basisIds(r).map((id) => reasons.bases.get(id)).filter((b): b is string => !!b));
+  if (bases.size) return [...bases].join('; ');
+  const h = reasons.handovers.get(str(r.details.handoverId) ?? '');
   if (!h) return null;
   if (r.action === 'tasks.handover_requested') return h.reason;
   if (r.action === 'tasks.handover_declined') return h.answerReason;
@@ -85,9 +101,10 @@ function toItem(r: JournalRow, people: Map<string, string>, services: Map<string
 export async function history(db: PoolClient, me: Principal, id: string): Promise<{ items: HistoryItem[] }> {
   const task = await repo.getTask(db, id);
   if (!task || !canView(me, task)) throw await notVisible(db, me, task);
-  const reasons = await reasonsOf(db, id);
+  const handovers = await reasonsOf(db, id);
   const chooses = allows(me, 'tasks.assign', task);
   const rows = (await entriesFor(db, 'task', id)).filter((r) => !HIDDEN.includes(r.action) && (chooses || !DISPATCH.includes(r.action.replace(/^tasks\./, ''))));
+  const reasons = { handovers, bases: await basesOf(db, rows.flatMap(basisIds)) };
   const ids = (k: string[]) => [...new Set(rows.flatMap((r) => k.map((x) => str(r.details[x]))).filter((v): v is string => !!v))];
   const people = await namesOf(db, [...new Set([...rows.map((r) => r.actorId).filter((v): v is string => !!v), ...ids(['assigneeId']), ...rows.flatMap((r) => list(r.details.personIds))])]);
   const services = await titlesOf(db, ids(['serviceId', 'toServiceId']));

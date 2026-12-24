@@ -4,6 +4,7 @@ import { lastActorOf, record } from '../../journal/index.ts';
 import { absentNow } from '../../services/index.ts';
 import { ruleOf, type SignalRule, type SignalRules, type SignalTarget } from '../../settings/index.ts';
 import { reportAuthor } from '../../tasks/index.ts';
+import { answered, lastHandsOn, takeNews, unansweredSince } from '../repo/news.ts';
 import { addRecipients, type Recipient } from '../repo/recipients.ts';
 import { onShift } from '../repo/shifts.ts';
 import * as repo from '../repo/signals.ts';
@@ -23,7 +24,7 @@ export interface Ctx {
 
 /** Что сделал человек и передача между людьми — в истории задачи; ступени и повторы — в журнале при самом сигнале. */
 export function log(db: PoolClient, orgId: string, actorId: string | null, s: repo.SignalRow, action: string, details: object) {
-  const own = s.taskId === null || action === 'signal_step' || action === 'signal_no_progress' || action === 'signal_moved';
+  const own = s.taskId === null || ['signal_step', 'signal_no_progress', 'signal_moved', 'signal_worse'].includes(action);
   return record(db, {
     orgId, actorId, action: own ? `signals.${action.replace('signal_', '')}` : `tasks.${action}`,
     objectType: own ? 'signal' : 'task', objectId: own ? s.id : s.taskId, details: { signalId: s.id, kind: s.kind, ...details },
@@ -55,17 +56,26 @@ type Plan =
   | { wait: Date }
   | { step: number; people: Recipient[]; noDuty: boolean; unreached: boolean };
 
+interface How {
+  /** Звать всех, до кого порядок уже дошёл, а не только нужную ступень. */
+  wide?: boolean;
+  /** Зовём, потому что появилось новое: об этом скажет и уведомление. */
+  news?: boolean;
+  /** Срок следующей ступени ещё не подошёл, но появилось новое: сообщить на той же ступени. Подъём по срокам от этого не откладывается. */
+  same?: boolean;
+}
+
 /** Кому идти сейчас: нужная ступень, а если там никого нет — следующая, и так до конца порядка. */
-async function plan(db: PoolClient, s: repo.SignalRow, rule: SignalRule, about: About, ctx: Ctx, wide: boolean, awake: boolean): Promise<Plan> {
+async function plan(db: PoolClient, s: repo.SignalRow, rule: SignalRule, about: About, ctx: Ctx, how: How & { awake: boolean }): Promise<Plan> {
   const last = rule.steps.length - 1;
   const repeating = s.step >= last;
-  const from = s.bumped ? Math.max(s.step, 0) : Math.min(s.step + 1, last);
-  const working = isWorkTime(ctx.rules, ctx.now) || awake;
+  const from = Math.min(how.same ? Math.max(s.step, 0) : s.step + 1, last);
+  const working = isWorkTime(ctx.rules, ctx.now) || how.awake;
   let noDuty = false;
   let night = false;
   for (let step = from; step <= last; step++) {
-    // Повтор после последней ступени, а также когда приняли, но не сдвинули, — всем, до кого порядок уже дошёл.
-    const to: SignalTarget[] = repeating || wide ? [...new Set(rule.steps.slice(0, step + 1).flatMap((x) => x.to))] : rule.steps[step]!.to;
+    // Повтор после последней ступени, стало хуже, приняли и не сдвинули — всем, до кого порядок уже дошёл.
+    const to: SignalTarget[] = repeating || how.wide ? [...new Set(rule.steps.slice(0, step + 1).flatMap((x) => x.to))] : rule.steps[step]!.to;
     const quiet = !working && !rule.steps[step]!.anyTime && s.kind !== 'report_confirm';
     const found = await find(db, to, about, quiet);
     noDuty ||= found.noDuty;
@@ -83,16 +93,22 @@ async function plan(db: PoolClient, s: repo.SignalRow, rule: SignalRule, about: 
   return { step: last, people: await reserve(db, about), noDuty, unreached: true };
 }
 
-/** Следующая ступень непринятого сигнала. Нет вообще никого — сигнал остаётся открытым и пробует снова. */
-async function advance(db: PoolClient, s: repo.SignalRow, ctx: Ctx, wide = false): Promise<void> {
+const sooner = (a: Date, b: Date) => (a < b ? a : b);
+
+/** Следующая ступень непринятого сигнала или ещё раз та же. Нет вообще никого — сигнал остаётся открытым и пробует снова. */
+async function advance(db: PoolClient, s: repo.SignalRow, ctx: Ctx, how: How = {}): Promise<void> {
   const { about, urgent } = await aboutOf(db, s, ctx.now);
   const rule = ruleOf(ctx.rules, s.kind, urgent);
-  const p = await plan(db, s, rule, about, ctx, wide, wakes(s.kind, urgent));
+  const p = await plan(db, s, rule, about, ctx, { ...how, awake: wakes(s.kind, urgent) });
   if ('wait' in p) return repo.postpone(db, s.id, p.wait);
-  const round = await repo.saveStep(db, s.id, { step: p.step, nextAt: dueAfter(rule, p.step, ctx.now), noDuty: p.noDuty, unreached: p.unreached });
+  const due = dueAfter(rule, p.step, ctx.now);
+  // Срок, который уже идёт, новое только сокращает.
+  const nextAt = how.same && p.step === Math.max(s.step, 0) && s.nextAt > ctx.now ? sooner(s.nextAt, due) : due;
+  const round = await repo.saveStep(db, s.id, { step: p.step, nextAt, noDuty: p.noDuty, unreached: p.unreached });
   await addRecipients(db, ctx.orgId, s.id, p.step, round, p.people, ctx.now);
   await log(db, ctx.orgId, null, s, 'signal_step', {
     step: p.step, round, noDuty: p.noDuty, unreached: p.unreached, to: p.people.map((x) => ({ personId: x.personId, reason: x.reason })),
+    ...(how.news ? { news: true } : {}),
   });
 }
 
@@ -103,26 +119,57 @@ async function lostOwner(db: PoolClient, s: repo.SignalRow, now: Date): Promise<
   return s.acceptedOnDuty && !(await onShift(db, [id], now)).has(id);
 }
 
-/** Снова открыть: передача (с первой ступени) или дело не сдвинулось (со следующей). Разбор темы тоже освобождается. */
-export async function openAgain(db: PoolClient, s: repo.SignalRow, ctx: Ctx, why: 'handover' | 'no_progress' | 'released', actorId: string | null = null): Promise<void> {
-  const from = s.acceptedBy;
-  await repo.reopen(db, s.id, why === 'no_progress' ? null : from, why !== 'no_progress', ctx.now);
+type Why = 'handover' | 'no_progress' | 'released' | 'worse';
+const REOPENED: Record<Why, string> = {
+  handover: 'signal_handover', no_progress: 'signal_no_progress', released: 'signal_released', worse: 'signal_worse',
+};
+
+/**
+ * Снова открыть: передача (с первой ступени), дело не сдвинулось (со следующей) или стало хуже (на той же, а идущий срок остаётся).
+ * Разбор темы тоже освобождается.
+ */
+export async function openAgain(db: PoolClient, s: repo.SignalRow, ctx: Ctx, why: Why, actorId: string | null = null): Promise<void> {
+  const passed = why === 'handover' || why === 'released';
+  await repo.reopen(db, s.id, passed ? s.acceptedBy : null, passed, why === 'worse' ? s.nextAt : ctx.now);
   if (s.kind === 'unclassified' && s.taskId) await dropTriage(db, s.taskId);
-  await log(db, ctx.orgId, actorId, s, why === 'released' ? 'signal_released' : why === 'handover' ? 'signal_handover' : 'signal_no_progress', { personId: from });
+  await log(db, ctx.orgId, actorId, s, REOPENED[why], { personId: s.acceptedBy });
 }
 
-async function control(db: PoolClient, s: repo.SignalRow, ctx: Ctx): Promise<boolean> {
+/**
+ * Житель повторил, а сотрудники с тех пор ничего не сделали: срок ответа идёт от первого такого сообщения, и новые его не отодвигают.
+ * Подтверждённую аварию повторы не торопят: о ней человек уже решил.
+ */
+async function ignored(db: PoolClient, s: repo.SignalRow, minutes: number, now: Date): Promise<boolean> {
+  if (s.kind !== 'emergency' || s.confirmedAt) return false;
+  const since = await unansweredSince(db, s.subjectId);
+  if (!since || plus(since, minutes) > now) return false;
+  const done = await lastHandsOn(db, s.subjectId, since);
+  if (!done) return true;
+  await answered(db, s.subjectId, done);
+  return false;
+}
+
+/** true — принявший не справляется или ушёл, сигнал снова открыт. */
+async function control(db: PoolClient, s: repo.SignalRow, ctx: Ctx, repeated: boolean): Promise<boolean> {
   if (await lostOwner(db, s, ctx.now)) {
     await openAgain(db, s, ctx, 'handover');
     return true;
   }
-  if (s.bumped) {
-    const round = await repo.nextRound(db, s.id);
-    await addRecipients(db, ctx.orgId, s.id, Math.max(s.step, 0), round, [{ personId: s.acceptedBy!, reason: 'person' }], ctx.now);
-  }
-  if (s.nextAt > ctx.now) return false;
-  const { urgent } = await aboutOf(db, s, ctx.now);
+  if (repeated) {
+    const [round, step] = [await repo.nextRound(db, s.id), Math.max(s.step, 0)];
+    const to: Recipient[] = [{ personId: s.acceptedBy!, reason: 'person' }];
+    await addRecipients(db, ctx.orgId, s.id, step, round, to, ctx.now);
+    await log(db, ctx.orgId, null, s, 'signal_step', { step, round, to, news: true });
+  } else if (s.bumped) await repo.calm(db, s.id);
+  const due = s.nextAt <= ctx.now;
+  if (!due && s.kind !== 'emergency') return false;
+  const { urgent } = await factsOf(db, s.taskId);
   const minutes = ruleOf(ctx.rules, s.kind, urgent).controlMinutes;
+  if (await ignored(db, s, minutes, ctx.now)) {
+    await openAgain(db, s, ctx, 'no_progress');
+    return true;
+  }
+  if (!due) return false;
   const onDuty = (await onShift(db, [s.acceptedBy!], ctx.now)).size > 0;
   if (s.kind !== 'emergency' && !onDuty && !isWorkTime(ctx.rules, ctx.now)) {
     await repo.postpone(db, s.id, nextWorkTime(ctx.rules, ctx.now));
@@ -136,8 +183,24 @@ async function control(db: PoolClient, s: repo.SignalRow, ctx: Ctx): Promise<boo
   return true;
 }
 
-/** Разобрать один сигнал под блокировкой. */
+const again = async (db: PoolClient, s: repo.SignalRow, ctx: Ctx, how: How) => advance(db, (await repo.lockSignal(db, s.id))!, ctx, how);
+
+/**
+ * Разобрать один сигнал под блокировкой. Новая опасность или стало хуже — сразу зовём всех, до кого порядок уже дошёл, и приём снимается:
+ * принять заново должен тот, кто об этом уже знает. Простой повтор никого не будит, о нём узнаёт только принявший.
+ */
 export async function advanceSignal(db: PoolClient, s: repo.SignalRow, ctx: Ctx): Promise<void> {
-  if (!s.acceptedBy) return advance(db, s, ctx);
-  if (await control(db, s, ctx)) await advance(db, (await repo.lockSignal(db, s.id))!, ctx, true);
+  const news = s.kind === 'emergency' ? await takeNews(db, s.subjectId) : null;
+  const worse = news === 'alert';
+  if (s.acceptedBy && worse) {
+    await openAgain(db, s, ctx, 'worse');
+    return again(db, s, ctx, { wide: true, same: true, news: true });
+  }
+  if (s.acceptedBy) {
+    if (await control(db, s, ctx, news === 'repeat')) await again(db, s, ctx, { wide: true });
+    return;
+  }
+  const due = s.step < 0 || s.nextAt <= ctx.now;
+  if (due || worse) return advance(db, s, ctx, { wide: worse, same: !due, news: worse });
+  await repo.calm(db, s.id);
 }

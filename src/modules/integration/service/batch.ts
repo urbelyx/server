@@ -44,7 +44,8 @@ export const isNewer = (accepted: string, readAt: string): boolean => Date.parse
 
 /**
  * Записи отказывают, только если дело в ней самой: значение не принимает база (классы 22 и 23). Взаимная блокировка, тайм-аут, нехватка
- * места — беда общая: пачка отменяется целиком, и агент пришлёт её снова. Отказ здесь означал бы потерянный звонок.
+ * места — беда общая, и отказ здесь означал бы потерянный звонок: агент запись повторно не пришлёт. Прерванную встречным действием пачку
+ * ядро повторяет само целиком (inOrg): дома и номера заявок, занятые прежними записями, иначе остались бы за ней. Остальное пришлёт снова агент.
  */
 function reason(err: unknown): { code: string; message: string } {
   if (err instanceof HttpError) return { code: err.code, message: err.message };
@@ -53,9 +54,22 @@ function reason(err: unknown): { code: string; message: string } {
   throw err;
 }
 
+/** Одна запись в своей точке отката. */
+async function inSavepoint(db: PoolClient, apply: () => Promise<Outcome>): Promise<Outcome> {
+  await db.query('savepoint item');
+  try {
+    const outcome = await apply();
+    await db.query('release savepoint item');
+    return outcome;
+  } catch (err) {
+    await db.query('rollback to savepoint item');
+    throw err;
+  }
+}
+
 /**
  * Разобрать записи по одной. Неверная по форме или не принятая базой запись попадает в rejected,
- * остальные принимаются. Ошибки самой программы (не данных) прерывают пачку целиком.
+ * остальные принимаются. Ошибки самой программы (не данных) прерывают пачку целиком: агент пришлёт её снова.
  */
 export async function eachItem<T>(
   db: PoolClient,
@@ -73,12 +87,9 @@ export async function eachItem<T>(
       r.rejected.push({ externalId: fallbackId.slice(0, 64), code: 'invalid', message: invalid });
       continue;
     }
-    await db.query('savepoint item');
     try {
-      r[await apply(raw as T)] += 1;
-      await db.query('release savepoint item');
+      r[await inSavepoint(db, () => apply(raw as T))] += 1;
     } catch (err) {
-      await db.query('rollback to savepoint item');
       r.rejected.push({ externalId: idOf(raw as T), ...reason(err) });
     }
   }

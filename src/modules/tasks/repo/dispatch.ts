@@ -76,7 +76,7 @@ export async function lockDue(db: Queryable, now: Date, limit: number, off: bool
          or (d.state = 'offering' and not exists (select 1 from core.task_offers o where o.task_id = d.task_id and o.status = 'offered'))))
        or (d.state in ('alerted', 'manual') and d.reason is distinct from 'switched_off' and ($3 or s.delivery_mode <> 'on_duty'))
      order by t.escalation_level desc, t.due_at, t.received_at, t.id limit $2
-     for update of t, d skip locked`,
+     for no key update of t, d skip locked`,
     [now, limit, off],
   );
   return rows;
@@ -90,7 +90,7 @@ export async function getDispatchForUpdate(db: Queryable, taskId: string): Promi
 /** То же для фоновой проверки: заявку, занятую действием человека, пропускаем. Подбор уже закончен — null. */
 export async function lockOpen(db: Queryable, taskId: string): Promise<DispatchRow | null> {
   const { rows } = await db.query<DispatchRow>(
-    `select ${COLS} ${FROM} where d.task_id = $1 and d.state <> 'closed' and t.status = 'new' for update of t, d skip locked`, [taskId]);
+    `select ${COLS} ${FROM} where d.task_id = $1 and d.state <> 'closed' and t.status = 'new' for no key update of t, d skip locked`, [taskId]);
   return rows[0] ?? null;
 }
 

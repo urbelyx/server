@@ -23,8 +23,11 @@ export interface Todo {
   taskId: string | null;
   subjectId: string;
   step: number;
+  round: number;
   reports: number;
   handover: boolean;
+  /** Этого человека по этому сигналу уже звали. */
+  again: boolean;
 }
 
 /** Пока отправка не удаётся, пробуем всё реже, но не реже раза в столько секунд. Аварии — чаще: связь вернулась, а люди ещё не знают. */
@@ -47,8 +50,9 @@ export async function claimTodo(db: Queryable, now: Date, limit: number): Promis
      update core.signal_recipients r set attempts = r.attempts + 1,
        try_at = $1::timestamptz + make_interval(secs => least(${SLOWEST_SEC}, 10 * power(2, least(r.attempts, 5))::int))
      from todo, core.signals s where r.id = todo.id and s.id = r.signal_id
-     returning r.id, r.signal_id as "signalId", r.person_id as "personId", s.kind, s.task_id as "taskId", s.subject_id as "subjectId", r.step, s.reports,
-       s.handover_from is not null as handover`,
+     returning r.id, r.signal_id as "signalId", r.person_id as "personId", s.kind, s.task_id as "taskId", s.subject_id as "subjectId", r.step, r.round, s.reports,
+       s.handover_from is not null as handover, exists (
+         select 1 from core.signal_recipients p where p.signal_id = r.signal_id and p.person_id = r.person_id and p.round < r.round) as again`,
     [now.toISOString(), limit]);
   return rows.sort((a, b) => Number(b.kind === 'emergency') - Number(a.kind === 'emergency'));
 }
@@ -64,4 +68,12 @@ export async function setOutcome(db: Queryable, ids: string[], outcome: 'sent' |
 export async function isRecipient(db: Queryable, signalId: string, personId: string): Promise<boolean> {
   const { rowCount } = await db.query(`select 1 from core.signal_recipients where signal_id = $1 and person_id = $2 limit 1`, [signalId, personId]);
   return (rowCount ?? 0) > 0;
+}
+
+/** Все, кому сигнал уже уходил, кроме отключённых. */
+export async function calledSoFar(db: Queryable, signalId: string): Promise<Recipient[]> {
+  const { rows } = await db.query<Recipient>(
+    `select distinct on (r.person_id) r.person_id as "personId", r.reason from core.signal_recipients r join core.people p on p.id = r.person_id and p.active
+     where r.signal_id = $1 order by r.person_id, r.round desc`, [signalId]);
+  return rows;
 }

@@ -24,11 +24,12 @@ const open = async (id: string) => (await k.sql(`select s.* from core.signals s 
 describe.skipIf(!url)('4: авария, правка дома и «Авария устранена»', () => {
   const pair = async () => {
     const x = await house();
-    const a = await k.phoneCall('Пахнет газом в подъезде', k.ids.wt!, x.houseId);
+    const a = await k.phoneCall('Пахнет газом в подвале', k.ids.wt!, x.houseId);
     await em();
     const s = await open(a);
     expect((await k.call('duty', 'POST', `/signals/${s.id}/confirm`)).status).toBe(200);
-    const b = await k.phoneCall('Пахнет газом', k.ids.wt!, x.houseId);
+    const b = await k.phoneCall('В подвале пахнет газом', k.ids.wt!, x.houseId);
+    expect((await t(a)).g).not.toBeNull();
     expect((await t(b)).g).toBe((await t(a)).g);
     return { a, b, x };
   };
@@ -50,7 +51,21 @@ describe.skipIf(!url)('4: авария, правка дома и «Авария 
     await k.call('duty', 'POST', `/signals/${(await open(a)).id}/accept`);
     await k.call('chief', 'PATCH', `/tasks/${a}`, { address: await house() });
     expect((await em(1)).length).toBeGreaterThan(0);
-  });});
+  });
+  it('[4-A9] третье обращение попало на другой дом, адрес исправили — «возможная авария» в верном доме', async () => {
+    const { emergencyThreshold } = (await k.call('admin', 'GET', '/settings')).body;
+    const [x, y] = [await house(), await house()];
+    const ids: string[] = [];
+    for (let i = 1; i < emergencyThreshold; i += 1) ids.push(await k.phoneCall('Нет воды', k.ids.wt!, x.houseId));
+    const last = await k.phoneCall('Нет воды', k.ids.wt!, y.houseId);
+    expect(await em()).toEqual([]);
+    expect((await k.call('duty', 'PATCH', `/tasks/${last}`, { address: x })).status).toBe(200);
+    expect(await em()).toContain('duty:emergency');
+    const groups = new Set(await Promise.all([...ids, last].map(async (id) => (await t(id)).g)));
+    expect(groups.size).toBe(1);
+    expect([...groups][0]).not.toBeNull();
+  });
+});
 
 describe.skipIf(!url)('4: после «Авария устранена»', () => {
   it('[4-A3] после «Авария устранена» заявка без исполнителя — «не взяли» как у обычной', async () => {
@@ -91,5 +106,74 @@ describe.skipIf(!url)('4: опасность вернулась', () => {
     expect((await k.call('duty', 'PATCH', `/tasks/${a}`, { description: text })).status).toBe(200);
     await em();
     expect(await open(a)).toBeTruthy();
+  });
+});
+
+describe.skipIf(!url)('4: исполнитель пишет об опасности, когда заявка уже не в работе', () => {
+  /** Заявка дошла до этого состояния, исполнитель тот же. */
+  const taskIn = async (how: string) => {
+    const a = await k.phoneCall('Капает кран', k.ids.wt!, (await house()).houseId);
+    await k.call('duty', 'POST', `/tasks/${a}/assign`, { assigneeId: k.ids.worker });
+    if (how === 'cancelled') await k.call('duty', 'POST', `/tasks/${a}/cancel`, { reason: 'Дубль' });
+    else await k.call('worker', 'POST', `/tasks/${a}/complete`, { note: 'Сделал' });
+    if (how === 'closed') await k.call('chief', 'POST', `/tasks/${a}/confirm`, {});
+    expect((await t(a)).status).toBe(how);
+    return a;
+  };
+  const note = (id: string, text: string) => k.call('worker', 'POST', `/tasks/${id}/notes`, { text });
+  const continued = async (id: string) => (await k.sql(`select details->>'continuedAs' as id from audit.journal where object_id = $1 and action = 'tasks.note'`, [id])).rows.map((r) => r.id as string);
+
+  it('[4-A8] сдана и ждёт приёмки — сигнал о ней же', async () => {
+    const a = await taskIn('done');
+    expect(await note(a, 'Ключ оставил у консьержа')).toMatchObject({ status: 409, body: { code: 'wrong_status' } });
+    expect((await note(a, 'В подвале пахнет газом')).status).toBe(201);
+    await em();
+    expect(await open(a)).toBeTruthy();
+  });
+
+  it.each(['cancelled', 'closed'])('[4-A8] %s — новая заявка с опасностью, следующие слова идут в неё же', async (how) => {
+    const a = await taskIn(how);
+    expect((await note(a, 'Ключ оставил у консьержа')).status).toBe(409);
+    expect((await note(a, 'В подвале пахнет газом')).status).toBe(201);
+    expect((await note(a, 'Газом пахнет и на первом этаже')).status).toBe(201);
+    const next = await continued(a);
+    expect(new Set(next).size).toBe(1);
+    await em();
+    expect(await t(next[0]!)).toMatchObject({ status: 'new', hazard: 'gas' });
+    expect(await open(next[0]!)).toBeTruthy();
+    expect((await t(a)).status).toBe(how);
+  });
+});
+
+describe.skipIf(!url)('4: счёт обращений и исправленный дом', () => {
+  it('[4-A10] после «Авария устранена» обращение вошло в новую «возможную аварию», но ему сразу исправили дом — в аварии прежнего дома его нет', async () => {
+    const { emergencyThreshold } = (await k.call('admin', 'GET', '/settings')).body;
+    const [x, y] = [await house(), await house()];
+    const calls: string[] = [];
+    const more = async () => { for (let i = 0; i < emergencyThreshold; i += 1) calls.push(await k.phoneCall('Нет воды', k.ids.wt!, x.houseId)); };
+    await more();
+    await em();
+    expect((await k.end(calls[0]!)).status).toBe(200);
+    await more();
+    const old = calls[0]!;
+    expect((await t(old)).g).toBe((await t(calls.at(-1)!)).g);
+    // Прохода сигналов ещё не было.
+    expect((await k.call('duty', 'PATCH', `/tasks/${old}`, { address: y })).status).toBe(200);
+    expect((await t(old)).g).toBeNull();
+    await em();
+    expect(await open(old)).toBeUndefined();
+    expect(await open(calls.at(-1)!)).toBeDefined();
+  });
+  it('[4-A11] отменённое обращение в счёт «много обращений» не входит: ушли и остальные — счёт закончен', async () => {
+    const { emergencyThreshold } = (await k.call('admin', 'GET', '/settings')).body;
+    const x = await house();
+    const calls: string[] = [];
+    for (let i = 0; i < emergencyThreshold; i += 1) calls.push(await k.phoneCall('Нет воды', k.ids.wt!, x.houseId));
+    await em();
+    const { dangers } = await k.card(calls[0]!);
+    expect((await k.call('duty', 'POST', `/tasks/${calls[0]}/cancel`, { reason: 'Дубль' })).status).toBe(200);
+    for (const id of calls.slice(1)) expect((await k.call('duty', 'PATCH', `/tasks/${id}`, { description: 'Пахнет газом' })).status).toBe(200);
+    const { rows } = await k.sql('select ended_how, basis from core.dangers where id = $1', [dangers[0].id]);
+    expect(rows).toEqual([{ ended_how: 'closed', basis: expect.any(String) }]);
   });
 });

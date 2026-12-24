@@ -3,7 +3,7 @@ import type { Intake } from '../../settings/index.ts';
 import { matchCodes } from '../../reference/index.ts';
 import { normalize } from '../service/text.ts';
 import type { AccountPorts } from '../service/account-check.ts';
-import type { Answer, Draft, FoundHouse, HouseService, MyRequest, OutageInfo, Ports, RequestAddition, TalkPorts } from '../service/types.ts';
+import type { Answer, Clarification, Draft, FoundHouse, HouseService, MyRequest, OutageInfo, Ports, RequestAddition, TalkPorts } from '../service/types.ts';
 
 export const HOUSES: FoundHouse[] = [
   { houseId: 'h1', text: 'ул. Выдуманная, 15', tokens: ['выдуманная', '15'] },
@@ -15,6 +15,7 @@ export const HOUSES: FoundHouse[] = [
 
 export interface Fake extends Ports {
   submitted: { draft: Draft; seq: number }[];
+  clarified: ({ number: number } & Clarification)[];
   agreed: Map<string, Answer>;
   requests: MyRequest[];
   added: ({ number: number } & RequestAddition)[];
@@ -32,6 +33,8 @@ function fakeTalk(requests: MyRequest[]): FakeTalk {
   const rated: Fake['rated'] = [];
   const services = new Map<string, HouseService>([['h1', { title: 'ЖЭУ 1', phone: '0-00-01' }], ['h2', { title: 'ЖЭУ 2', phone: null }]]);
   const find = (n: number) => requests.find((r) => r.number === n);
+  /** «Опять пахнет» значит опасность рядом с заявкой о газе. */
+  const again = (r: MyRequest | undefined, text: string) => r?.title === 'Запах газа' && /пахнет|запах/u.test(text);
   return {
     added,
     rated,
@@ -39,10 +42,14 @@ function fakeTalk(requests: MyRequest[]): FakeTalk {
     async addToRequest(number, a) {
       const r = find(number);
       if (!r) return 'none';
-      if (r.status === 'closed' || r.status === 'cancelled') return 'closed';
+      if (r.status === 'closed' || r.status === 'cancelled') return again(r, a.text) ? 'danger' : 'closed';
       if (a.kind === 'call_request' && added.some((x) => x.number === number && x.kind === 'call_request')) return 'already';
       added.push({ number, ...a });
       return 'added';
+    },
+    async dangerNear(text) {
+      const r = requests.find((x) => again(x, text));
+      return r ? { number: r.number, kind: 'gas' } : null;
     },
     async requestPlace(number) {
       const r = find(number);
@@ -70,9 +77,11 @@ function fakeTalk(requests: MyRequest[]): FakeTalk {
 export function fakePorts(agreedCodes: string[] = ['emergency_phones', 'intercom', 'heating_season', 'thanks']): Fake {
   const agreed = new Map<string, Answer>(agreedCodes.map((c) => [c, { text: `Ответ темы ${c}`, buttons: ['main_menu'] }]));
   const submitted: { draft: Draft; seq: number }[] = [];
+  const clarified: Fake['clarified'] = [];
   const requests: MyRequest[] = [];
   return {
     submitted,
+    clarified,
     agreed,
     requests,
     hours: { open: true, next: null },
@@ -82,6 +91,7 @@ export function fakePorts(agreedCodes: string[] = ['emergency_phones', 'intercom
     ...fakeOutage(),
     ...fakeTalk(requests),
     ...fakeAccounts(),
+    ...fakeReadings(),
     async housesIn(text) {
       const words = new Set(normalize(text).split(' '));
       return HOUSES.filter((h) => h.tokens.every((t) => words.has(t)));
@@ -101,9 +111,23 @@ export function fakePorts(agreedCodes: string[] = ['emergency_phones', 'intercom
       requests.unshift({ number: submitted.length, title: 'Заявка', status: 'new', addressText: draft.house?.text ?? '' });
       return { number: submitted.length };
     },
+    async clarify(number, c) {
+      const r = requests.find((x) => x.number === number);
+      if (!r) return 'none';
+      if (r.status === 'closed' || r.status === 'cancelled') return 'closed';
+      clarified.push({ number, ...c });
+      if (c.house) r.addressText = c.house.text;
+      return 'added';
+    },
     async myRequests() {
       return requests;
     },
+  };
+}
+
+/** Прибор один, прежнее показание 100. */
+function fakeReadings(): Pick<Fake, 'readingMeters' | 'readingSubmit'> {
+  return {
     async readingMeters() {
       return [{ id: 'm1', label: 'Х/вода, кв. 7' }];
     },

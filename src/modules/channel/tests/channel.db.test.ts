@@ -50,23 +50,26 @@ describe.skipIf(!url)('канал жителей', () => {
     expect((await t.api.raw('GET', '/reference/topics', undefined, bot)).status).toBe(403);
   });
 
-  it('заявка: сообщения по частям склеиваются, опасность — сразу, задача с видом работ и номером', async () => {
+  it('заявка: сообщения по частям склеиваются; опасность — заявка сразу, с видом работ и номером, телефон дописан в неё же', async () => {
     await send({ text: 'течёт батарея' });
     await send({ text: 'Выдуманная 15 кв 7, вода на щиток' });
     const first = await replies();
     expect(first[0]!.text).toContain('электричеством'); // предупреждение до разбора
+    expect(first.at(-1)!.text).toContain('Об опасности уже сообщил в диспетчерскую, заявка №1');
     expect(first.at(-1)!.text).toContain('телефон');
+    const all = async () => (await t.admin.query(`select t.* from core.tasks t join channel.task_links l on l.task_id = t.id where t.org_id = $1`, [orgId])).rows;
+    const [raised] = await all();
+    expect(raised).toMatchObject({ work_type_id: ids.leak, source_kind: 'messenger', applicant_phone: null, needs_attention: false });
+    expect(raised.address).toMatchObject({ text: 'ул. Выдуманная, 15', premise: '7' });
+    expect(raised.description).toContain('Житель: есть опасность');
     await send({ contact: { phone: '+79000000000', verified: true } });
-    await send({ kind: 'button', button: 'hz:yes' });
     const card = await replies();
-    expect(card.at(-1)!.text).toContain('Проверьте заявку');
+    expect(card.at(-1)!.text).toContain('ул. Выдуманная, 15');
+    expect(card.at(-1)!.text).toContain('+79000000000');
     await send({ kind: 'button', button: 'send' });
-    expect((await replies())[0]!.text).toContain('Заявка №1 принята');
-    const { rows } = await t.admin.query(`select t.* from core.tasks t join channel.task_links l on l.task_id = t.id where t.org_id = $1`, [orgId]);
-    expect(rows[0]).toMatchObject({ work_type_id: ids.leak, source_kind: 'messenger', applicant_phone: '+79000000000', needs_attention: false });
-    expect(rows[0].address).toMatchObject({ text: 'ул. Выдуманная, 15', premise: '7' });
-    expect(rows[0].description).toContain('Житель: есть опасность');
-    ids.task = rows[0].id;
+    await replies();
+    expect(await all()).toEqual([expect.objectContaining({ id: raised.id, applicant_phone: '+79000000000', original_text: 'течёт батарея, вода на щиток' })]);
+    ids.task = raised.id;
   });
 
 });

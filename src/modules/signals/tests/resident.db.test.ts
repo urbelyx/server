@@ -52,7 +52,7 @@ const link = async (task: string) => {
 };
 
 describe.skipIf(!url)('житель дописал об опасности к своей заявке', () => {
-  it('открытая заявка: сигнал; обычные слова — нет; отчёт его не снимает; пишет о газе снова — новый, раз прежний приняли', async () => {
+  it('открытая заявка: сигнал; обычные слова — нет; отчёт его не снимает; работа сдана, сигнал принят, а газом пахнет — снова зовёт всех', async () => {
     const id = await call('Капает кран');
     await link(id);
     await k.run();
@@ -71,7 +71,7 @@ describe.skipIf(!url)('житель дописал об опасности к с
     await k.run(1);
     const second = await k.signal('emergency', id);
     expect(second.ended_at).toBeNull();
-    expect(second.id).not.toBe(first.id);
+    expect(second).toMatchObject({ id: first.id, accepted_by: null });
   });
 
   it('работу не принять по карточке, открытой до сообщения об опасности; по свежей — после «Авария устранена»', async () => {

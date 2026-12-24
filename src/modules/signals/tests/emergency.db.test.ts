@@ -83,7 +83,7 @@ describe.skipIf(!url)('аварийный сигнал приняли', () => {
 });
 
 describe.skipIf(!url)('одна подтверждённая авария — одно уведомление', () => {
-  it('до подтверждения каждое обращение сообщается, после — нет, но остаётся отдельной задачей', async () => {
+  it('порог сообщается один раз, повторы молчат; каждое обращение остаётся отдельной задачей', async () => {
     await k.run();
     await k.phoneCall('Нет отопления', k.ids.wt);
     await k.phoneCall('Нет отопления', k.ids.wt);
@@ -91,7 +91,8 @@ describe.skipIf(!url)('одна подтверждённая авария — о
     await k.phoneCall('Нет отопления', k.ids.wt);
     expect((await k.run()).filter((x) => x.endsWith('emergency'))).toEqual(['chief:emergency', 'duty:emergency']);
     await k.phoneCall('Нет отопления', k.ids.wt);
-    expect((await k.run()).filter((x) => x.endsWith('emergency'))).toEqual(['chief:emergency', 'duty:emergency']);
+    // Простой повтор дополняет ту же запись: десять жителей — не десять тревог.
+    expect((await k.run()).filter((x) => x.endsWith('emergency'))).toEqual([]);
     const s = await k.signal('emergency');
     expect(s.reports).toBe(4);
     expect((await k.call('duty', 'POST', `/signals/${s.id}/confirm`)).body).toMatchObject({ confirmed: true, state: 'accepted' });
@@ -123,7 +124,7 @@ describe.skipIf(!url)('опасность при неизвестной теме
 });
 
 describe.skipIf(!url)('новая опасность не прячется за подтверждённой аварией', () => {
-  it('тот же дом и вид работ: газ сообщается, повтор о газе после подтверждения молчит, запертый человек — нет', async () => {
+  it('тот же дом и вид работ: газ сообщается; о газе в том же подвале после подтверждения молчит, без места и о запертом человеке — нет', async () => {
     const house = (await k.sql(`insert into core.houses (org_id, address) values ($1, '{"text":"ул. Выдуманная, 3"}') returning id`, [k.orgId])).rows[0].id;
     const call = (text: string) => k.phoneCall(text, k.ids.wt, house);
     const emergencies = async () => (await k.run()).filter((x) => x === 'duty:emergency').length;
@@ -131,11 +132,13 @@ describe.skipIf(!url)('новая опасность не прячется за 
     const first = await call('Прорвало трубу, хлещет кипяток');
     expect(await emergencies()).toBe(1);
     expect((await confirm(first)).status).toBe(200);
-    const gas = await call('Пахнет газом');
+    const gas = await call('Пахнет газом в подвале');
     expect(await emergencies()).toBe(1);
     expect((await confirm(gas)).status).toBe(200);
-    await call('Сильно пахнет газом');
+    await call('В подвале пахнет газом');
     expect(await emergencies()).toBe(0);
+    await call('Пахнет газом');
+    expect(await emergencies()).toBe(1);
     await call('Застряли в лифте, не можем выйти');
     expect(await emergencies()).toBe(1);
   });

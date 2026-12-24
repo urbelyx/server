@@ -1,7 +1,7 @@
 // Оператор внешней системы исправил текст записи, по которой у нас уже есть заявка. Повторное чтение той же записи ничего не меняет.
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { newDangers } from '../../hazard/index.ts';
+import { newDangers, worsens } from '../../hazard/index.ts';
 import { record } from '../../journal/index.ts';
 import { additionOf } from '../../outages/index.ts';
 import * as repo from '../repo/tasks.ts';
@@ -13,7 +13,7 @@ import { isOver, lastContinuation } from './report-danger.ts';
 import { needsRematch, rematch } from './outage-move.ts';
 
 /** В журнал идёт только отпечаток: текста обращения там быть не должно. */
-const print = (text: string) => createHash('sha256').update(text.trim()).digest('hex').slice(0, 16);
+export const print = (text: string) => createHash('sha256').update(text.trim()).digest('hex').slice(0, 16);
 
 export type NewTaskFor = (closed: repo.Task) => Promise<string>;
 
@@ -56,14 +56,20 @@ export async function callTextChanged(
     return Boolean(again);
   }
   const description = merged(task, text, seen ?? '');
-  const danger = await noticeDanger(db, task, { description: text, before: task.originalText });
+  const danger = await noticeDanger(db, task, { description: text, before: task.originalText, source: 'call' });
   await repo.setTextFields(db, task.id, task.address, description);
   // Ждёт проверки связи с отключением: по новым словам связь проверяется заново.
   const waiting = needsRematch(task, task.address, description);
   if (waiting) await rematch(db, { orgId: w.orgId, userId: w.actorId }, { ...task, hazard: danger?.hazard ?? task.hazard }, task.address, description);
   await log({ changes: CHANGED, ...(danger ?? {}) });
-  if (danger && !waiting && task.address.houseId) await joinAfterClassify(db, w.orgId, w.actorId, task.id, task.address.houseId);
+  if (danger && !waiting) await joinKnownAlarm(db, w, task, text);
   return true;
+}
+
+/** О той же опасности в том же месте дома уже могут знать. Дом занят. */
+async function joinKnownAlarm(db: PoolClient, w: { orgId: string; actorId: string }, task: repo.Task, text: string): Promise<void> {
+  const { houseId } = task.address;
+  if (houseId) await joinAfterClassify(db, { orgId: w.orgId, userId: w.actorId }, { id: task.id, houseId, worse: worsens(text, [task.description, task.originalText]) });
 }
 
 /** Текст заявки, которой продолжили закрытую. */
@@ -81,9 +87,9 @@ async function outageTextChanged(
   const dangerous = newDangers([task.description, task.originalText], text).length > 0;
   await repo.setTextFields(db, task.id, task.address, merged(task, text, seen));
   await returnFromOutage(db, w.actorId, task.id, { about: additionOf(text, false, task.address.text), danger: dangerous });
-  const danger = dangerous ? await noticeDanger(db, task, { description: text, before: task.originalText }) : null;
+  const danger = dangerous ? await noticeDanger(db, task, { description: text, before: task.originalText, source: 'call' }) : null;
   await log({ changes: CHANGED, ...(danger ?? {}) });
-  if (danger && task.address.houseId) await joinAfterClassify(db, w.orgId, w.actorId, task.id, task.address.houseId);
+  if (danger) await joinKnownAlarm(db, w, task, text);
   return true;
 }
 

@@ -37,7 +37,7 @@ export async function dangerInChat(
   await lockForResident(db, taskId);
   const task = await repo.getTaskForUpdate(db, taskId);
   if (!task || isOver(task)) return;
-  const danger = await noticeDanger(db, task, { said: c.said, reported: c.reported });
+  const danger = await noticeDanger(db, task, { said: c.said, reported: c.reported, source: 'resident' });
   if (!danger) return;
   // Строка одна, сколько бы соседей ни написало: время каждого упоминания хранит журнал.
   const told = task.description?.includes(CHAT_DANGER) ?? false;

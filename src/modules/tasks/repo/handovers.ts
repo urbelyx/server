@@ -182,7 +182,7 @@ export async function lockDue(db: Queryable, now: Date): Promise<DueHandover[]> 
   const { rows } = await db.query<DueHandover>(
     `select h.task_id as "taskId", h.respond_by <= $1 as late from core.task_handovers h join core.tasks t on t.id = h.task_id
      where h.state = 'waiting' and (h.respond_by <= $1 or ((t.emergency_group is not null or t.hazard is not null) and not h.emergency_told))
-     order by h.respond_by limit 200 for update of t skip locked`, [now.toISOString()]);
+     order by h.respond_by limit 200 for no key update of t skip locked`, [now.toISOString()]);
   return rows;
 }
 

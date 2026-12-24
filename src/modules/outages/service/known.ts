@@ -11,6 +11,7 @@ export const plain = (s: string | null | undefined) =>
 export const PROGRAM_LINES = {
   source: 'Подано жителем через мессенджер.',
   kindByAi: 'Вид неисправности определил помощник (ИИ) — проверить.',
+  hazardByAi: 'Тревогу поднял помощник (ИИ): в словах жителя возможна опасность, проверьте.',
 };
 const PROGRAM = Object.values(PROGRAM_LINES);
 
