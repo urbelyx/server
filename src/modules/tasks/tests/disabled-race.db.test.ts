@@ -199,8 +199,7 @@ describe.skipIf(!url)('решение по отчёту отключённого
     expect(seen.authorOffAt).toBeTruthy();
     expect(seen.allowed).toEqual(expect.arrayContaining(['accept', 'reject', 'recheck']));
     const byDispatcher = (await s.call('disp', 'GET', `/task-reports/${id}`)).body.allowed;
-    expect(byDispatcher).toContain('recheck');
-    expect(byDispatcher).not.toContain('accept');
+    for (const action of ['recheck', 'accept', 'reject']) expect(byDispatcher).not.toContain(action);
     expect((await s.act('disp', id, 'accept', {})).status).toBe(403);
     expect((await s.act('disp', id, 'reject', { reason: 'Нет' })).status).toBe(403);
     expect((await s.act('chief', id, 'accept', {})).body.state).toBe('accepted');
@@ -214,11 +213,11 @@ describe.skipIf(!url)('решение по отчёту отключённого
     expect((await s.task(task.id)).status).toBe('in_progress');
   });
 
-  it('повторная проверка: диспетчер назначает другого, отчёт остаётся, заявка открыта у нового; второй раз решить нельзя', async () => {
+  it('повторная проверка: начальник назначает другого, отчёт остаётся, заявка открыта у нового; второй раз решить нельзя', async () => {
     const { task, id } = await incomplete();
-    expect((await s.act('disp', id, 'recheck', { assigneeId: s.world.w1 })).body.code).toBe('own_work');
+    expect((await s.act('chief', id, 'recheck', { assigneeId: s.world.w1 })).body.code).toBe('own_work');
     expect((await s.act('w2', id, 'recheck', { assigneeId: s.world.w2 })).status).toBeGreaterThanOrEqual(403);
-    expect((await s.act('disp', id, 'recheck', { assigneeId: s.world.w2, note: 'Посмотреть кран' })).body).toMatchObject({ state: 'recheck', decisionNote: 'Посмотреть кран' });
+    expect((await s.act('chief', id, 'recheck', { assigneeId: s.world.w2, note: 'Посмотреть кран' })).body).toMatchObject({ state: 'recheck', decisionNote: 'Посмотреть кран' });
     expect(await s.task(task.id)).toMatchObject({ status: 'assigned', assigneeId: s.world.w2 });
     expect(await journal(task.id, 'tasks.report_recheck')).toMatchObject([{ assigneeId: s.world.w2, photosReceived: 1, photosExpected: 2 }]);
     expect((await s.act('chief', id, 'accept', {})).status).toBe(409);

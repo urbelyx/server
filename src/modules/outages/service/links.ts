@@ -32,7 +32,7 @@ export async function linkTasks(db: PoolClient, me: Principal, id: string, taskI
   // Один порядок блокировок: два диспетчера с пересекающимися списками не ждут друг друга.
   for (const taskId of ids) {
     try {
-      const done = await linkToOutage(db, me, taskId, { outageId: id, version }, async (task) => {
+      const done = await linkToOutage(db, me, taskId, { outageId: id, version, note }, async (task) => {
         const refusal = await verify(db, o, await claimOf(db, task));
         if (refusal && !(refusal.code === 'reason_needed' && note)) throw conflict(refusal.message, refusal.code);
         if (note) reasons.push(`№${task.number}: ${note}`);

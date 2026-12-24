@@ -8,7 +8,9 @@ import { isFormerAssignee } from '../repo/handovers.ts';
 import { insertNote, notesOf, type NoteRow, type NoteSource } from '../repo/notes.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, canView } from './access.ts';
+import { noticeDanger } from './danger.ts';
 import { notVisible } from './moved.ts';
+import { isOver, lockHouseIfOver, reportDanger } from './report-danger.ts';
 
 const iso = (v: string | Date) => new Date(v).toISOString();
 const isoOrNull = (v: string | null) => (v ? iso(v) : null);
@@ -29,10 +31,11 @@ export async function listNotes(db: PoolClient, me: Principal, taskId: string) {
 
 /** Промежуточный отчёт: статус и версия задачи не меняются, в журнал — только номер записи. */
 export async function addProgress(db: PoolClient, me: Principal, taskId: string, text: string) {
+  await lockHouseIfOver(db, taskId);
   const task = await repo.getTaskForUpdate(db, taskId);
   // Задачу передали другой службе, пока работа шла: прежний исполнитель может дописать, что успел сделать.
   if (task && !allows(me, 'tasks.complete', task) && task.status !== 'cancelled' && (await isFormerAssignee(db, taskId, me.userId))) {
-    return keepProgress(db, me, taskId, text);
+    return keepProgress(db, me, task, text);
   }
   if (!task || !canView(me, task)) throw await notVisible(db, me, task);
   // Пишет исполнитель (tasks.complete) или проверяющий — мастер, начальник участка (tasks.confirm).
@@ -40,12 +43,15 @@ export async function addProgress(db: PoolClient, me: Principal, taskId: string,
   if (!['assigned', 'in_progress'].includes(task.status)) {
     throw conflict('Отчёт можно добавить только к задаче в работе', 'wrong_status');
   }
-  return keepProgress(db, me, taskId, text);
+  return keepProgress(db, me, task, text);
 }
 
-async function keepProgress(db: PoolClient, me: Principal, taskId: string, text: string) {
+async function keepProgress(db: PoolClient, me: Principal, task: repo.Task, text: string) {
+  const taskId = task.id;
   const note = await insertNote(db, { orgId: me.orgId, taskId, authorId: me.userId, kind: 'progress', text });
-  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.note', objectType: 'task', objectId: taskId, details: { noteId: note.id } });
+  // Прежний исполнитель может дописать и к закрытой заявке: опасность оттуда уходит в новую.
+  const danger = isOver(task) ? await reportDanger(db, { orgId: me.orgId, actorId: me.userId }, task, text) : await noticeDanger(db, task, { said: text }, true);
+  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.note', objectType: 'task', objectId: taskId, details: { noteId: note.id, ...(danger ?? {}) } });
   return (await named(db, [note]))[0]!;
 }
 

@@ -74,9 +74,9 @@ function merge(d: Draft, p: Parsed, step: DialogState['step'], hint: Hint | null
   if (p.phone) out.phone = p.phone;
   const rest = normalize(p.rest);
   const words = rest.split(' ').filter(Boolean).length;
-  // На шаге «что случилось» подходит любой текст; на других шагах — только похожий на неисправность (не адрес с опечаткой).
+  // На шаге «что случилось» и рядом с вопросом об отключении подходит любой текст; на других шагах — только похожий на неисправность (не адрес с опечаткой).
   const detail = (intentOf(rest) === null || faultBeside(p.rest, null))
-    && (step === 'problem' || step === 'idle' ? words >= 1 : looksLikeProblem(rest) || words >= 5 || (hintSaysProblem(hint) && words >= 2));
+    && (step === 'problem' || step === 'idle' || step === 'outage_scale' ? words >= 1 : looksLikeProblem(rest) || words >= 5 || (hintSaysProblem(hint) && words >= 2));
   if (detail) out.problem = out.problem ? `${out.problem}. ${p.rest}` : p.rest;
   if (out.problem) {
     // Правила главнее; помощник — только если правила вид не определили или если он уверенно уточняет вид правил.

@@ -107,9 +107,8 @@ describe.skipIf(!url)('одна подтверждённая авария — о
     expect((await k.call('duty', 'GET', `/tasks/${other}`)).body.emergencyGroup).toBeNull();
     const gas = await k.phoneCall('Пахнет газом', k.ids.wt2);
     expect((await k.run()).filter((x) => x.endsWith('emergency'))).toEqual(['chief:emergency', 'duty:emergency']);
-    const s = await k.signal('emergency', gas);
-    expect((await k.call('worker', 'POST', `/signals/${s.id}/dismiss`)).status).toBe(403);
-    expect((await k.call('duty', 'POST', `/signals/${s.id}/dismiss`)).body.state).toBe('ended');
+    expect((await k.end(gas, 'dismiss', {}, 'worker')).status).toBe(403);
+    expect((await k.end(gas, 'dismiss')).body.state).toBe('ended');
     expect((await k.run()).filter((x) => x.endsWith('emergency'))).toEqual([]);
   });
 });
@@ -118,7 +117,7 @@ describe.skipIf(!url)('опасность при неизвестной теме
   it('идёт аварийным порядком, а не ждёт разбора; сняли пометку — обычный разбор', async () => {
     const id = await k.phoneCall('Пахнет газом', null, null);
     expect(await k.run()).toEqual(['duty:emergency']);
-    await k.call('duty', 'POST', `/signals/${(await k.signal('emergency', id)).id}/dismiss`);
+    await k.end(id, 'dismiss');
     expect(await k.run()).toEqual(['duty:unclassified']);
   });
 });
