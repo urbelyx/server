@@ -31,7 +31,7 @@ describe.skipIf(!url)('несколько опасностей', () => {
     await k.run();
     const c = await k.card(id);
     expect(await kinds(id)).toEqual(['gas', 'burst']);
-    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis: 'Проверили на месте' })).body.code).toBe('choose_dangers');
+    expect((await post('duty', `/signals/${c.id}/resolve`, { dangersVersion: c.dangersVersion, basis: 'Проверили на месте' })).body.code).toBe('choose_dangers');
     const part = await k.end(id, 'resolve', { kinds: ['gas'] });
     expect(part.body).toMatchObject({ id: c.id, state: 'open', dangers: [{ kind: 'burst' }] });
     expect((await get(id)).hazard).toBe('burst');
@@ -126,9 +126,9 @@ describe.skipIf(!url)('слова исполнителя и причины', () 
   it('«запах газа устранён» в отчёте не новая опасность и сигнал не снимает; после решения человека тоже тихо', async () => {
     const id = await work('Пахнет газом');
     await k.run();
-    const { dangerAt } = await k.card(id);
+    const { dangersVersion } = await k.card(id);
     await post('worker', `/tasks/${id}/complete`, { note: 'Запах газа устранён, заменил кран' });
-    expect(await k.card(id)).toMatchObject({ dangerAt, state: 'open' });
+    expect(await k.card(id)).toMatchObject({ dangersVersion, state: 'open' });
     await k.end(id);
     await post('chief', `/tasks/${id}/return`, { reason: 'Газом не пахнет, но приложите фото' });
     expect(await live(id)).toBe(false);
@@ -139,7 +139,7 @@ describe.skipIf(!url)('слова исполнителя и причины', () 
     await k.run();
     const old = await k.card(id);
     await post('worker', `/tasks/${id}/complete`, { note: 'Утечка газа устранена на 1 этаже, на 3 этаже запах' });
-    expect((await post('duty', `/signals/${old.id}/resolve`, { dangerAt: old.dangerAt, basis: 'Проверили на месте' })).body.code).toBe('new_danger');
+    expect((await post('duty', `/signals/${old.id}/resolve`, { dangersVersion: old.dangersVersion, basis: 'Проверили на месте' })).body.code).toBe('new_danger');
   });
 
   it('причина передачи с опасностью — сигнал', async () => {

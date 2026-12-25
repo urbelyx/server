@@ -2,6 +2,7 @@ export { detectHazard, detectHazards, HAZARD_REPLIES, type HazardKind } from './
 export {
   ABOUT_PEOPLE, continuesDanger, HAZARD_ORDER, joinedMentions, newDangers, newMentions, saidDangers, saidMentions, worsens, type Mention,
 } from './service/mentions.ts';
+export { saysNews, worseForHouse, worseWithoutName } from './service/news.ts';
 export { apart, merged, placesIn, placeText, relationOf, samePlace, whereIs, type DangerPlace, type Spot } from './service/place.ts';
 export { hintsTrouble } from './service/signs.ts';
 export { normalize } from './service/normalize.ts';

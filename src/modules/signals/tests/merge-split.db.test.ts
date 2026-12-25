@@ -19,8 +19,13 @@ afterAll(async () => k?.close());
 
 const BOTH = ['chief:emergency', 'duty:emergency'];
 const SAME = 'Газовая служба: одна утечка, запах идёт из подвала';
-const merge = (id: string, into: string, who = 'duty', reason = SAME) => k.call(who, 'POST', `/dangers/${id}/merge`, { into, reason });
-const split = (id: string, reports: string[], who = 'duty', reason = 'Это другая утечка') => k.call(who, 'POST', `/dangers/${id}/split`, { reports, reason });
+/** Состав опасности, каким его сейчас показывает карточка. */
+const versionOf = async (id: string): Promise<string> => (await k.call('duty', 'GET', '/signals?scope=all')).body.items
+  .flatMap((s: { dangers: { id: string; version: string }[] }) => s.dangers).find((d: { id: string }) => d.id === id)?.version ?? 'нет на карточке';
+const merge = async (id: string, into: string, who = 'duty', reason = SAME) =>
+  k.call(who, 'POST', `/dangers/${id}/merge`, { into, version: await versionOf(id), intoVersion: await versionOf(into), reason });
+const split = async (id: string, reports: string[], who = 'duty', reason = 'Это другая утечка') =>
+  k.call(who, 'POST', `/dangers/${id}/split`, { reports, version: await versionOf(id), reason });
 const only = async (task: string) => (await k.card(task)).dangers[0];
 /** Две заявки одного дома, у каждой своя опасность и свой сигнал. */
 const two = async (a = 'Пахнет газом', b = 'Пахнет газом') => {
@@ -104,8 +109,8 @@ describe.skipIf(!url)('права по всем затронутым заявк�
     for (const who of ['chief', 'chiefb']) expect((await split(joined.id, [joined.reports[0].id], who)).status).toBe(403);
     const z = await Kit.create('Чужая организация');
     await z.person('duty', ['dispatcher']);
-    expect((await z.call('duty', 'POST', `/dangers/${joined.id}/split`, { reports: [joined.reports[0].id], reason: 'Не наше' })).status).toBe(404);
-    expect((await z.call('duty', 'POST', `/dangers/${joined.id}/merge`, { into: crypto.randomUUID(), reason: 'Не наше' })).status).toBe(404);
+    expect((await z.call('duty', 'POST', `/dangers/${joined.id}/split`, { reports: [joined.reports[0].id], version: joined.version, reason: 'Не наше' })).status).toBe(404);
+    expect((await z.call('duty', 'POST', `/dangers/${joined.id}/merge`, { into: crypto.randomUUID(), version: joined.version, intoVersion: joined.version, reason: 'Не наше' })).status).toBe(404);
     expect((await z.call('duty', 'GET', `/tasks/${a}/dangers`)).status).toBe(404);
     await z.close();
     expect(await only(b)).toEqual(joined);
@@ -172,7 +177,7 @@ describe.skipIf(!url)('одновременно', () => {
       const [ca, cb] = [await k.card(a), await k.card(b)];
       const [joined, over] = await Promise.all([
         merge(ca.dangers[0].id, cb.dangers[0].id),
-        k.call('next', 'POST', `/signals/${ca.id}/resolve`, { dangerAt: ca.dangerAt, basis: 'Проверили на месте' }),
+        k.call('next', 'POST', `/signals/${ca.id}/resolve`, { dangersVersion: ca.dangersVersion, basis: 'Проверили на месте' }),
       ]);
       expect([200, 409]).toContain(joined.status);
       expect([200, 409]).toContain(over.status);

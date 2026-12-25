@@ -1,7 +1,7 @@
 // Оператор внешней системы исправил текст записи, по которой у нас уже есть заявка. Повторное чтение той же записи ничего не меняет.
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { newDangers, worsens } from '../../hazard/index.ts';
+import { newDangers, worseForHouse } from '../../hazard/index.ts';
 import { record } from '../../journal/index.ts';
 import { additionOf } from '../../outages/index.ts';
 import * as repo from '../repo/tasks.ts';
@@ -69,7 +69,7 @@ export async function callTextChanged(
 /** О той же опасности в том же месте дома уже могут знать. Дом занят. */
 async function joinKnownAlarm(db: PoolClient, w: { orgId: string; actorId: string }, task: repo.Task, text: string): Promise<void> {
   const { houseId } = task.address;
-  if (houseId) await joinAfterClassify(db, { orgId: w.orgId, userId: w.actorId }, { id: task.id, houseId, worse: worsens(text, [task.description, task.originalText]) });
+  if (houseId) await joinAfterClassify(db, { orgId: w.orgId, userId: w.actorId }, { id: task.id, houseId, worse: worseForHouse(text, [task.description, task.originalText]) });
 }
 
 /** Текст заявки, которой продолжили закрытую. */

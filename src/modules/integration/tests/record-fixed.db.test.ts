@@ -84,7 +84,7 @@ describe.skipIf(!url)('в записи звонка исправили адре�
     await sweep();
     const [signal] = await signals(id);
     const card = (await k.ok('lead', 'GET', '/signals?scope=all')).items.find((x: { id: string }) => x.id === signal);
-    await k.ok('lead', 'POST', `/signals/${card.id}/dismiss`, { dangerAt: card.dangerAt, basis: 'Проверили на месте' });
+    await k.ok('lead', 'POST', `/signals/${card.id}/dismiss`, { dangersVersion: card.dangersVersion, basis: 'Проверили на месте' });
     await k.ok('disp', 'POST', `/tasks/${id}/cancel`, { reason: 'По адресу всё в порядке' });
     await k.phone('h1', 'пахнет газом', { ...e, ...place('h1', '8') });
     await k.phone('h2', 'пахнет газом', { ...e, ...place('h2'), state: 'finished' });
@@ -149,4 +149,24 @@ describe.skipIf(!url)('в записи звонка исправили оста�
       expect((await k.sql(`select details ? 'sourceText' as ok from audit.journal where object_id = $1 and action = 'tasks.edit' and details ? 'sourceText'`, [id])).rowCount).toBe(1);
     }
   }, 60_000);
+});
+
+describe.skipIf(!url)('в записи звонка дописали, что стало хуже', () => {
+  it.each(['пахнет газом в подвале, еле дышим', 'пахнет газом в подвале. Слесарь перестал дышать'])('[5-W3] принятый сигнал снова зовёт всех: %s', async (text) => {
+    const e = { externalId: `w3-${text.length}` };
+    const { id } = await k.phone('h3', 'пахнет газом в подвале', { ...e, ...place('h3') });
+    await sweep();
+    const [signal] = await signals(id);
+    await k.ok('lead', 'POST', `/signals/${signal}/accept`);
+    const taken = async () => (await k.sql(`select accepted_by as by from core.signals where id = $1`, [signal])).rows[0].by;
+    await k.phone('h3', text, { ...e, ...place('h3') });
+    await sweep();
+    expect(await taken()).toBeNull();
+    // Прочитали ту же запись ещё раз — уже не новость.
+    await k.ok('lead', 'POST', `/signals/${signal}/accept`);
+    await k.phone('h3', text, { ...e, ...place('h3') });
+    await sweep();
+    expect(await taken()).not.toBeNull();
+    await k.sql(`update core.tasks set status = 'closed', closed_at = now() where id = $1`, [id]);
+  });
 });

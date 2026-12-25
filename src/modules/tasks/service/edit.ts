@@ -1,7 +1,7 @@
 // Правка адреса и описания открытой заявки (договор 0.34.0): опечатка диспетчера, житель уточнил адрес.
 import type { PoolClient } from 'pg';
 import { badRequest, conflict } from '../../../http/errors.ts';
-import { worsens } from '../../hazard/index.ts';
+import { worseForHouse } from '../../hazard/index.ts';
 import { canonicalHouseId, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
@@ -119,7 +119,7 @@ export async function applyEdit(
     ...(service && service.id !== task.serviceId ? { fromServiceId: task.serviceId, serviceId: service.id, assigneeId } : {}),
   };
   await record(db, { orgId: by.orgId, actorId: by.userId, action: 'tasks.edit', objectType: 'task', objectId: id, details });
-  const worse = worsens(description, [task.description]);
+  const worse = worseForHouse(description, [task.description]);
   if (!waiting) await countAtHouse(db, by, { ...task, address }, { moved, danger: danger !== null, worse });
   const left = moved ? houseOf(task.address) : null;
   if (left && away) await raiseLeftBehind(db, by, task, left, away.parted);

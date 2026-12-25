@@ -28,9 +28,9 @@ describe.skipIf(!url)('снятие по отдельности и с основ
     const c = await k.card(id);
     const gas = c.dangers.find((d: { kind: string }) => d.kind === 'gas');
     for (const body of [{}, { basis: '' }, { basis: '   ' }]) {
-      expect((await post(`/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, dangers: [gas.id], ...body })).status).toBe(400);
+      expect((await post(`/signals/${c.id}/resolve`, { dangersVersion: c.dangersVersion, dangers: [gas.id], ...body })).status).toBe(400);
     }
-    const res = await post(`/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, dangers: [gas.id], basis: WHY });
+    const res = await post(`/signals/${c.id}/resolve`, { dangersVersion: c.dangersVersion, dangers: [gas.id], basis: WHY });
     expect(res.body).toMatchObject({ state: 'open', dangers: [{ kind: 'burst' }] });
     const [still, was] = await k.dangers(id);
     expect(was).toMatchObject({ id: gas.id, kind: 'gas', title: 'газ', state: 'resolved', endedBy: { id: k.ids.duty }, basis: WHY, source: 'call' });
@@ -95,7 +95,7 @@ describe.skipIf(!url)('возникла снова', () => {
       const c = await k.card(id);
       const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
       const words = wait(i % 2 ? i : 0).then(() => say(id, `Пахнет газом. Опять пахнет, звоню ${i} раз`));
-      const end = wait(i % 2 ? 0 : i).then(() => post(`/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis: WHY }));
+      const end = wait(i % 2 ? 0 : i).then(() => post(`/signals/${c.id}/resolve`, { dangersVersion: c.dangersVersion, basis: WHY }));
       const [res] = await Promise.all([end, words]);
       expect([200, 409]).toContain(res!.status);
       await k.run();
@@ -107,7 +107,7 @@ describe.skipIf(!url)('возникла снова', () => {
 
 // Договор: dangers можно не указывать, только если опасность единственная. Ядро считает их в момент снятия, а не по карточке.
 describe.skipIf(!url)('снимают единственную, не называя её, а пришла вторая', () => {
-  const bare = (c: { id: string; dangerAt: string }, how: 'resolve' | 'dismiss') => post(`/signals/${c.id}/${how}`, { dangerAt: c.dangerAt, basis: WHY });
+  const bare = (c: { id: string; dangersVersion: string }, how: 'resolve' | 'dismiss') => post(`/signals/${c.id}/${how}`, { dangersVersion: c.dangersVersion, basis: WHY });
 
   it('[4-D8] вторая пришла раньше — отказ, обе живы, даже если вторая записана прежним временем', async () => {
     const h = await k.home();
@@ -118,7 +118,10 @@ describe.skipIf(!url)('снимают единственную, не назыв�
     for (const how of ['resolve', 'dismiss'] as const) expect((await bare(seen, how)).body.code).toBe('new_danger');
     await k.sql(`update core.dangers d set found_at = $2::timestamptz - interval '1 minute', last_at = $2::timestamptz - interval '1 minute' from core.danger_reports r
       where r.danger_id = d.id and r.task_id = $1 and d.kind = 'burst'`, [id, seen.dangerAt]);
-    for (const how of ['resolve', 'dismiss'] as const) expect(await bare(seen, how)).toMatchObject({ status: 400, body: { code: 'choose_dangers' } });
+    for (const how of ['resolve', 'dismiss'] as const) expect((await bare(seen, how)).body.code).toBe('new_danger');
+    // И по свежей карточке: их две, и какая закончилась, решает человек.
+    const now = await k.card(id);
+    for (const how of ['resolve', 'dismiss'] as const) expect(await bare(now, how)).toMatchObject({ status: 400, body: { code: 'choose_dangers' } });
     expect((await k.dangers(id)).map((d: { state: string }) => d.state)).toEqual(['active', 'active']);
     await h.done();
   });

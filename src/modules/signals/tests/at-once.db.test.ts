@@ -48,7 +48,7 @@ describe.skipIf(!url)('встречные действия', () => {
     await k.run();
     const c = await k.card(id);
     await hold(id);
-    const res = await crossed(`update core.signals set step = step where id = '${c.id}'`, k.call('duty', 'POST', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis: 'Проверили на месте' }));
+    const res = await crossed(`update core.signals set step = step where id = '${c.id}'`, k.call('duty', 'POST', `/signals/${c.id}/resolve`, { dangersVersion: c.dangersVersion, basis: 'Проверили на месте' }));
     expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
     expect((await k.signal('emergency', id)).ended_at).not.toBeNull();
   });

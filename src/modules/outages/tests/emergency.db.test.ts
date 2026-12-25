@@ -24,7 +24,7 @@ const linkBecause = async (id: string, note: string) =>
   (await k.ok('disp', 'POST', `/outages/${water.id}/tasks`, { taskIds: [id], note, expectedVersion: (await k.task(id)).version })).items[0];
 const signals = async () => {
   await runSignals(k.t.appPool, { send: async () => ({ ok: true }) } as never, { warn: () => undefined } as never);
-  return (await k.ok('disp', 'GET', '/signals?scope=all')).items as { id: string; kind: string; dangerAt: string | null }[];
+  return (await k.ok('disp', 'GET', '/signals?scope=all')).items as { id: string; kind: string; dangersVersion: string | null }[];
 };
 const actions = async (id: string) => ((await k.ok('disp', 'GET', `/tasks/${id}/history`)).items as { action: string }[]).map((h) => h.action);
 /** Звонок и его правка — одна запись. */
@@ -48,7 +48,7 @@ describe.skipIf(!url)('по дому идёт авария «много обра
     expect(refused.map((r) => [r.linked, r.code])).toEqual(ids.map(() => [false, 'emergency_active']));
     expect(refused[0]!.message).toContain('Не авария');
     expect((await k.task(ids[0]!)).status).toBe('new');
-    await k.ok('disp', 'POST', `/signals/${s.id}/dismiss`, { dangerAt: s.dangerAt, basis: 'Проверили на месте' });
+    await k.ok('disp', 'POST', `/signals/${s.id}/dismiss`, { dangersVersion: s.dangersVersion, basis: 'Проверили на месте' });
     expect((await link(o.id, ids)).every((r: { linked: boolean }) => r.linked)).toBe(true);
   });
 });
