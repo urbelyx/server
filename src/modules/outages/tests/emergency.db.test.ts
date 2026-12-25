@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { Kit } from '../../../testing/outages.ts';
-import { runSignals } from '../../signals/index.ts';
+import { runSignalsFor } from '../../signals/index.ts';
 
 let k: Kit;
 let water: { id: string };
@@ -23,7 +23,7 @@ const link = async (outageId: string, ids: string[]) => (await k.ok('disp', 'POS
 const linkBecause = async (id: string, note: string) =>
   (await k.ok('disp', 'POST', `/outages/${water.id}/tasks`, { taskIds: [id], note, expectedVersion: (await k.task(id)).version })).items[0];
 const signals = async () => {
-  await runSignals(k.t.appPool, { send: async () => ({ ok: true }) } as never, { warn: () => undefined } as never);
+  await runSignalsFor(k.t.appPool, k.orgId, { send: async () => ({ ok: true }) } as never, { warn: () => undefined } as never);
   return (await k.ok('disp', 'GET', '/signals?scope=all')).items as { id: string; kind: string; dangersVersion: string | null }[];
 };
 const actions = async (id: string) => ((await k.ok('disp', 'GET', `/tasks/${id}/history`)).items as { action: string }[]).map((h) => h.action);

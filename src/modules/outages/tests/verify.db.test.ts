@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { Kit } from '../../../testing/outages.ts';
-import { runSignals } from '../../signals/index.ts';
+import { runSignalsFor } from '../../signals/index.ts';
 
 let k: Kit;
 let water: { id: string };
@@ -14,7 +14,7 @@ const edit = (id: string, body: object) => k.ok('disp', 'PATCH', `/tasks/${id}`,
 const text = { h1: 'ул. Выдуманная, 15', h2: 'ул. Выдуманная, 16', h3: 'ул. Выдуманная, 17', h4: 'ул. Выдуманная, 18' };
 const address = (h: keyof typeof text, extra: object = {}) => ({ address: { houseId: k.ids[h], text: text[h], premise: '7', ...extra } });
 const signals = async (id: string) => {
-  await runSignals(k.t.appPool, { send: async () => ({ ok: true }) } as never, { warn: () => undefined } as never);
+  await runSignalsFor(k.t.appPool, k.orgId, { send: async () => ({ ok: true }) } as never, { warn: () => undefined } as never);
   return (await k.sql(`select id, ended_at is null as open from core.signals where kind = 'emergency' and subject_id = $1`, [id])).rows as { id: string; open: boolean }[];
 };
 

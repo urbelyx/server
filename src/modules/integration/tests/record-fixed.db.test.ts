@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { at, Kit } from '../../../testing/outages.ts';
-import { runSignals } from '../../signals/index.ts';
+import { runSignalsFor } from '../../signals/index.ts';
 
 let k: Kit;
 beforeAll(async () => {
@@ -20,7 +20,7 @@ const NUMBER = { h1: 15, h2: 16, h3: 17, h4: 18 };
 const place = (h: House, premise = '7') => ({ address: { text: `ул. Выдуманная, ${NUMBER[h]}`, houseExternalId: h, premise } });
 const row = async (id: string) => (await k.sql(
   `select status, hazard, service_id as service, outage_link as link, house_id as house, address, description, applicant_phone as phone, version from core.tasks where id = $1`, [id])).rows[0];
-const sweep = () => runSignals(k.t.appPool, { send: async () => ({ ok: true }) }, { warn: () => undefined });
+const sweep = () => runSignalsFor(k.t.appPool, k.orgId, { send: async () => ({ ok: true }) }, { warn: () => undefined });
 /** Живые сигналы об аварии по этой заявке. */
 const signals = async (id: string) => (await k.sql(
   `select s.id from core.signals s join core.tasks t on s.subject_id = coalesce(t.emergency_group, t.id) where t.id = $1 and s.kind = 'emergency' and s.ended_at is null`, [id])).rows.map((r) => r.id as string);
