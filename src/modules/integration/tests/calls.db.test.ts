@@ -98,6 +98,8 @@ describe.skipIf(!url)('задачи из звонков', () => {
     const r = await pushCalls([call('c1', { routedTo: 'АДС', state: 'cancelled' }), call('c4', { receivedAt: 'вчера' })]);
     expect(r.body).toMatchObject({ updated: 1, rejected: [expect.objectContaining({ externalId: 'c4', code: 'invalid' })] });
     expect(await taskOf('c1')).toMatchObject({ status: 'new', externalState: 'cancelled' });
+    // Непринятый звонок не пропадает: о нём короткая заявка диспетчеру.
+    expect(await taskOf('c4')).toMatchObject({ status: 'new', title: 'Непринятый звонок', attentionReason: 'unknown_topic' });
   });
 
 });
@@ -129,9 +131,10 @@ describe.skipIf(!url)('когда задача из звонка сразу за
     })]);
   });
 
-  it('три обращения по одному дому за час — «возможная авария»: одна группа, подъём срочно', async () => {
+  it('обращения по одному дому за час, и непринятое тоже, — «возможная авария»: одна группа, подъём срочно', async () => {
     await pushCalls([call('c7', { receivedAt: at(20) })]);
-    const tasks = [await taskOf('c1'), await taskOf('c2'), await taskOf('c7')];
+    // c4 программа не приняла, но это такое же обращение из этого дома: оно в общем счёте.
+    const tasks = [await taskOf('c1'), await taskOf('c2'), await taskOf('c4'), await taskOf('c7')];
     const group = tasks[0].emergencyGroup;
     expect(group).toBeTruthy();
     for (const x of tasks) expect(x).toMatchObject({ emergencyGroup: group, escalationLevel: 2 });
