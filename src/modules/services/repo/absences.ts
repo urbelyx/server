@@ -62,8 +62,7 @@ export async function deleteAbsence(db: Queryable, id: string): Promise<void> {
   await db.query(`delete from core.absences where id = $1`, [id]);
 }
 
-/** Кто из этих людей отсутствует в момент времени, и по какой причине. */
-/** Кто сейчас не может принять задачу: отсутствие по календарю или отметка «не на связи» (kind 'offline'). */
+/** Кто сейчас не может заниматься делом: отсутствие по календарю, отметка «не на связи» или учётка отключена (оба — 'offline'). */
 export async function absentAt(db: Queryable, personIds: string[], at: string): Promise<Map<string, AbsenceKind | 'offline'>> {
   if (personIds.length === 0) return new Map();
   const { rows } = await db.query<{ personId: string; kind: AbsenceKind | 'offline' }>(
@@ -71,7 +70,7 @@ export async function absentAt(db: Queryable, personIds: string[], at: string): 
        select person_id as "personId", kind, starts_at as o from core.absences
        where person_id = any($1::uuid[]) and starts_at <= $2 and ends_at > $2
        union all
-       select id, 'offline', 'infinity'::timestamptz from core.people where id = any($1::uuid[]) and availability = 'offline'
+       select id, 'offline', 'infinity'::timestamptz from core.people where id = any($1::uuid[]) and (availability = 'offline' or not active)
      ) x order by "personId", o`,
     [personIds, at],
   );

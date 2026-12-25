@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { dbNow } from '../../../db/clock.ts';
 import { badRequest, conflict, forbidden, fromDbError, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { membershipOf } from '../../people/index.ts';
@@ -19,7 +20,7 @@ export async function list(db: PoolClient, me: Principal, serviceId: string, fro
 
 /** Смены сейчас без отсутствующих (отпуск, больничный и т. п. важнее графика). */
 async function presentNow(db: PoolClient, serviceId: string) {
-  const at = new Date().toISOString();
+  const at = await dbNow(db);
   const shifts = await repo.onDutyAt(db, serviceId, at);
   const absent = await absentAt(db, shifts.map((s) => s.personId), at);
   return shifts.filter((s) => !absent.has(s.personId));

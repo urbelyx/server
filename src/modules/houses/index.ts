@@ -1,11 +1,12 @@
 export { housesRoutes } from './routes/houses.ts';
-export { resolveHouse, housesInText, streetsInText, type HouseInText } from './service/houses.ts';
+export { foreignHousesInText, resolveHouse, housesInText, streetsInText, type HouseInText } from './service/houses.ts';
 export { syncHousesFrom } from './service/registry.ts';
+export { isAreaService } from './repo/services.ts';
 export { houseBrief, houseExists } from './repo/houses.ts';
 export { houseByExternal } from './repo/registry.ts';
 export { houseTokens, normalizeAddress } from './service/address.ts';
-export { serviceOfHouse } from './repo/services.ts';
+export { contactsForHouse, houseStanding, mayGiveContacts, placeOfHouse, servingAt, type HouseAttention, type HousePlace, type HouseStanding } from './service/standing.ts';
 export { previewMerges, applyMerges, undoMerges } from './service/merge.ts';
 export { planMerges, summarize, type MergeCandidate, type MergeGroup } from './service/merge-plan.ts';
 export { canonicalHouseId } from './repo/merge.ts';
-export { ownSections, setOwnSections } from './repo/scope.ts';
+export { houseScope, ownSections, setOwnSections, setScopeRules } from './repo/scope.ts';
