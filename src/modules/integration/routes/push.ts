@@ -15,7 +15,7 @@ const batchOpts = (operationId: string, batchName: string) => ({
   schema: { body: relaxedBatch(batchName) },
 });
 
-/** Приём от агента подключений. Каждая пачка — одна транзакция; плохие записи — в rejected. */
+/** Приём от агента подключений. Пачка — одна транзакция, звонки — частями (service/calls.ts); плохие записи — в rejected. */
 export async function pushRoutes(app: FastifyInstance, ctx: ModuleContext): Promise<void> {
   const refs = [
     ['/integration/units', 'pushUnits', 'UnitBatch', 'units'],
@@ -42,9 +42,10 @@ export async function pushRoutes(app: FastifyInstance, ctx: ModuleContext): Prom
   app.post<{ Body: ReceiptBatch }>('/integration/receipt-snapshots', batchOpts('pushReceiptSnapshot', 'ReceiptSnapshotBatch'), async (req) =>
     inOrg(ctx, req, (db, me) => pushReceiptSnapshot(db, me.orgId, received(req.body))),
   );
-  app.post<{ Body: Batch }>('/integration/calls', batchOpts('pushCalls', 'CallBatch'), async (req) =>
-    inOrg(ctx, req, (db, me) => pushCalls(db, me.orgId, me.userId, received(req.body))),
-  );
+  app.post<{ Body: Batch }>('/integration/calls', batchOpts('pushCalls', 'CallBatch'), async (req) => {
+    if (!ctx.pool) throw new Error('База не подключена');
+    return pushCalls(ctx.pool, req.principal!, received(req.body));
+  });
   type Hb = Omit<HeartbeatRow, 'orgId' | 'queryVersion' | 'lastError'> & Partial<Pick<HeartbeatRow, 'queryVersion' | 'lastError'>>;
   const hbOpts = { config: { operationId: 'pushHeartbeat' }, schema: schemaFor('pushHeartbeat') };
   app.post<{ Body: Hb }>('/integration/heartbeat', hbOpts, async (req, reply) => {

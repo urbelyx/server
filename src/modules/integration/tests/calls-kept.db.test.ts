@@ -111,3 +111,52 @@ describe.skipIf(!url)('ядро не может принять звонок', ()
     expect(rows).toEqual([{ details: { connector: 'accounting', items: 1, externalIds: ['плохой'] } }]);
   });
 });
+
+describe.skipIf(!url)('большая пачка записывается частями: тревога не ждёт её конца', () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => call(`з${i + 1}`));
+  /** Пока нужный звонок пишется, база делает action. */
+  const at = async (externalId: string, action: string) => {
+    await t.admin.query(`create function test_at_call() returns trigger language plpgsql as $$ begin ${action}; return new; end $$`);
+    await t.admin.query(`create trigger test_at_call before insert on integration.calls for each row when (new.external_id = '${externalId}') execute function test_at_call()`);
+  };
+  const stop = () => t.admin.query('drop function test_at_call cascade');
+
+  it('[6-6] пачка ещё идёт, а принятые звонки уже видны диспетчеру и проверке сигналов', async () => {
+    await at('з30', 'perform pg_advisory_xact_lock(4825)');
+    const hold = await t.admin.connect();
+    try {
+      await hold.query('select pg_advisory_lock(4825)');
+      const going = push('calls', { cursor: '5', items: many(40) });
+      await expect.poll(async () => (await tasks()).length, { timeout: 10_000 }).toBe(25);
+      expect(await callsRow()).toBeUndefined();
+      await hold.query('select pg_advisory_unlock(4825)');
+      expect((await going).body).toMatchObject({ received: 40, created: 40, rejected: [] });
+      expect(await callsRow()).toMatchObject({ cursor: '5' });
+    } finally {
+      hold.release(true);
+      await stop();
+    }
+  });
+
+  it('[6-6] оборвалось посередине: место чтения прежнее, агент присылает пачку снова — ни потерь, ни повторов', async () => {
+    const batch = { cursor: '5', items: many(60) };
+    await at('з55', `raise exception 'занято' using errcode = '40P01'`);
+    try {
+      expect((await push('calls', batch)).status).toBe(500);
+    } finally {
+      await stop();
+    }
+    expect(await tasks()).toHaveLength(50);
+    expect(await callsRow()).toBeUndefined();
+    expect((await push('calls', batch)).body).toMatchObject({ received: 60, created: 10, unchanged: 50, rejected: [] });
+    expect(await tasks()).toHaveLength(60);
+    expect(await callsRow()).toMatchObject({ cursor: '5' });
+  });
+
+  it('[6-6] негодная запись без номера во второй части названа по месту во всей пачке', async () => {
+    const items: object[] = many(40);
+    items[32] = { state: 'open' };
+    const { body } = await push('calls', { items });
+    expect(body).toMatchObject({ created: 39, rejected: [{ externalId: '#32' }] });
+  });
+});

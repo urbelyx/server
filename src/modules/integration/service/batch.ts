@@ -46,8 +46,8 @@ export const isNewer = (accepted: string, readAt: string): boolean => Date.parse
 /**
  * Записи отказывают, только если дело в ней самой: значение не принимает база (классы 22 и 23). Взаимная блокировка, тайм-аут, нехватка
  * места — беда общая, и отказ здесь означал бы потерянный звонок: агент запись повторно не пришлёт. Прерванную встречным действием пачку
- * (interrupted, у него бывает и класс 23: сигнал в тот же миг завёл сосед) ядро повторяет само целиком (inOrg): дома и номера заявок,
- * занятые прежними записями, иначе остались бы за ней. Остальное пришлёт снова агент.
+ * (interrupted, у него бывает и класс 23: сигнал в тот же миг завёл сосед) ядро повторяет само целиком (withOrgRetry; у звонков — их часть):
+ * дома и номера заявок, занятые прежними записями, иначе остались бы за ней. Остальное пришлёт снова агент.
  */
 function reason(err: unknown): { code: string; message: string } {
   if (err instanceof HttpError) return { code: err.code, message: err.message };
@@ -80,11 +80,13 @@ export async function eachItem<T>(
   schemaName: string,
   idOf: (item: T) => string,
   apply: (item: T) => Promise<Outcome>,
+  /** С какого места большой пачки начинается эта часть: по нему названа запись без номера. */
+  from = 0,
 ): Promise<BatchResult> {
   const r: BatchResult = { received: items.length, created: 0, updated: 0, unchanged: 0, rejected: [] };
   for (const [i, raw] of items.entries()) {
     const ext = (raw as { externalId?: unknown; accountExternalId?: unknown }) ?? {};
-    const fallbackId = String(typeof ext.externalId === 'string' ? ext.externalId : (ext.accountExternalId ?? `#${i}`));
+    const fallbackId = String(typeof ext.externalId === 'string' ? ext.externalId : (ext.accountExternalId ?? `#${from + i}`));
     const invalid = checkItem(schemaName, raw);
     if (invalid) {
       r.rejected.push({ externalId: fallbackId.slice(0, 64), code: 'invalid', message: invalid });

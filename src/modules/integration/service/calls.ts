@@ -1,5 +1,7 @@
 // Приём обращений из журнала звонков внешней системы: каждое обращение — своя задача ядра или оповещение по дому; склейки нет.
+import type pg from 'pg';
 import type { PoolClient } from 'pg';
+import { withOrgRetry } from '../../../db/pool.ts';
 import { conflict } from '../../../http/errors.ts';
 import { detectHazard } from '../../hazard/index.ts';
 import { houseByExternal, resolveHouse } from '../../houses/index.ts';
@@ -33,7 +35,7 @@ interface Call {
   externalStateCode?: string | null;
 }
 
-interface Who {
+export interface Who {
   orgId: string;
   actorId: string;
   connector: string;
@@ -128,29 +130,52 @@ async function batchHints(db: PoolClient, orgId: string, connector: string, item
 }
 
 /**
+ * Столько звонков ядро записывает одним действием базы. Пока оно идёт, сигналы об авариях этих домов заняты, и новую тревогу проверка
+ * (signals/service/run.ts) завести не может: пачка в 500 звонков одним действием держала бы её больше минуты. И каждый звонок дома
+ * переписывает ту же опасность, а прежние строки база убирает только после конца действия: чем оно длиннее, тем дороже каждый звонок.
+ */
+const PORTION = 25;
+
+/** Одна часть пачки, начиная с места from, — в транзакции вызывающего. */
+export async function recordPart(db: PoolClient, who: Who, items: unknown[], from: number): Promise<BatchResult> {
+  await lockDispatch(db, who.orgId);
+  // Класть звонки некуда: пусть подождут у агента, пока службу укажут. Отказать каждому по отдельности — значит потерять их.
+  if (!(await getDefaultService(db))) throw conflict('Нет службы по умолчанию: звонки ждут у агента', 'no_default_service');
+  return eachItem<Call>(db, items, 'Call', (c) => c.externalId, (c) => acceptCall(db, who, c), from);
+}
+
+async function inPortions(pool: pg.Pool, who: Who, items: unknown[]): Promise<BatchResult> {
+  const sum: BatchResult = { received: items.length, created: 0, updated: 0, unchanged: 0, rejected: [] };
+  for (let from = 0; from < items.length; from += PORTION) {
+    const part = await withOrgRetry(pool, who.orgId, (db) => recordPart(db, who, items.slice(from, from + PORTION), from));
+    for (const k of ['created', 'updated', 'unchanged'] as const) sum[k] += part[k];
+    sum.rejected.push(...part.rejected);
+  }
+  return sum;
+}
+
+/**
  * Правила (README модуля): вид работ — по словарю тем; служба — передача с приоритетом, дом не свой — диспетчер, иначе участок дома,
  * иначе передача внешней системы, иначе служба вида работ или по умолчанию; тема неизвестна — задача в очереди
  * с пометкой unknown_topic. Уточнение темы оператора — в заголовке, текст оператора не меняется.
+ * Место чтения записывается последним: оборвалось посередине — агент пришлёт пачку снова, а принятое ядро узнает по номеру обращения.
  */
-export async function pushCalls(
-  db: PoolClient,
-  orgId: string,
-  actorId: string,
-  batch: BatchMeta & { items: unknown[] },
-): Promise<BatchResult> {
-  await lockDispatch(db, orgId);
-  // Класть звонки некуда: пусть подождут у агента, пока службу укажут. Отказать каждому по отдельности — значит потерять их.
-  if (batch.items.length > 0 && !(await getDefaultService(db))) throw conflict('Нет службы по умолчанию: звонки ждут у агента', 'no_default_service');
-  const hints = await batchHints(db, orgId, batch.connector, batch.items);
-  const since = (await firstCallAt(db, batch.connector) ?? new Date()).getTime() - DAY;
-  const who = { orgId, since, actorId, connector: batch.connector, readAt: batch.readAt, hints };
-  const result = await eachItem<Call>(db, batch.items, 'Call', (c) => c.externalId, (c) => acceptCall(db, who, c));
-  if (result.rejected.length > 0) {
-    // Отвергнутую запись агент второй раз не пришлёт: след остаётся в журнале, чтобы человек нашёл звонок во внешней системе.
-    const externalIds = result.rejected.slice(0, 50).map((r) => r.externalId);
-    const details = { connector: batch.connector, items: result.rejected.length, externalIds };
-    await record(db, { orgId, actorId, action: 'integration.calls_rejected', objectType: 'dictionary', objectId: null, details });
-  }
-  await saveStream(db, { orgId, connector: batch.connector, stream: 'calls', cursor: batch.cursor ?? null, readAt: batch.readAt, full: false });
+export async function pushCalls(pool: pg.Pool, me: { orgId: string; userId: string }, batch: BatchMeta & { items: unknown[] }): Promise<BatchResult> {
+  const { orgId, userId: actorId } = me;
+  const { connector, readAt } = batch;
+  const who = await withOrgRetry(pool, orgId, async (db): Promise<Who> => ({
+    orgId, actorId, connector, readAt, hints: await batchHints(db, orgId, connector, batch.items),
+    since: (await firstCallAt(db, connector) ?? new Date()).getTime() - DAY,
+  }));
+  const result = await inPortions(pool, who, batch.items);
+  await withOrgRetry(pool, orgId, async (db) => {
+    if (result.rejected.length > 0) {
+      // Отвергнутую запись агент второй раз не пришлёт: след остаётся в журнале, чтобы человек нашёл звонок во внешней системе.
+      const externalIds = result.rejected.slice(0, 50).map((r) => r.externalId);
+      const details = { connector, items: result.rejected.length, externalIds };
+      await record(db, { orgId, actorId, action: 'integration.calls_rejected', objectType: 'dictionary', objectId: null, details });
+    }
+    await saveStream(db, { orgId, connector, stream: 'calls', cursor: batch.cursor ?? null, readAt, full: false });
+  });
   return result;
 }

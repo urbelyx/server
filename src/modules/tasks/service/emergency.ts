@@ -93,7 +93,7 @@ export async function checkEmergency(
   const group = await markEmergency(db, list.map((x) => x.id), existing);
   if (!group) return;
   await moveEmergency(db, list.map((x) => x.subject).filter((s): s is string => s !== null && s !== group), group);
-  const dangerId = t.past ?? isPast(t.receivedAt) ? null : await countRequests(db, orgId, group, list.map((x) => x.id), 'repeat');
+  const dangerId = t.past ?? isPast(t.receivedAt) ? null : await countRequests(db, orgId, group, list.filter((x) => !x.counted).map((x) => x.id), 'repeat');
   // Авария идёт своим порядком: предложения отзываются, заявка остаётся в очереди службы.
   // Кто уже был в группе, у тех подбор закрыт: иначе пачка звонков одного дома обходила бы весь дом на каждом звонке.
   for (const x of list) if (x.group === null) await closeDispatch(db, orgId, actorId, x.id, 'emergency');

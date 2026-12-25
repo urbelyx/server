@@ -28,11 +28,23 @@ type Row = Omit<PlacedDanger, 'where'> & { entrance: string | null; premise: str
 
 type Of = { taskId: string } | { subject: string } | { houseId: string } | { dangerId: string };
 
-function conditionOf(of: Of): [string, string] {
-  if ('taskId' in of) return [`${EMERGENCY.LIVE} and t.id`, of.taskId];
-  if ('subject' in of) return [`${EMERGENCY.LIVE} and coalesce(t.emergency_group, t.id)`, of.subject];
-  if ('houseId' in of) return [`${EMERGENCY.LIVE} and t.house_id`, of.houseId];
-  return ['d.id', of.dangerId];
+/**
+ * Порядок чтения задан (offset 0): заявки дома или заявка, их обращения, опасность каждого — и наоборот, если известна авария. Сама база
+ * считает, что обращений у дома единицы, и на каждое перечитывала все заявки дома: при 500 звонках об одной аварии — 250 тысяч строк на звонок.
+ */
+const DANGERS = (where: string) => `(select * from core.dangers where ended_at is null and ${where} offset 0) d`;
+const REPORTS = (where: string) => `(select * from core.danger_reports where left_at is null and ${where} offset 0) r`;
+const TASKS = (where: string) => `(select * from core.tasks t where ${where} offset 0) t`;
+const FROM_TASKS = (where: string) =>
+  `${TASKS(`${EMERGENCY.LIVE} and ${where}`)} join lateral ${REPORTS('task_id = t.id')} on true join lateral ${DANGERS('id = r.danger_id')} on true`;
+const FROM_DANGERS = (danger: string, task: string) =>
+  `${DANGERS(danger)} join lateral ${REPORTS('danger_id = d.id')} on true join lateral ${TASKS(`t.id = r.task_id and ${task}`)} on true`;
+
+function sourceOf(of: Of): [string, string] {
+  if ('taskId' in of) return [FROM_TASKS('t.id = $1'), of.taskId];
+  if ('houseId' in of) return [FROM_TASKS('t.house_id = $1'), of.houseId];
+  if ('subject' in of) return [FROM_DANGERS('true', `${EMERGENCY.LIVE} and coalesce(t.emergency_group, t.id) = $1`), of.subject];
+  return [FROM_DANGERS('id = $1', 'true'), of.dangerId];
 }
 
 /**
@@ -40,12 +52,10 @@ function conditionOf(of: Of): [string, string] {
  * По номеру опасности — все её обращения, и отменённых заявок тоже.
  */
 export async function placedOf(db: Queryable, of: Of): Promise<PlacedDanger[]> {
-  const [condition, value] = conditionOf(of);
+  const [source, value] = sourceOf(of);
   const { rows } = await db.query<Row>(
     `select d.id, r.id as "reportId", d.kind, k.about_people as "aboutPeople", t.id as "taskId", t.service_id as "serviceId", coalesce(t.emergency_group, t.id) as subject,
        t.status in ('new', 'assigned', 'in_progress') as open, ${EMERGENCY.LIVE} as live, t.house_id as "houseId", ${PLACE_JSON('r')} as said, t.address->>'entrance' as entrance, t.address->>'premise' as premise
-     from core.dangers d join core.danger_kinds k on k.code = d.kind join core.danger_reports r on r.danger_id = d.id and r.left_at is null
-       join core.tasks t on t.id = r.task_id
-     where d.ended_at is null and ${condition} = $1 order by d.found_at, d.id, r.first_at`, [value]);
+     from ${source} join core.danger_kinds k on k.code = d.kind order by d.found_at, d.id, r.first_at`, [value]);
   return rows.map(({ entrance, premise, ...r }) => ({ ...r, where: whereIs(r.said, { entrance, premise }) }));
 }
