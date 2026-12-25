@@ -6,6 +6,7 @@ import { canonicalHouseId, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
+import { clearMismatch } from '../repo/attention.ts';
 import * as repo from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
 import { ensure } from './access.ts';
@@ -64,6 +65,7 @@ export async function edit(db: PoolClient, me: Principal, id: string, input: Edi
   const address = input.address ? { ...input.address, houseId: target } : task.address;
   const description = input.description === undefined ? task.description : (input.description?.trim() || null);
   await applyEdit(db, me, task, address, description);
+  await clearMismatch(db, id);
   return (await repo.getTask(db, id))!;
 }
 

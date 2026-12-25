@@ -13,6 +13,7 @@ import type { Who } from './handover-note.ts';
 import { continuedText } from './call-text.ts';
 import { dangerOf, openKinds, type Danger } from './danger.ts';
 import { insertPlanned, resolveService } from './insert.ts';
+import { fits, keepWhole, shorten } from './long-text.ts';
 import { noPlace } from './no-place.ts';
 import { dueAt } from './rules.ts';
 
@@ -97,12 +98,15 @@ export async function raiseLeftBehind(db: PoolClient, by: Who, moved: repo.Task,
     const wt = over.workTypeId ? await getWorkType(db, over.workTypeId) : null;
     const now = new Date();
     const why = `Ту заявку отменили, потому что о том же была №${moved.number}, но у неё исправили адрес. Здесь ещё не проверяли.`;
+    const text = continuedText(over.number, over.description ?? over.title);
+    const whole = fits(`${text}\n${why}`);
     const continuedAs = await insertPlanned(db, by.orgId, by.userId, {
       workTypeId: wt?.id ?? null, service: await resolveService(db, over.serviceId), title: over.title,
-      description: `${continuedText(over.number, over.description ?? over.title)}\n${why}`, address: over.address, applicantPhone: over.applicantPhone,
+      description: `${whole ? text : shorten(text, why.length + 1)}\n${why}`, address: over.address, applicantPhone: over.applicantPhone,
       source: { kind: 'manual', externalId: null }, dueAt: dueAt(now, wt?.dueMinutes ?? DAY_MIN), receivedAt: now.toISOString(), externalDueAt: null,
       originalText: over.originalText ?? over.description, carries: { taskId, dangers: alone.map((d) => ({ id: d.id, kind: d.kind as HazardKind })) },
     });
+    if (!whole) await keepWhole(db, { orgId: by.orgId, id: continuedAs }, 'Полный текст', text);
     const details = { changes: [], continuedAs };
     await record(db, { orgId: by.orgId, actorId: by.userId, action: 'tasks.edit', objectType: 'task', objectId: over.id, details });
   }

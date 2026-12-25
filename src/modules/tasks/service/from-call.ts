@@ -3,11 +3,13 @@ import type { PoolClient } from 'pg';
 import { newDangers, saidDangers } from '../../hazard/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
+import { clearMismatch } from '../repo/attention.ts';
 import { setPhone } from '../repo/source-text.ts';
 import * as repo from '../repo/tasks.ts';
 import { callPlaceChanged, placeForNew } from './call-place.ts';
 import { callTextChanged, continuedText } from './call-text.ts';
 import { insertPlanned, notOurs, resolveService } from './insert.ts';
+import { isOver, lastContinuation } from './report-danger.ts';
 import { dueAt, titleWithHint } from './rules.ts';
 
 export type CallState = 'open' | 'transferred' | 'dispatcher_closed' | 'finished' | 'cancelled';
@@ -106,7 +108,10 @@ async function recordChanged(db: PoolClient, orgId: string, actorId: string, tas
   // Поля самой заявки — последними: иначе заявка была бы занята раньше дома, а правка диспетчера занимает их наоборот.
   const called = await setPhone(db, task.id, c.applicantPhone);
   const shown = await repo.setExternal(db, task.id, { externalDueAt: c.externalDueAt, externalState: c.state });
-  return moved || said || called || shown;
+  // Прошлую правку этой записи программа могла не принять, а эту приняла.
+  const next = isOver(task) ? await lastContinuation(db, task.id) : null;
+  const matched = await clearMismatch(db, next?.id ?? task.id);
+  return moved || said || called || shown || matched;
 }
 
 /**

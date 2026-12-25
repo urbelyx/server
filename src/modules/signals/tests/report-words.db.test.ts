@@ -138,6 +138,15 @@ describe.skipIf(!url)('заявка уже отменена', () => {
     expect((await s.call('disp', 'GET', `/tasks/${next}/notes`)).body.items).toMatchObject([{ text: 'Проверил, снова пахнет газом' }]);
   });
 
+  it('[3-E3] отчёт во весь предел с опасностью в конце: новая заявка есть, полный текст отчёта в ней', async () => {
+    const task = await s.assigned();
+    await s.call('disp', 'POST', `/tasks/${task.id}/cancel`, { reason: 'Повтор другой заявки' });
+    const text = `${'Осмотрел стояк на кухне. '.repeat(80).slice(0, 1985)} Пахнет газом.`;
+    await send(task, text);
+    const [next] = await continued(task.id);
+    expect(await s.task(next!)).toMatchObject({ hazard: 'gas', originalText: text });
+  });
+
   it('[3-E3] без опасности новая заявка не нужна', async () => {
     const task = await s.assigned();
     await s.call('disp', 'POST', `/tasks/${task.id}/cancel`, { reason: 'Повтор другой заявки' });

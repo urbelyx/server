@@ -18,6 +18,7 @@ import { isUrgent } from './dispatch-rules.ts';
 import { checkEmergency, lockHousesForRecheck, recheckEmergencyGroups } from './emergency.ts';
 import { closeOpen } from './handover-note.ts';
 import { notOurs } from './insert.ts';
+import { keptCorrections } from './long-text.ts';
 import { dueAt, statusRu } from './rules.ts';
 
 const DAY_MIN = 24 * 60;
@@ -34,7 +35,7 @@ async function placeOf(db: PoolClient, t: repo.Task): Promise<Place> {
 export async function claimOf(db: PoolClient, t: repo.Task): Promise<Claim> {
   return {
     ...(await placeOf(db, t)),
-    hazard: t.hazard !== null, topics: [t.title, t.originalTopic], text: t.description, place: t.address.text,
+    hazard: t.hazard !== null, topics: [t.title, t.originalTopic], text: [t.description, ...(await keptCorrections(db, t.id))].filter(Boolean).join('\n') || null, place: t.address.text,
     added: sumOf(await additionsOf(db, t.id)),
   };
 }

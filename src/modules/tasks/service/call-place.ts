@@ -7,6 +7,7 @@ import * as repo from '../repo/tasks.ts';
 import { print, type NewTaskFor } from './call-text.ts';
 import { addressLine, applyEdit } from './edit.ts';
 import { lockHousesForRecheck } from './emergency.ts';
+import { keepWhole, withLine } from './long-text.ts';
 import { reopenIfElsewhere } from './outage-link.ts';
 import { isOver, lastContinuation } from './report-danger.ts';
 
@@ -67,8 +68,9 @@ export async function callPlaceChanged(
 
 /** Адрес заявки исправил сотрудник, а в записи он теперь третий: решает человек. */
 async function besideOurs(db: PoolClient, by: By, task: repo.Task, line: string, mark: object): Promise<boolean> {
-  const description = [task.description, `В записи звонка исправлен адрес: ${line}`].filter(Boolean).join('\n');
+  const { description, rest } = withLine(task.description, `В записи звонка исправлен адрес: ${line}`);
   await repo.setTextFields(db, task.id, task.address, description);
+  if (rest) await keepWhole(db, task, 'В записи звонка исправлен адрес', line);
   const details = { changes: [{ field: 'description', from: null, to: null }], ...mark };
   await record(db, { orgId: by.orgId, actorId: by.userId, action: 'tasks.edit', objectType: 'task', objectId: task.id, details });
   return true;

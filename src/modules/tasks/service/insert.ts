@@ -11,6 +11,7 @@ import * as repo from '../repo/tasks.ts';
 import { dangerOf, type Danger } from './danger.ts';
 import { checkEmergency, lockHousesForRecheck } from './emergency.ts';
 import { deliveryOf } from './deliver.ts';
+import { fits, keepWhole, shorten } from './long-text.ts';
 import { restartDispatch } from './dispatch.ts';
 import { noPlace } from './no-place.ts';
 import type { Delivery } from './rules.ts';
@@ -164,13 +165,14 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   if (counted) await lockHousesForRecheck(db, [houseId]);
   const id = await repo
     .insertTask(db, orgId, {
-      workTypeId: p.workTypeId, title: p.title, description: p.description, address: p.address,
+      workTypeId: p.workTypeId, title: p.title, description: p.description && shorten(p.description), address: p.address,
       applicantPhone: p.applicantPhone, serviceId: p.service.id, source: p.source, ...d, dueAt: p.dueAt,
       externalDueAt: p.externalDueAt, externalState: p.externalState ?? null, receivedAt: p.receivedAt, createdAt: new Date().toISOString(), closed: Boolean(p.finalStatus),
       aiCreated: p.aiCreated, reports: p.reports, hazard, outage: p.outage, resolution: p.outage?.link === 'linked' ? 'outage' : null,
       originalText: p.originalText ?? p.description, originalTopic: p.originalTopic ?? p.title,
     })
     .catch((e) => Promise.reject(fromDbError(e) ?? e));
+  if (!fits(p.description)) await keepWhole(db, { orgId, id }, 'Полный текст', p.description!);
   const danger = await keepDangers(db, orgId, id, p, mentions);
   const details = {
     serviceId: p.service.id, delivery: p.service.deliveryMode, assigneeId: d.assigneeId, source: p.source.kind,

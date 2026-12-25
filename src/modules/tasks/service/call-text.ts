@@ -8,6 +8,7 @@ import * as repo from '../repo/tasks.ts';
 import { seenSourceText } from '../repo/source-text.ts';
 import { noticeDanger } from './danger.ts';
 import { joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
+import { fits, keepCorrection, keptCorrections, shorten, withLine, type Fitted } from './long-text.ts';
 import { returnFromOutage } from './outage-link.ts';
 import { isOver, lastContinuation } from './report-danger.ts';
 import { needsRematch, rematch } from './outage-move.ts';
@@ -17,11 +18,29 @@ export const print = (text: string) => createHash('sha256').update(text.trim()).
 
 export type NewTaskFor = (closed: repo.Task) => Promise<string>;
 
-/** Новый текст виден в заявке: заменяет прежний, а если описание правил человек — добавляется к нему. */
-function merged(task: repo.Task, text: string, seen: string): string {
+const FIXED = 'Запись звонка исправлена, полный текст в ходе заявки.';
+
+/**
+ * Новый текст виден в заявке: заменяет прежний, а если описание правил человек — добавляется к нему. full — всё вместе, какой бы длины
+ * ни вышло: по нему решают; в описании — сколько поместится, остальное (rest) — в ходе заявки.
+ */
+function merged(task: repo.Task, text: string, seen: string): Fitted & { full: string } {
   const now = task.description?.trim() ?? '';
-  return !now || print(now) === seen ? text : `${now}\nИсправлено в записи звонка: ${text}`;
+  // Описание длинной записи программа сократила сама: человек его не правил.
+  const ours = print(now) === seen || (!fits(task.originalText) && now === shorten(task.originalText!));
+  if (!now || ours) return { full: text, ...withLine(null, text) };
+  const line = `Исправлено в записи звонка: ${text}`;
+  const f = withLine(now, line, FIXED);
+  return { full: `${now}\n${line}`, description: f.description, rest: f.rest && text };
 }
+
+async function saveMerged(db: PoolClient, task: repo.Task, m: Fitted): Promise<void> {
+  await repo.setTextFields(db, task.id, task.address, m.description);
+  if (m.rest) await keepCorrection(db, task, m.rest);
+}
+
+/** Что запись звонка уже говорила об этой заявке, кроме описания. */
+export const saidBefore = async (db: PoolClient, task: repo.Task) => [task.originalText, ...(await keptCorrections(db, task.id))].filter(Boolean).join('\n') || null;
 
 /**
  * Возвращает true, если текст записи новый. Заявка уже закрыта, а в новом тексте новая опасность — заводится новая заявка (reopen):
@@ -51,25 +70,27 @@ export async function callTextChanged(
       await log({ changes: [] });
       return callTextChanged(db, w, next, continuedText(task.number, text), null);
     }
-    const again = reopen && newDangers([task.description, task.originalText, next?.originalText ?? null], text).length > 0;
+    const again = reopen && newDangers([task.description, await saidBefore(db, task), next && (await saidBefore(db, next))], text).length > 0;
     await log({ changes: [], ...(again ? { continuedAs: await reopen(task) } : {}) });
     return Boolean(again);
   }
-  const description = merged(task, text, seen ?? '');
-  const danger = await noticeDanger(db, task, { description: text, before: task.originalText, source: 'call' });
-  await repo.setTextFields(db, task.id, task.address, description);
+  const now = merged(task, text, seen ?? '');
+  const description = now.full;
+  const heard = await saidBefore(db, task);
+  const danger = await noticeDanger(db, task, { description: text, before: heard, source: 'call' });
+  await saveMerged(db, task, now);
   // Ждёт проверки связи с отключением: по новым словам связь проверяется заново.
   const waiting = needsRematch(task, task.address, description);
   if (waiting) await rematch(db, { orgId: w.orgId, userId: w.actorId }, { ...task, hazard: danger?.hazard ?? task.hazard }, task.address, description);
   await log({ changes: CHANGED, ...(danger ?? {}) });
-  if (danger && !waiting) await joinKnownAlarm(db, w, task, text);
+  if (danger && !waiting) await joinKnownAlarm(db, w, task, text, heard);
   return true;
 }
 
 /** О той же опасности в том же месте дома уже могут знать. Дом занят. */
-async function joinKnownAlarm(db: PoolClient, w: { orgId: string; actorId: string }, task: repo.Task, text: string): Promise<void> {
+async function joinKnownAlarm(db: PoolClient, w: { orgId: string; actorId: string }, task: repo.Task, text: string, before: string | null): Promise<void> {
   const { houseId } = task.address;
-  if (houseId) await joinAfterClassify(db, { orgId: w.orgId, userId: w.actorId }, { id: task.id, houseId, worse: worseForHouse(text, [task.description, task.originalText]) });
+  if (houseId) await joinAfterClassify(db, { orgId: w.orgId, userId: w.actorId }, { id: task.id, houseId, worse: worseForHouse(text, [task.description, before]) });
 }
 
 /** Текст заявки, которой продолжили закрытую. */
@@ -84,12 +105,13 @@ const CHANGED = [{ field: 'description', from: null, to: null }];
 async function outageTextChanged(
   db: PoolClient, w: { orgId: string; actorId: string }, task: repo.Task, text: string, seen: string, log: (d: object) => Promise<unknown>,
 ): Promise<boolean> {
-  const dangerous = newDangers([task.description, task.originalText], text).length > 0;
-  await repo.setTextFields(db, task.id, task.address, merged(task, text, seen));
+  const before = await saidBefore(db, task);
+  const dangerous = newDangers([task.description, before], text).length > 0;
+  await saveMerged(db, task, merged(task, text, seen));
   await returnFromOutage(db, w.actorId, task.id, { about: additionOf(text, false, task.address.text), danger: dangerous });
-  const danger = dangerous ? await noticeDanger(db, task, { description: text, before: task.originalText, source: 'call' }) : null;
+  const danger = dangerous ? await noticeDanger(db, task, { description: text, before, source: 'call' }) : null;
   await log({ changes: CHANGED, ...(danger ?? {}) });
-  if (danger) await joinKnownAlarm(db, w, task, text);
+  if (danger) await joinKnownAlarm(db, w, task, text, before);
   return true;
 }
 

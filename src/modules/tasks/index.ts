@@ -17,6 +17,7 @@ export { connectSignals, type ReportSignal, type SignalPort } from './service/re
 export { reportAuthor } from './repo/reports.ts';
 export { firstCallAt } from './repo/source-text.ts';
 export { taskFromCall, type CallTaskInput, type CallOutcome, type CallState } from './service/from-call.ts';
+export { callRefused, type RefusedCall } from './service/refused-call.ts';
 export { classifyByDictionary } from './service/classify.ts';
 export { taskFromMessenger, taskBriefs, type MessengerTaskInput, type TaskBrief } from './service/from-messenger.ts';
 export { lockHousesForRecheck, moreReports, recheckEmergencyGroups } from './service/emergency.ts';

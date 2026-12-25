@@ -16,6 +16,7 @@ import { workTypeForTopic } from '../repo/mappings.ts';
 import { saveStream } from '../repo/state.ts';
 import { eachItem, isNewer, type BatchMeta, type BatchResult, type Outcome } from './batch.ts';
 import { hintsFor, loadRules } from './hints.ts';
+import { refusedCall } from './refused.ts';
 import { serviceFor } from './route.ts';
 
 /** Записи последних суток перед подключением — ещё не история: по ним может идти авария. */
@@ -141,7 +142,7 @@ export async function recordPart(db: PoolClient, who: Who, items: unknown[], fro
   await lockDispatch(db, who.orgId);
   // Класть звонки некуда: пусть подождут у агента, пока службу укажут. Отказать каждому по отдельности — значит потерять их.
   if (!(await getDefaultService(db))) throw conflict('Нет службы по умолчанию: звонки ждут у агента', 'no_default_service');
-  return eachItem<Call>(db, items, 'Call', (c) => c.externalId, (c) => acceptCall(db, who, c), from);
+  return eachItem<Call>(db, items, 'Call', (c) => c.externalId, (c) => acceptCall(db, who, c), from, (raw) => refusedCall(db, who, raw));
 }
 
 async function inPortions(pool: pg.Pool, who: Who, items: unknown[]): Promise<BatchResult> {

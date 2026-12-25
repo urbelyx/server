@@ -70,6 +70,21 @@ describe.skipIf(!url)('4: отменили дубль, а у оставшейс�
     expect((await k.card(left.id)).dangers.map((d: { kind: string }) => d.kind).sort()).toEqual(['gas', 'lift_trapped']);
   });
 
+  it('[4-F1] у отменённой заявки описание во весь предел: новая есть, причина видна, полный текст в ходе заявки', async () => {
+    const [x, y] = [await house(), await house()];
+    const text = `${'Пахнет газом в подъезде. '.repeat(80).slice(0, 1999)}.`;
+    const { a, b } = await pair(x, text);
+    expect(await cancel(a)).toBe(200);
+    expect((await k.call('duty', 'PATCH', `/tasks/${b}`, { address: y })).status).toBe(200);
+    const [left] = await at(x);
+    expect(left).toMatchObject({ status: 'new', hazard: 'gas' });
+    expect(left.description).toContain('Полный текст в ходе заявки');
+    expect(left.description).toContain('Здесь ещё не проверяли.');
+    expect((await k.sql(`select sum(length(text))::int as n from core.task_notes where task_id = $1`, [left.id])).rows[0].n).toBeGreaterThan(2000);
+  });
+});
+
+describe.skipIf(!url)('4: дубль отменили — лишней заявки нет', () => {
   it('[4-F1] о прежнем доме ещё говорит третья заявка или опасность уже закончили — лишней заявки нет', async () => {
     const [x, y, z] = [await house(), await house(), await house()];
     const { a, b } = await pair(x, 'Пахнет газом в подъезде');

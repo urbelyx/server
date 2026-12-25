@@ -82,20 +82,26 @@ export async function eachItem<T>(
   apply: (item: T) => Promise<Outcome>,
   /** С какого места большой пачки начинается эта часть: по нему названа запись без номера. */
   from = 0,
+  /** Что сделать с отвергнутой записью: агент её не повторит. Не вышло и это — остаётся номер в rejected. */
+  refused?: (raw: unknown) => Promise<void>,
 ): Promise<BatchResult> {
+  const refuse = async (raw: unknown, why: BatchResult['rejected'][number]) => {
+    r.rejected.push(why);
+    if (refused) await inSavepoint(db, async () => { await refused(raw); return 'unchanged'; }).catch(reason);
+  };
   const r: BatchResult = { received: items.length, created: 0, updated: 0, unchanged: 0, rejected: [] };
   for (const [i, raw] of items.entries()) {
     const ext = (raw as { externalId?: unknown; accountExternalId?: unknown }) ?? {};
     const fallbackId = String(typeof ext.externalId === 'string' ? ext.externalId : (ext.accountExternalId ?? `#${from + i}`));
     const invalid = checkItem(schemaName, raw);
     if (invalid) {
-      r.rejected.push({ externalId: fallbackId.slice(0, 64), code: 'invalid', message: invalid });
+      await refuse(raw, { externalId: fallbackId.slice(0, 64), code: 'invalid', message: invalid });
       continue;
     }
     try {
       r[await inSavepoint(db, () => apply(raw as T))] += 1;
     } catch (err) {
-      r.rejected.push({ externalId: idOf(raw as T), ...reason(err) });
+      await refuse(raw, { externalId: idOf(raw as T), ...reason(err) });
     }
   }
   return r;
