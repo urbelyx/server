@@ -107,6 +107,9 @@ describe.skipIf(!url)('ответ после двух минут — в ту ж�
     await b.over(id);
   });
 
+});
+
+describe.skipIf(!url)('слова об опасности после двух минут', () => {
   it('слова об опасности, в том числе по частям, — тревога в той же заявке в том же запросе', async () => {
     for (const [first, then, kind] of [['с потолка течёт вода', 'прямо на щиток', 'electric_water'], ['в подвале что-то шипит', 'пахнет газом', 'gas']] as const) {
       const { who, id } = await silent(first);
