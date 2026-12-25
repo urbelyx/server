@@ -168,11 +168,11 @@ export function bothDangers(a: Danger | null, b: Danger | null): Danger | null {
   return { hazard: a.hazard, dangers: formerKinds(kinds), dangerIds: [...new Set([...a.dangerIds, ...b.dangerIds])], dangerKinds: kinds };
 }
 
-/** То же, когда известен только номер задачи: сообщение жителя. near — другие заявки того же человека. */
-export async function dangerSaid(db: PoolClient, taskId: string, text: string | null | undefined, near: string[] = []): Promise<Danger | null> {
+/** То же, когда известен только номер задачи: сообщение жителя. near — другие заявки того же человека. by — об опасности сказано точно, и кем: какая она, из слов может быть не видно. */
+export async function dangerSaid(db: PoolClient, taskId: string, text: string | null | undefined, near: string[] = [], by?: Source): Promise<Danger | null> {
   if (!text?.trim()) return null;
   const task = await getTaskForUpdate(db, taskId);
-  return task ? noticeDanger(db, task, { said: text, near, source: 'resident' }) : null;
+  return task ? noticeDanger(db, task, { said: text, near, source: by ?? 'resident', reported: Boolean(by) }) : null;
 }
 
 /** Какие опасности в словах, если читать их рядом с этими заявками; от самой страшной. */

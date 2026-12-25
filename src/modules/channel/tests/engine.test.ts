@@ -29,8 +29,7 @@ describe('заявка', () => {
     expect(d.flat).toBe('7');
     expect(d.problem).toBe('течёт батарея в комнате');
     expect(d.kind).toBe('pipe_leak');
-    expect(o.state.step).toBe('phone');
-    expect(actions(o)).toContain('contact');
+    expect(o.state.step).toBe('hazard');
   });
 
   it('на шаге адреса житель пишет адрес и подробности — подробности не теряются', async () => {
@@ -96,7 +95,7 @@ describe('адрес', () => {
   });
 
   it('незнакомый дом на шаге адреса — просим ещё раз', async () => {
-    const o = await talk(fakePorts(), ['течёт кран', 'Несуществующая 99']);
+    const o = await talk(fakePorts(), ['течёт кран', '[hz:no]', 'Несуществующая 99']);
     expect(o.state.step).toBe('address');
     expect(o.replies[0]!.text).toContain('Не нашёл такой дом');
   });
@@ -150,7 +149,7 @@ describe('повтор вопроса кнопками (проверка на 20
     expect(o.state.step).toBe('hazard');
     expect(o.replies.map((r) => r.text)).toEqual(['Телефон записал.', expect.stringContaining('Есть ли опасность')]);
     expect(o.state.draft!.phone).toBe('+79000000000');
-    expect(o.all.filter((t) => t.startsWith('Есть ли опасность'))).toHaveLength(2);
+    expect(o.all.filter((t) => t.startsWith('Есть ли опасность'))).toHaveLength(3);
   });
 
   it('непонятный ответ на вопрос об опасности — подсказка про кнопки', async () => {
@@ -160,7 +159,7 @@ describe('повтор вопроса кнопками (проверка на 20
   });
 
   it('подробности на карточке проверки — без «Не понял»', async () => {
-    const o = await talk(fakePorts(), ['течёт батарея', 'Выдуманная 15 кв 2', '[hz:no]', 'и ещё в ванной капает кран'], known);
+    const o = await talk(fakePorts(), ['течёт батарея', 'Выдуманная 15 кв 2', '[hz:no]', 'и ещё в ванной грязно и пыльно'], known);
     expect(o.state.step).toBe('confirm');
     expect(o.replies.map((r) => r.text).join('\n')).not.toContain('Не понял');
   });

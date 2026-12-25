@@ -1,8 +1,9 @@
 // Движок диалога с жителем: вход — событие, выход — новое состояние и ответы. Без базы и сети (всё через порты).
-import { follow, raise, withoutDrop } from './alarm.ts';
+import { follow, lateYes, raise, withoutDrop } from './alarm.ts';
 import { onButton, onContact, settlePartner } from './engine-buttons.ts';
 import { onText } from './engine-text.ts';
 import { closedText, isUrgent } from './hours.ts';
+import { unanswered } from './flow.ts';
 import { besideAnswer, onScale, scaleAnswer, withOutage } from './outage-talk.ts';
 import { menu, reply, T } from './replies.ts';
 import { dropStale, knownDanger, leaveTalk, photoOnly, talkButton, talkText, withPhotos } from './talk.ts';
@@ -31,6 +32,8 @@ async function onAction(ports: Ports, state: DialogState, resident: Resident, ac
   const talk = await talkButton(ports, state, resident, action);
   if (talk) return talk;
   const s = leaveTalk(state);
+  const late = action === 'hz:yes' ? await lateYes(ports, s) : null;
+  if (late) return late;
   if (action === 'new' && state.held) return onButton(ports, { ...s, draft: withPhotos(s, state.held.photos) }, resident, action);
   return onButton(ports, s, resident, action);
 }
@@ -61,6 +64,9 @@ export async function handle(ports: Ports, state: DialogState, resident: Residen
   const out = withoutDrop(await raise(ports, before, told, resident));
   // Фото, про которое спросили «к какой заявке», ждёт только один ответ — в чужую заявку потом не попадёт.
   if (out.state.held && out.state.held === before.held) out.state = { ...out.state, held: undefined };
+  // Вопрос об опасности задан — с этой минуты молчание жителя само приведёт сообщение к диспетчеру (unanswered.ts).
+  const d = out.state.draft;
+  if (d && d.number === undefined) out.state = { ...out.state, draft: { ...d, asked: (out.state.step === 'hazard' || d.asked) && unanswered(d) ? true : undefined } };
   // Приём закрыт: сказать сразу, как начали заявку, а не в конце.
   if (!before.draft && out.state.draft && out.state.step !== 'outage_scale' && !isUrgent(out.state.draft)) {
     const closed = await closedText(ports);

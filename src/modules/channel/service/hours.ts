@@ -16,10 +16,10 @@ function when(i: Intake): string {
 export const isUrgent = (d: Draft): boolean => d.hazard === 'yes' || d.kind === 'gas' || d.kind === 'explosion';
 
 /** Контактами вместо заявки отвечаем, только когда об опасности речи нет совсем: «не знаю» решает диспетчер. */
-export const isCalm = (d: Draft): boolean => !isUrgent(d) && d.hazard !== 'unknown' && !d.aiHazard && !detectHazard(d.problem ?? '');
+export const isCalm = (d: Draft): boolean => !isUrgent(d) && d.hazard !== 'unknown' && !d.aiHazard && !d.noAnswer && !detectHazard(d.problem ?? '');
 
 /** Чужой дом: ответить контактами его организации. Обращение на проверку отключения разбирает диспетчер — ему нужны квартира и телефон. */
-export const contactsInstead = (d: Draft): boolean => Boolean(d.house?.partner) && isCalm(d) && d.outage?.answer !== 'check';
+export const contactsInstead = (d: Draft): boolean => d.number === undefined && Boolean(d.house?.partner) && isCalm(d) && d.outage?.answer !== 'check';
 
 /** null — приём открыт. Иначе — когда откроется и куда звонить, если срочно. */
 export async function closedText(ports: Ports): Promise<string | null> {

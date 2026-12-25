@@ -7,7 +7,8 @@ import { hintHazard, hintIntent, hintKind, hintReference, hintRefines, hintSaysP
 import { faultBeside } from './fault-beside.ts';
 import { raiseElsewhere } from './alarm.ts';
 import { advance } from './flow.ts';
-import { dangerWith } from './hazard.ts';
+import { hintsTrouble } from '../../hazard/index.ts';
+import { alarmed, dangerWith } from './hazard.ts';
 import { intentOf, type Intent } from './intent.ts';
 import { looksLikeProblem, problemKind, type ProblemKind } from './problem.ts';
 import { humanReply, openRequests } from './talk-replies.ts';
@@ -96,6 +97,8 @@ function merge(d: Draft, p: Parsed, step: DialogState['step'], hint: Hint | null
   const byAi = !dangerWith(d, p.rest) && hintHazard(hint);
   const danger = byAi || dangerWith(d, p.rest);
   if (danger || isDetail(d, p.rest, step, hint)) out.problem = out.problem ? `${out.problem}. ${p.rest}` : p.rest;
+  // «Нет» сказано о прежних словах: дописал новое тревожное — спросим ещё раз.
+  if (out.hazard === 'no' && out.problem !== d.problem && hintsTrouble(p.rest)) out.hazard = null;
   // Опасность уже названа — спрашивать о ней незачем.
   if (danger) Object.assign(out, { hazard: 'yes' }, byAi ? { aiHazard: true } : {});
   if (out.problem) {
@@ -194,7 +197,7 @@ export async function onText(
   ports: Ports, state: DialogState, resident: Resident, raw: string, hint: Hint | null = null, photos: string[] = [],
 ): Promise<Outcome> {
   if (dangerWith(state.draft, raw)) return onDanger(ports, state, resident, raw, photos, null);
-  if (hintHazard(hint) && state.draft?.number === undefined) return onDanger(ports, state, resident, raw, photos, hint);
+  if (hintHazard(hint) && !(state.draft && alarmed(state.draft))) return onDanger(ports, state, resident, raw, photos, hint);
   const n = normalize(raw);
   const acc = await accountText(ports, state, resident, raw, n);
   if (acc) return acc;

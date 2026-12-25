@@ -2,7 +2,7 @@
 // Весь дом — обращение сохраняется и связывается, ремонтной заявки нет. Только у него — обычная заявка. Срок прошёл — диспетчеру.
 import { detectHazard } from '../../hazard/index.ts';
 import { ownFault, saysWholeHouse } from '../../outages/index.ts';
-import { advance } from './flow.ts';
+import { advance, suspicious } from './flow.ts';
 import { dangerWith } from './hazard.ts';
 import { B, btn, reply } from './replies.ts';
 import { afterOutage } from './talk.ts';
@@ -94,7 +94,9 @@ export async function onScale(ports: Ports, state: DialogState, resident: Reside
  */
 export async function withOutage(ports: Ports, out: Outcome, before: DialogState, resident: Resident): Promise<Outcome> {
   const d = out.state.draft;
-  if (!d?.problem || !d.kind || !d.house || plainFault(d)) return out;
+  if (!d?.problem || !d.kind || !d.house || d.number !== undefined || plainFault(d)) return out;
+  // Подозрение на беду — сначала ответ об опасности, об отключении спросим следом.
+  if (out.state.step === 'hazard' && suspicious(d)) return out;
   const moved = before.draft?.house && before.draft.house.houseId !== d.house.houseId;
   if (d.outage?.answer && !moved) return out;
   const o = await ports.outage(d.kind, d.house.houseId);

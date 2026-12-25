@@ -81,13 +81,13 @@ describe.skipIf(!url)('слова о прежней опасности без о
     expect(rows).toMatchObject([{ house_id: at.houseId, description: expect.stringContaining('К заявке №1: опять пахнет') }]);
     expect((await k.signal('emergency', rows[0].id))?.ended_at).toBeNull();
   });
-  it('[4-B4] заявка о газе завершена больше месяца назад: «опять пахнет» — обычный приём, бот спросит адрес', async () => {
+  it('[4-B4] заявка о газе завершена больше месяца назад: «опять пахнет» — обычный приём, бот спросит сам', async () => {
     const old = await call('Пахнет газом');
     await link(old); await k.run(); await k.end(old);
     await k.sql(`update core.tasks set status = 'closed', closed_at = now() - interval '40 days', updated_at = now() - interval '40 days' where id = $1`, [old]);
     await say('опять пахнет');
     const { rows } = await k.sql(`select state->>'step' as step, state->'draft'->>'problem' as problem from channel.dialogs where org_id = $1`, [k.orgId]);
-    expect(rows).toEqual([{ step: 'address', problem: 'опять пахнет' }]);
+    expect(rows).toEqual([{ step: 'hazard', problem: 'опять пахнет' }]);
     await send({ kind: 'button', button: 'drop' });
   });
   it('[4-B4] заявка о газе ещё в работе, жителя не спрашивали: «запах ещё чувствуется» — в неё же, по старой карточке не закончить', async () => {

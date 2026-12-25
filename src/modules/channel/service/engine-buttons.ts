@@ -1,6 +1,7 @@
 // Нажатия кнопок и контакт. Кнопки отвечают сразу, без паузы на дописывание.
 import { onAccountButton, onAccountContact } from './account-engine.ts';
 import { advance } from './flow.ts';
+import { alarmed } from './hazard.ts';
 import { closedText, contactsInstead, isUrgent } from './hours.ts';
 import { B, contactsReply, menu, myRequests, reply, submitted, T, topicButtons } from './replies.ts';
 import { emptyDraft, type DialogState, type Draft, type HazardAnswer, type Outcome, type Ports, type Resident } from './types.ts';
@@ -62,8 +63,8 @@ function draftButton(state: DialogState, resident: Resident, action: string): Ou
   if (action === 'resume') return advance(state, resident);
   if (action === 'common') return advance({ ...state, draft: { ...d, common: true } }, resident);
   if (action === 'nophone') return advance({ ...state, draft: { ...d, noPhone: true } }, resident);
-  // Старая кнопка «Нет» под прежним вопросом тревогу не отменяет: заявка уже у диспетчера.
-  if (action in HAZARD) return advance(d.number === undefined ? { ...state, draft: { ...d, hazard: HAZARD[action]! } } : state, resident);
+  // Старая кнопка «Нет» под прежним вопросом поднятую тревогу не отменяет.
+  if (action in HAZARD) return advance(!alarmed(d) ? { ...state, draft: { ...d, hazard: HAZARD[action]! } } : state, resident);
   if (action === 'edit_address') return advance({ ...state, draft: { ...d, house: null, options: [], flat: null, common: false } }, resident);
   return null;
 }

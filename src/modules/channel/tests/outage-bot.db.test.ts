@@ -54,6 +54,7 @@ describe.skipIf(!url)('бот при отключении', () => {
     const p = new Resident(k, bot);
     await p.text('Выдуманная 15 кв 3, нет холодной воды');
     await p.text('дверь скрипит');
+    await p.press('hz:no');
     await p.press('out:house');
     expect(await closed(p)).toBe(false);
     await p.finish();

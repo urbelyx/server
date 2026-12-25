@@ -3,8 +3,9 @@
 // Опасность, которую правила не увидели, а помощник (ИИ) увидел, поднимается так же — с пометкой, чья это догадка.
 import type { Parsed } from './absorb.ts';
 import { advance } from './flow.ts';
-import { dangerNow, namesDanger } from './hazard.ts';
+import { alarmed, dangerNow, namesDanger } from './hazard.ts';
 import { problemKind } from './problem.ts';
+import { ANSWERED } from './clarify.ts';
 import { addressLine, B, reply, T } from './replies.ts';
 import { dangerAsNew, leaveTalk, nextHour } from './talk.ts';
 import { TT } from './talk-replies.ts';
@@ -83,16 +84,25 @@ function changes(was: Draft, now: Draft): Clarification {
   const said = now.problem && now.problem !== was.problem ? now.problem.slice(was.problem?.length ?? 0).replace(/^\.\s+/u, '') : '';
   if (said) c.said = said;
   if (now.photos?.length) c.photos = now.photos;
+  if (now.hazard && now.hazard !== was.hazard) Object.assign(c, { hazard: now.hazard }, now.hazard === 'yes' && now.aiHazard ? { byAi: true } : {});
   return c;
 }
 
 /** Заявку тем временем закрыли: слова об опасности — новая тревога, остальное разбирается как обычное сообщение. */
-async function over(ports: Ports, before: DialogState, input: Input, r: AddResult, again: (s: DialogState) => Promise<Outcome>): Promise<Outcome> {
+async function over(ports: Ports, before: DialogState, input: Input, c: Clarification, r: AddResult, again: (s: DialogState) => Promise<Outcome>): Promise<Outcome> {
   const number = before.draft!.number!;
   const state: DialogState = { ...leaveTalk(before), step: 'idle', draft: null, ask: undefined };
+  const yes = c.hazard === 'yes' && !(input.kind === 'text' && namesDanger(input.text));
+  if (yes) return dangerAsNew(ports, state, number, { kind: 'message', text: c.said ?? ANSWERED.yes, photos: c.photos ?? [] });
   if (input.kind !== 'text') return { state, replies: [TT.requestClosed(number)] };
   if (r !== 'danger' && !namesDanger(input.text)) return again(state);
   return dangerAsNew(ports, state, number, { kind: 'message', text: input.text, photos: input.photos ?? [] });
+}
+
+/** Что сказать о переданном. Опасность по заявке названа только сейчас — тревога поднята этим сообщением. */
+function passed(d: Draft, c: Clarification): string {
+  if (c.hazard === 'yes') return c.byAi ? TT.alarmByAi(d.number!) : TT.alarmRaised(d.number!, advised({ ...d, problem: c.said ?? null }));
+  return c.said || c.hazard ? TT.alarmPassed : '';
 }
 
 /**
@@ -110,14 +120,24 @@ export async function follow(
   // Ответ ничего не добавил («без телефона», «Продолжить»): если спрашивать больше нечего, разговор закончен, а не «Проверьте заявку».
   if (!Object.keys(c).length) return out.state.step === 'confirm' ? next(out, resident, '', []) : out;
   const r = await ports.clarify(was.number, c);
-  if (r === 'closed' || r === 'danger' || r === 'none') return over(ports, before, input, r, again);
-  if (!now) return { ...out, state: { ...out.state, ask: nextHour(was.number) }, replies: [TT.alarmStays(was.number)] };
+  if (r === 'closed' || r === 'danger' || r === 'none') return over(ports, before, input, c, r, again);
+  if (!now) return { ...out, state: { ...out.state, ask: nextHour(was.number) }, replies: [alarmed(was) ? TT.alarmStays(was.number) : TT.requestStays(was.number)] };
   // Адрес мог тем временем указать диспетчер — тогда спрашивать его незачем.
   const place = now.house ? null : await ports.requestPlace(was.number);
   const draft: Draft = { ...now, photos: [], silent: undefined, ...(place ? { house: place.house, options: [], flat: now.flat ?? place.flat } : {}) };
-  const told = next({ ...out, state: { ...out.state, draft } }, resident, c.said ? TT.alarmPassed : '', out.replies.filter((x) => x === TT.photoTaken));
+  const told = next({ ...out, state: { ...out.state, draft } }, resident, passed(draft, c), out.replies.filter((x) => x === TT.photoTaken));
   if (!c.said || before.step !== 'address' || told.state.step !== 'address') return told;
   return { ...told, replies: [...told.replies.slice(0, -1), { ...told.replies.at(-1)!, text: TT.alarmNoHouse }] };
+}
+
+/** «Да» под старым вопросом, когда разговор уже закончен: заявка у диспетчера, тревога поднимается по ней. */
+export async function lateYes(ports: Ports, state: DialogState): Promise<Outcome | null> {
+  const number = state.draft ? undefined : state.ask?.number;
+  if (number === undefined) return null;
+  const said = { kind: 'message' as const, text: ANSWERED.yes, photos: [] };
+  const r = await ports.addToRequest(number, { ...said, danger: 'resident' });
+  if (r === 'danger') return dangerAsNew(ports, state, number, said);
+  return r === 'none' ? null : { state: { ...state, ask: nextHour(number) }, replies: [reply(TT.alarmRaised(number, false), [B.my], [B.menu])] };
 }
 
 /** Пока заявка об опасности у диспетчера, «Отменить» не предлагаем: тревогу этим не снять. */

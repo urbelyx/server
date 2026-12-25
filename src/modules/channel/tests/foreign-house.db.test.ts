@@ -61,7 +61,7 @@ afterAll(async () => t?.close());
 
 describe.skipIf(!url)('бот и дом другой организации', () => {
   it('запрет выключен — как раньше: такого дома среди своих нет', async () => {
-    expect((await talk('течёт батарея', 'Выдуманная 3 кв 5')).at(-1)).toContain('Не нашёл такой дом');
+    expect((await talk('течёт батарея', '[hz:no]', 'Выдуманная 3 кв 5')).at(-1)).toContain('Не нашёл такой дом');
     expect(await total()).toBe(0);
     await block(true);
   });

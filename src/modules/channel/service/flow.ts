@@ -1,4 +1,6 @@
 // Что спросить дальше: только недостающее. Порядок: что случилось → адрес → квартира → телефон → опасность → проверка.
+// В словах есть признак беды — об опасности спрашиваем первым вопросом: до конца разговора житель может и не дойти.
+import { hintsTrouble } from '../../hazard/index.ts';
 import { contactsInstead } from './hours.ts';
 import { COMMON_PLACE } from './address.ts';
 import { asksHazard } from './problem.ts';
@@ -26,8 +28,16 @@ function askHouse(d: Draft): Reply {
   return reply(T.pickHouse, ...rows, [B.drop]);
 }
 
+/** Слова о беде, по которым тревоги нет: «что-то шипит в подвале». */
+export const suspicious = (d: Draft): boolean => hintsTrouble(d.problem ?? '');
+
+/** Ответа об опасности нет, а он нужен. */
+export const unanswered = (d: Draft): boolean => !d.hazard && (suspicious(d) || asksHazard(d.kind));
+
 function pending(d: Draft, resident: Resident): [Step, Reply] {
   if (!d.problem) return ['problem', T.askProblem];
+  // Заявка без ответа уже у диспетчера (noAnswer): ответ по-прежнему важнее адреса.
+  if (!d.hazard && (d.noAnswer || suspicious(d))) return ['hazard', T.askHazard];
   if (!d.house && d.options.length > 1) return ['house_choice', askHouse(d)];
   if (!d.house) return ['address', askAddress(d, resident)];
   // Чужой дом: квартира и телефон для контактов не нужны, но про опасность спросить обязаны.

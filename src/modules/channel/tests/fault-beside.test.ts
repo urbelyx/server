@@ -48,7 +48,8 @@ describe('вопрос и неисправность вместе', () => {
     const o = await say(text);
     expect(texts(o)[0]).toBe(`Ответ темы ${topic}`);
     expect(o.state.draft?.problem).toBeTruthy();
-    expect(o.state.step).toBe('address');
+    // «Течёт» — признак беды: об опасности спрашиваем раньше адреса.
+    expect(o.state.step).toBe(/теч[её]т/iu.test(text) ? 'hazard' : 'address');
   });
 
   it.each([

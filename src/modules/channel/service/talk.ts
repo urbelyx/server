@@ -3,7 +3,7 @@
 import { parse, type Parsed } from './absorb.ts';
 import { faultBeside } from './fault-beside.ts';
 import { advance } from './flow.ts';
-import { continuesDanger, detectHazard, namesDanger, type HazardKind } from './hazard.ts';
+import { alarmed, continuesDanger, detectHazard, namesDanger, type HazardKind } from './hazard.ts';
 import { intentOf, type Intent } from './intent.ts';
 import { looksLikeProblem, problemKind } from './problem.ts';
 import { T } from './replies.ts';
@@ -42,7 +42,7 @@ export function dropStale(given: DialogState): DialogState {
 /** Следующее сообщение жителя уйдёт в уже поданную заявку — помощник (ИИ) для него не нужен. */
 export function skipsAssistant(state: DialogState): boolean {
   const s = dropStale(state);
-  return TALK_STEPS.has(s.step) || Boolean(s.ask && !s.draft) || s.draft?.number !== undefined;
+  return TALK_STEPS.has(s.step) || Boolean(s.ask && !s.draft) || Boolean(s.draft && alarmed(s.draft));
 }
 
 function enter(state: DialogState, step: Step, number: number, closed = false): DialogState {

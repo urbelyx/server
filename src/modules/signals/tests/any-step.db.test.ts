@@ -92,7 +92,8 @@ describe.skipIf(!url)('правило 9: опасность посреди др�
     const [danger] = await who.tasks();
     expect(danger).toMatchObject({ hazard: 'gas', address: { houseId: k.ids.h17 } });
     expect(said).toContain(`№${danger.number}`);
-    expect(said).toContain('кварти');
+    expect(said).toContain('Есть ли опасность');
+    expect(await who.press('hz:no')).toContain('кварти');
     await who.text('7');
     await who.finish();
     expect((await who.tasks())[1]).toMatchObject({ hazard: null, address: { houseId: k.ids.h15, premise: '7' }, originalText: 'капает кран' });

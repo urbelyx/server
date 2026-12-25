@@ -16,7 +16,7 @@ import { dangerIn, HAZARD_REPLIES, type HazardKind } from './hazard.ts';
 import { acceptGroupEvent } from './house-chat/intake.ts';
 import { dbPorts } from './ports.ts';
 import { dangerAgain, skipsAssistant } from './talk.ts';
-import { emptyState, type DialogState, type Input, type Outcome } from './types.ts';
+import { emptyState, type DialogState, type Input, type Outcome, type Ports, type Resident } from './types.ts';
 
 export const PAUSE_MS = 6000;
 const WARN_EVERY_MS = 10 * 60_000;
@@ -197,4 +197,11 @@ export async function processNext(db: PoolClient, orgId: string, actorId: string
   if (row.pending.length > 0 || row.pendingPhotos.length > 0) await flush(db, orgId, actorId, row, true);
   else await saveDialog(db, row.id, stateOf(row), true);
   return true;
+}
+
+/** Передать диспетчеру разговор, где на вопрос об опасности не ответили (unanswered.ts). Строку диалога уже занял вызывающий. */
+export async function sendUnanswered(
+  db: PoolClient, orgId: string, actorId: string, row: DialogRow, how: (ports: Ports, state: DialogState, resident: Resident) => Promise<Outcome>,
+): Promise<void> {
+  await save(db, orgId, row, await how(portsOf(db, orgId, actorId, row), stateOf(row), await getResident(db, row.residentId)), false);
 }

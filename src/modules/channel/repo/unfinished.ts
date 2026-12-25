@@ -1,4 +1,5 @@
 import type { Queryable } from '../../../db/pool.ts';
+import { DIALOG, type DialogRow } from './dialogs.ts';
 
 /**
  * Разговоры, где заявка об опасности уже у диспетчера, житель не отвечает на вопрос бота дольше waitMs, и в заявке об этом не сказано.
@@ -17,4 +18,17 @@ export async function silentDialogs(db: Queryable, waitMs: number, limit: number
 
 export async function markSilent(db: Queryable, id: string): Promise<void> {
   await db.query(`update channel.dialogs set state = jsonb_set(state, '{draft,silent}', 'true') where id = $1`, [id]);
+}
+
+/**
+ * Разговор, где на вопрос об опасности (draft.asked) не отвечают дольше waitMs, а заявки ещё нет; кто ждёт дольше — первым. Строка занимается:
+ * ответ, пришедший в эту минуту, разберётся после и увидит уже поданную заявку. Недописанное (process_after) сначала разбирается как обычно.
+ */
+export async function nextUnanswered(db: Queryable, waitMs: number, except: string[]): Promise<DialogRow | null> {
+  const { rows } = await db.query<DialogRow>(
+    `select ${DIALOG} from channel.dialogs d
+     where d.updated_at < now() - make_interval(secs => $1::float / 1000) and d.updated_at > now() - interval '3 days' and d.process_after is null
+       and d.state->'draft'->>'asked' = 'true' and d.state->'draft'->>'number' is null and d.id <> all($2::uuid[])
+     order by d.updated_at limit 1 for update of d skip locked`, [waitMs, except]);
+  return rows[0] ?? null;
 }

@@ -2,11 +2,21 @@
 // сообщением в неё же. Новой заявки и второй тревоги из этого не получается.
 import type { PoolClient } from 'pg';
 import { clarifyByResident, saysDanger, withMaybe } from '../../tasks/index.ts';
+import { PROGRAM_LINES } from '../../outages/index.ts';
 import { recentTasks } from '../repo/links.ts';
 import { ownTask } from '../repo/messages.ts';
 import { addToRequest } from './requests.ts';
 import type { DialogRef } from './ports.ts';
 import type { AddResult, Clarification } from './types.ts';
+
+/** Что житель ответил об опасности, строкой в описании заявки. */
+export const HAZARD_LINE = {
+  yes: 'Житель: есть опасность или ущерб.', unknown: 'Опасность: житель не знает — уточнить.', no: PROGRAM_LINES.hazardNo,
+  none: 'На вопрос об опасности житель не ответил — проверьте.',
+};
+/** То же — сообщением в уже поданную заявку. */
+export const ANSWERED = { yes: 'Ответ на вопрос об опасности: да', no: 'Ответ на вопрос об опасности: нет', unknown: 'Ответ на вопрос об опасности: не знаю' };
+const HAZARD_LINES = new Set<string>(Object.values(HAZARD_LINE));
 
 /** Место, где не нужна квартира. */
 export const COMMON_LINE = 'Место: подъезд, подвал или двор.';
@@ -15,7 +25,8 @@ export const SILENT_LINE = 'Житель не завершил обращени�
 
 function describe(now: string | null, c: Clarification): string | null {
   const text = c.options && !c.house ? withMaybe(now, c.options) : now;
-  const lines = (text ?? '').split('\n').filter((l) => l !== SILENT_LINE);
+  const lines = (text ?? '').split('\n').filter((l) => l !== SILENT_LINE && !(c.hazard && HAZARD_LINES.has(l)));
+  if (c.hazard) lines.push(c.byAi ? PROGRAM_LINES.hazardByAi : HAZARD_LINE[c.hazard]);
   if (c.common && !lines.includes(COMMON_LINE)) lines.push(COMMON_LINE);
   return lines.join('\n').trim() || null;
 }
@@ -34,8 +45,9 @@ export async function clarify(db: PoolClient, ref: DialogRef, number: number, c:
   });
   if (r === 'closed') {
     const near = (await recentTasks(db, ref.residentId)).map((t) => t.taskId);
-    return (await saysDanger(db, id, c.said ?? '', near)) ? 'danger' : 'closed';
+    return c.hazard === 'yes' || (await saysDanger(db, id, c.said ?? '', near)) ? 'danger' : 'closed';
   }
-  const text = r === 'kept' ? said(c) : (c.said ?? '');
-  return text || c.photos?.length ? addToRequest(db, ref, number, { kind: 'message', text, photos: c.photos ?? [] }) : 'added';
+  const text = (r === 'kept' ? said(c) : c.said) || (c.hazard ? ANSWERED[c.hazard] : '');
+  const danger = c.hazard === 'yes' ? { danger: c.byAi ? 'assistant' as const : 'resident' as const } : {};
+  return text || c.photos?.length ? addToRequest(db, ref, number, { kind: 'message', text, photos: c.photos ?? [], ...danger }) : 'added';
 }

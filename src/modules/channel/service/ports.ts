@@ -11,9 +11,10 @@ import { knownPlaces } from '../repo/known-places.ts';
 import { addLink, markNotified, residentLinks } from '../repo/links.ts';
 import { verifiedPhone } from '../repo/residents.ts';
 import { dbAccountPorts } from './account-check.ts';
-import { clarify, COMMON_LINE } from './clarify.ts';
+import { clarify, COMMON_LINE, HAZARD_LINE } from './clarify.ts';
 import { dbTalkPorts, photosWithRequest } from './requests.ts';
 import { dangerNow } from './hazard.ts';
+import { suspicious } from './flow.ts';
 import { isCalm } from './hours.ts';
 import { plainFault } from './outage-talk.ts';
 import { kindTitle, type ProblemKind } from './problem.ts';
@@ -30,7 +31,12 @@ export interface DialogRef {
   residentId: string;
 }
 
-const HAZARD_LINE = { yes: 'Житель: есть опасность или ущерб.', unknown: 'Опасность: житель не знает — уточнить.', no: null };
+/** «Нет» видно диспетчеру, когда слова сами настораживают: кнопкой можно и ошибиться. */
+function hazardLine(d: Draft): string | null {
+  if (d.noAnswer) return HAZARD_LINE.none;
+  if (d.aiHazard) return PROGRAM_LINES.hazardByAi;
+  return d.hazard && (d.hazard !== 'no' || suspicious(d)) ? HAZARD_LINE[d.hazard] : null;
+}
 
 /** Отключение по адресу есть, но жалоба под него не подходит — чтобы диспетчер и мастер это видели. */
 const OUTAGE_LINE: Partial<Record<OutageAnswer, string>> = {
@@ -43,7 +49,7 @@ function description(d: Draft, known: string[]): string {
   const lines = d.problem ? [clip(d.problem, 1500)] : [];
   if (!d.house) lines.push(...placeLines(known, d.options.map((h) => h.text)));
   if (d.common) lines.push(COMMON_LINE);
-  const hz = d.aiHazard ? PROGRAM_LINES.hazardByAi : d.hazard ? HAZARD_LINE[d.hazard] : null;
+  const hz = hazardLine(d);
   if (hz) lines.push(hz);
   if (d.outage?.answer && d.outage.answer in OUTAGE_LINE) lines.push(OUTAGE_LINE[d.outage.answer]!);
   if (d.kind && d.kindByAi) lines.push(PROGRAM_LINES.kindByAi);
@@ -85,8 +91,8 @@ const refusalOf = (db: PoolClient, d: Draft, m: OutageMatch) => verify(db, m.out
  */
 async function linkFor(db: PoolClient, d: Draft): Promise<{ outage: TaskOutage; attention: string } | null> {
   const answer = d.outage?.answer;
-  if (answer === 'own' || answer === 'part' || plainFault(d)) return null;
-  const m = await activeOutage(db, d.kind, d.house!.houseId);
+  if (answer === 'own' || answer === 'part' || plainFault(d) || !d.house) return null;
+  const m = await activeOutage(db, d.kind, d.house.houseId);
   if (!m) return null;
   const refusal = await refusalOf(db, d, m);
   return !refusal || refusal.code === 'reason_needed' ? { outage: { id: m.outage.id, link: 'check' }, attention: m.overdue ? 'outage_overdue' : 'outage_check' } : null;
@@ -95,8 +101,9 @@ async function linkFor(db: PoolClient, d: Draft): Promise<{ outage: TaskOutage; 
 type Link = { outage: TaskOutage; attention?: string } | null;
 
 async function save(db: PoolClient, ref: DialogRef, d: Draft, seq: number, link: Link) {
-  const workTypeId = d.kind ? await workTypeOf(db, d.kind, d.problem ?? '') : null;
-  // Без адреса уходит только опасность (alarm.ts): где она, скажет житель или выяснит диспетчер.
+  // Житель не ответил, есть ли опасность: вид работ не ставим, чтобы заявку сначала увидел диспетчер, а не исполнитель.
+  const workTypeId = d.kind && !d.noAnswer ? await workTypeOf(db, d.kind, d.problem ?? '') : null;
+  // Без адреса уходит только опасность (alarm.ts) или вопрос о ней без ответа (unanswered.ts): где это, скажет житель или выяснит диспетчер.
   const known = d.house ? [] : await knownPlaces(db, ref.residentId, (await getOrgSettings(db)).residentAccounts);
   const taskId = await taskFromMessenger(db, ref.orgId, ref.actorId, {
     sourceId: `${ref.channel}:${ref.dialogId}:${seq}`, receivedAt: new Date().toISOString(), workTypeId,

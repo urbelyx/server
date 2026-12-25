@@ -12,7 +12,7 @@ export interface DialogRow {
   pendingPhotos: string[];
 }
 
-const COLS = `id, channel, chat_id as "chatId", resident_id as "residentId", state, pending, pending_photos as "pendingPhotos"`;
+export const DIALOG = `id, channel, chat_id as "chatId", resident_id as "residentId", state, pending, pending_photos as "pendingPhotos"`;
 
 /** Полчаса после слов об опасности (state.danger) разговор d с этим жителем идёт раньше остальных: и разбор его слов, и ответы ему. */
 export const IN_DANGER = `coalesce(d.state->>'danger' > to_char(clock_timestamp() at time zone 'UTC' - interval '30 minutes', 'YYYY-MM-DD"T"HH24:MI:SS'), false)`;
@@ -32,7 +32,7 @@ export async function lockDialog(db: Queryable, orgId: string, channel: string, 
     `insert into channel.dialogs (org_id, channel, chat_id, resident_id) values ($1, $2, $3, $4) on conflict (org_id, channel, chat_id) do nothing`,
     [orgId, channel, chatId, residentId],
   );
-  const { rows } = await db.query<DialogRow>(`select ${COLS} from channel.dialogs where channel = $1 and chat_id = $2 for update`, [channel, chatId]);
+  const { rows } = await db.query<DialogRow>(`select ${DIALOG} from channel.dialogs where channel = $1 and chat_id = $2 for update`, [channel, chatId]);
   return rows[0]!;
 }
 
@@ -51,7 +51,7 @@ export async function addPending(db: Queryable, id: string, text: string | null,
  */
 export async function dueDialog(db: Queryable, lateMs: number): Promise<DialogRow | null> {
   const { rows } = await db.query<DialogRow>(
-    `select ${COLS} from channel.dialogs d where process_after <= clock_timestamp() - make_interval(secs => $1::float / 1000)
+    `select ${DIALOG} from channel.dialogs d where process_after <= clock_timestamp() - make_interval(secs => $1::float / 1000)
      order by ${IN_DANGER} desc, process_after limit 1 for update skip locked`, [lateMs]);
   return rows[0] ?? null;
 }
