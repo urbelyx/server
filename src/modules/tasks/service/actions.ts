@@ -145,7 +145,7 @@ export const confirm = (db: PoolClient, me: Principal, id: string, v?: V) =>
   act(db, me, id, 'confirm', v, async (task) => {
     await ensureNotOwnWork(db, me, task);
     await ensureNoEmergency(db, id);
-    return { closed: true };
+    return { closed: true, needsAttention: false };
   });
 
 /** Вернуть выполненную задачу тому же исполнителю с причиной. */

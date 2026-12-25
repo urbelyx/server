@@ -39,7 +39,6 @@ export async function refusedCall(db: PoolClient, w: Who, raw: unknown): Promise
   const topicCode = words(c.topicCode, 64) ?? 'не прочитана';
   const topicText = words(c.topicText, 200);
   const address = (c.address ?? {}) as Record<string, unknown>;
-  const premise = words(address.premise, 50);
   const place = words(address.text, 300);
   // Предел с запасом: полный текст хранится в ходе заявки частями.
   const text = words(c.text, 20_000);
@@ -57,8 +56,8 @@ export async function refusedCall(db: PoolClient, w: Who, raw: unknown): Promise
     return;
   }
   const taskId = await callRefused(db, w, {
-    sourceId: `${w.connector}:${externalId}`, externalId, receivedAt, topic: topicText ?? words(c.topicCode, 64), text, houseId,
-    address: place && premise ? `${place}, кв. ${premise}` : place, entrance: read.address.entrance, phone: words(c.applicantPhone, 32),
+    sourceId: `${w.connector}:${externalId}`, externalId, receivedAt, topic: topicText ?? words(c.topicCode, 64), text,
+    address: place ? { text: place, houseId, premise: words(address.premise, 50), entrance: read.address.entrance } : null, phone: words(c.applicantPhone, 32),
     over: state === 'finished' || state === 'cancelled',
     outage: existing?.taskId ? null : await outageFor(db, read, w.hints.get(c) ?? null, wt, houseId),
   }, existing?.taskId ?? null);

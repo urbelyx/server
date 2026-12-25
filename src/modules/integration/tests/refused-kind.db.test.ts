@@ -49,6 +49,28 @@ describe.skipIf(!url)('непринятая запись о плановых р�
   });
 });
 
+describe.skipIf(!url)('короткая заявка и пометка', () => {
+  it('квартира и подъезд — в своих полях адреса, а не в строке', async () => {
+    await push(item('a1', 'h4', 'капает кран', { ...BAD, address: { text: 'ул. Выдуманная, 18', premise: '2', entrance: '1' } }));
+    const { id } = (await tasksAt('h4')).at(-1);
+    expect((await k.task(id)).address).toEqual({ text: 'ул. Выдуманная, 18', houseId: k.ids.h4, premise: '2', entrance: '1' });
+  });
+
+  it('работу приняли — пометка «сверьте с записью» на закрытой заявке не остаётся', async () => {
+    await k.person('worker', ['worker'], k.ids.b, 'worker');
+    await k.person('chief', ['chief'], k.ids.b);
+    // Прежние обращения этого дома в счёт «возможной аварии» здесь не нужны.
+    await k.sql(`update core.tasks set received_at = received_at - interval '1 day' where house_id = $1`, [k.ids.h4]);
+    const { id } = await k.phone('h4', 'капает смеситель', { externalId: 'a2' });
+    await k.ok('disp', 'POST', `/tasks/${id}/assign`, { assigneeId: k.ids.worker });
+    await push(item('a2', 'h4', 'капает смеситель и душ', BAD));
+    expect(await k.task(id)).toMatchObject({ needsAttention: true, attentionReason: 'call_mismatch' });
+    await k.ok('worker', 'POST', `/tasks/${id}/start`, {});
+    await k.ok('worker', 'POST', `/tasks/${id}/complete`, { note: 'Сделано' });
+    expect(await k.ok('chief', 'POST', `/tasks/${id}/confirm`, {})).toMatchObject({ status: 'closed', needsAttention: false, attentionReason: null });
+  });
+});
+
 describe.skipIf(!url)('непринятая запись об известном отключении', () => {
   it('ждёт проверки связи, в «возможную аварию» не считается; диспетчер подтверждает связь или направляет на ремонт', async () => {
     const o = await k.outage('lead', [k.place('h2')]);

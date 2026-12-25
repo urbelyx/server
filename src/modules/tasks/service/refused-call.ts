@@ -7,6 +7,7 @@ import { markMismatch, refusedBefore } from '../repo/attention.ts';
 import * as repo from '../repo/tasks.ts';
 import { continuedText, print, saidBefore } from './call-text.ts';
 import { noticeDanger } from './danger.ts';
+import { addressLine } from './edit.ts';
 import { joinAfterClassify, lockHousesForRecheck } from './emergency.ts';
 import { insertPlanned, resolveService } from './insert.ts';
 import { keepWhole } from './long-text.ts';
@@ -22,9 +23,7 @@ export interface RefusedCall {
   receivedAt: string;
   topic: string | null;
   text: string | null;
-  address: string | null;
-  houseId: string | null;
-  entrance: string | null;
+  address: repo.TaskAddress | null;
   phone: string | null;
   /** Работу внешняя система уже закончила или отменила. */
   over: boolean;
@@ -44,7 +43,7 @@ async function shortTask(db: PoolClient, by: By, c: RefusedCall, closed: repo.Ta
   const text = [intro, c.topic && `Тема: ${c.topic}`, c.text].filter(Boolean).join('\n');
   return insertPlanned(db, by.orgId, by.actorId, {
     workTypeId: null, service: await resolveService(db, null), title: 'Непринятый звонок', description: closed ? continuedText(closed.number, text) : text,
-    address: c.address ? { text: c.address, houseId: c.houseId, entrance: c.entrance } : (closed?.address ?? { text: 'Адрес в записи звонка' }), applicantPhone: c.phone ?? closed?.applicantPhone ?? null,
+    address: c.address ?? (closed?.address ?? { text: 'Адрес в записи звонка' }), applicantPhone: c.phone ?? closed?.applicantPhone ?? null,
     source: { kind: 'call', externalId: closed ? `${c.sourceId}#${closed.number}-${now.getTime()}` : c.sourceId },
     dueAt: dueAt(now, DAY_MIN), receivedAt: closed ? now.toISOString() : c.receivedAt, externalDueAt: null, originalTopic: c.topic,
     outage: outage && { id: outage.id, link: 'check' }, attention: outage ? (outage.overdue ? 'outage_overdue' : 'outage_check') : 'unknown_topic',
@@ -53,7 +52,7 @@ async function shortTask(db: PoolClient, by: By, c: RefusedCall, closed: repo.Ta
 
 /** Заявка открыта: пометка, непринятые слова в ходе заявки и тревога, если в них новая опасность. Ту же запись отвергли снова — ничего. */
 async function markOpen(db: PoolClient, by: By, task: repo.Task, c: RefusedCall): Promise<void> {
-  const said = [c.topic && c.topic !== task.originalTopic ? `Тема: ${c.topic}` : null, c.address, c.text].filter(Boolean).join('\n');
+  const said = [c.topic && c.topic !== task.originalTopic ? `Тема: ${c.topic}` : null, c.address && addressLine(c.address), c.text].filter(Boolean).join('\n');
   const refusedText = print(said);
   if (await refusedBefore(db, task.id, refusedText)) return;
   const before = await saidBefore(db, task);
