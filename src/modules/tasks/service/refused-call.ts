@@ -23,9 +23,13 @@ export interface RefusedCall {
   topic: string | null;
   text: string | null;
   address: string | null;
+  houseId: string | null;
+  entrance: string | null;
   phone: string | null;
   /** Работу внешняя система уже закончила или отменила. */
   over: boolean;
+  /** По адресу во время звонка действовало отключение названного ресурса: на проверку диспетчеру, как у принятой записи. */
+  outage: { id: string; overdue: boolean } | null;
 }
 
 interface By {
@@ -36,12 +40,14 @@ interface By {
 async function shortTask(db: PoolClient, by: By, c: RefusedCall, closed: repo.Task | null): Promise<string> {
   const now = new Date();
   const intro = `Программа не приняла запись звонка № ${c.externalId}. Откройте её в учётной системе и дополните заявку.`;
+  const outage = closed ? null : c.outage;
   const text = [intro, c.topic && `Тема: ${c.topic}`, c.text].filter(Boolean).join('\n');
   return insertPlanned(db, by.orgId, by.actorId, {
     workTypeId: null, service: await resolveService(db, null), title: 'Непринятый звонок', description: closed ? continuedText(closed.number, text) : text,
-    address: c.address ? { text: c.address } : (closed?.address ?? { text: 'Адрес в записи звонка' }), applicantPhone: c.phone ?? closed?.applicantPhone ?? null,
+    address: c.address ? { text: c.address, houseId: c.houseId, entrance: c.entrance } : (closed?.address ?? { text: 'Адрес в записи звонка' }), applicantPhone: c.phone ?? closed?.applicantPhone ?? null,
     source: { kind: 'call', externalId: closed ? `${c.sourceId}#${closed.number}-${now.getTime()}` : c.sourceId },
-    dueAt: dueAt(now, DAY_MIN), receivedAt: closed ? now.toISOString() : c.receivedAt, externalDueAt: null, attention: 'unknown_topic',
+    dueAt: dueAt(now, DAY_MIN), receivedAt: closed ? now.toISOString() : c.receivedAt, externalDueAt: null, originalTopic: c.topic,
+    outage: outage && { id: outage.id, link: 'check' }, attention: outage ? (outage.overdue ? 'outage_overdue' : 'outage_check') : 'unknown_topic',
   });
 }
 

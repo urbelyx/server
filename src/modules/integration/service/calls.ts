@@ -3,18 +3,16 @@ import type pg from 'pg';
 import type { PoolClient } from 'pg';
 import { withOrgRetry } from '../../../db/pool.ts';
 import { conflict } from '../../../http/errors.ts';
-import { detectHazard } from '../../hazard/index.ts';
 import { houseByExternal, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
-import { noticeFromSource } from '../../notices/index.ts';
-import { callComplaint, isPlannedNotice, matchOutage } from '../../outages/index.ts';
 import { getDefaultService } from '../../services/index.ts';
 import { firstCallAt, taskFromCall, type CallState } from '../../tasks/index.ts';
-import { getWorkType, type WorkType } from '../../worktypes/index.ts';
+import type { WorkType } from '../../worktypes/index.ts';
 import { findCall, lockDispatch, saveCall } from '../repo/calls.ts';
 import { workTypeForTopic } from '../repo/mappings.ts';
 import { saveStream } from '../repo/state.ts';
 import { eachItem, isNewer, type BatchMeta, type BatchResult, type Outcome } from './batch.ts';
+import { goesToNotice, knownTopic, outageFor, toNotice, type Target } from './call-kind.ts';
 import { hintsFor, loadRules } from './hints.ts';
 import { refusedCall } from './refused.ts';
 import { serviceFor } from './route.ts';
@@ -50,39 +48,10 @@ export interface Who {
   hints: Map<object, string | null>;
 }
 
-type Target = { taskId: string | null; noticeId: string | null; result: Outcome };
-
-/** Плановые работы и отключения (вид работ-оповещение) — черновик оповещения по дому, не задача. */
-async function toNotice(db: PoolClient, w: Who, c: Call, title: string, houseId: string | null): Promise<Target> {
-  const n = await noticeFromSource(db, w.actorId, {
-    orgId: w.orgId, houseId, addressText: c.address.text, title, text: c.text ?? null, sourceKind: 'call',
-    sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, untilAt: c.externalDueAt ?? null, externalState: c.state,
-  });
-  return { taskId: null, noticeId: n.noticeId, result: n.result };
-}
-
-/**
- * Звонок о ресурсе, который в это время был отключён по адресу. Опасность, своя поломка и ресурс, который не отключали, —
- * обычный порядок. Названо несколько ресурсов — отключены должны быть все.
- */
-async function outageFor(db: PoolClient, w: Who, c: Call, wt: WorkType | null, houseId: string | null) {
-  const topic = c.topicText ?? c.topicCode;
-  if (!houseId || detectHazard(c.text ?? '') || detectHazard(topic)) return null;
-  const resources = callComplaint({ topic, workType: wt?.title, hint: w.hints.get(c), text: c.text ?? null });
-  if (!resources) return null;
-  let first: { id: string; overdue: boolean } | null = null;
-  for (const resource of resources) {
-    const m = await matchOutage(db, { resource, houseId, entrance: c.address.entrance, at: c.receivedAt });
-    if (!m) return null;
-    first ??= { id: m.outage.id, overdue: m.overdue };
-  }
-  return first;
-}
-
 async function toTask(db: PoolClient, w: Who, c: Call, wt: WorkType | null, houseId: string | null, taskId: string | null): Promise<Target> {
   // Дом нужен до выбора службы: участок дома — одно из правил распределения.
   const house = houseId ?? (taskId ? null : await resolveHouse(db, c.address.text));
-  const outage = taskId ? null : await outageFor(db, w, c, wt, house);
+  const outage = taskId ? null : await outageFor(db, c, w.hints.get(c) ?? null, wt, house);
   const route = taskId ? null : await serviceFor(db, w.connector, c.routedTo, house, wt);
   const t = await taskFromCall(db, w.orgId, w.actorId, {
     sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, workTypeId: wt?.id ?? null,
@@ -99,16 +68,8 @@ async function acceptCall(db: PoolClient, w: Who, c: Call): Promise<Outcome> {
   const existing = await findCall(db, w.connector, c.externalId);
   if (existing && isNewer(existing.readAt, w.readAt)) return 'unchanged';
   const houseId = c.address.houseExternalId ? await houseByExternal(db, w.connector, c.address.houseExternalId) : null;
-  const wtId = await workTypeForTopic(db, w.connector, c.topicCode);
-  const wt = wtId ? await getWorkType(db, wtId) : null;
-  // Плановые отключения учётная система ведёт обычными темами: узнаём их по словам, жалобы остаются заявками.
-  const planned = Boolean(wt?.notification) || isPlannedNotice(c.topicText ?? c.topicCode, c.text ?? null);
-  // Названа опасность — это заявка, даже среди слов о плановых работах: черновик оповещения никого не позовёт.
-  const danger = detectHazard(c.text ?? '') !== null;
-  // Обращение, уже ставшее задачей или оповещением, своим видом не меняется; опасность, дописанная к оповещению, заводит заявку.
-  const over = c.state === 'finished' || c.state === 'cancelled';
-  const asNotice = existing ? existing.taskId === null && (!danger || over) : planned && !danger;
-  const target = asNotice
+  const wt = await knownTopic(db, w.connector, c.topicCode);
+  const target = goesToNotice(existing, wt, c)
     ? await toNotice(db, w, c, wt?.title ?? c.topicText ?? c.topicCode, houseId)
     : await toTask(db, w, c, wt?.notification ? null : wt, houseId, existing?.taskId ?? null);
   const changed = await saveCall(db, {
