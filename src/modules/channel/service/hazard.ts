@@ -1,98 +1,24 @@
-// Опасность для жизни по одному сообщению: без базы, сети и ИИ. Ответ — только осторожный совет («Если…», «Возможно…»):
-// слова жителя — не подтверждённый факт, и бот не обещает, что кто-то уже едет.
-import * as w from './hazard-words.ts';
+// Правила опасности вынесены в отдельный модуль: по ним же идёт аварийный сигнал по задаче из любого источника.
+import { saidDangers, type HazardKind } from '../../hazard/index.ts';
+import type { Draft } from './types.ts';
 
-export type HazardKind = 'gas' | 'carbon_monoxide' | 'trapped' | 'medical' | 'fire' | 'electric_water' | 'burst' | 'explosion' | 'lift_trapped';
+export { continuesDanger, detectHazard, HAZARD_REPLIES, type HazardKind } from '../../hazard/index.ts';
 
-const CALL = 'Не ждите ответа бота.';
-export const HAZARD_REPLIES: Record<HazardKind, string> = {
-  gas: `Если пахнет газом: не включайте и не выключайте свет и приборы, не пользуйтесь огнём, откройте окна, выйдите из помещения и позвоните 104 или 112. ${CALL}`,
-  carbon_monoxide: `Возможно, это отравление угарным газом. Выведите людей на свежий воздух, не пользуйтесь лифтом, не трогайте электроприборы и позвоните 112 (газовая служба — 104). ${CALL}`,
-  trapped: `Если человеку нужна помощь, немедленно позвоните 112 и назовите адрес и что происходит. ${CALL}`,
-  medical: `Если человеку плохо, немедленно звоните 103 или 112. ${CALL}`,
-  fire: `Если есть пожар, задымление или угроза жизни — немедленно покиньте опасное место и позвоните 112. ${CALL}`,
-  explosion: `Если есть пожар, задымление или угроза жизни — немедленно покиньте опасное место и позвоните 112. ${CALL}`,
-  electric_water: `Возможно, это опасно: вода рядом с электричеством. Не трогайте щиток и проводку, не стойте в воде, по возможности отойдите. При угрозе жизни звоните 112. ${CALL}`,
-  // Текст из старого бота (resident-flow.js LIFT_TRAPPED_NOTICE), без правок.
-  lift_trapped: 'Если кто-то застрял в лифте: нажмите в кабине кнопку вызова диспетчера и не пытайтесь открыть двери или выбраться сами. Если человеку плохо или долго никто не отвечает — звоните 112. Не ждите ответа бота.',
-  burst: `Возможно, это прорыв горячей воды или пара. Не подходите близко, не трогайте трубы и проводку, предупредите соседей. При угрозе жизни звоните 112. ${CALL}`,
-};
+/** О какой опасности житель говорит сейчас, от самой страшной; null — ни о какой. «Запах газа устранили» — уже ни о какой. */
+export const dangerNow = (text: string): HazardKind | null => saidDangers(text)[0] ?? null;
 
-const has = (t: string, re: RegExp) => re.test(t);
-const near = (t: string, a: RegExp, b: RegExp, win = 40) =>
-  new RegExp(`(?:${a.source}).{0,${win}}(?:${b.source})|(?:${b.source}).{0,${win}}(?:${a.source})`, 'u').test(t);
+type Said = Pick<Draft, 'problem' | 'hazard' | 'number'>;
 
-function withoutDenied(n: string): string {
-  return w.NEGATED_DANGER.reduce((t, re) => t.replace(re, ' '), n);
-}
+/** Заявка у диспетчера, и тревога по ней поднята. */
+export const alarmed = (d: Pick<Draft, 'hazard' | 'number'>): boolean => d.number !== undefined && d.hazard === 'yes';
 
-function carbonMonoxide(n: string): boolean {
-  const hit = has(n, /угарн|угорел|угар(?![\p{L}])|удушь|нечем дышать|не хватает воздуха|задохн|задыха|задуш/u)
-    || (has(n, /отрав/u) && has(n, /газ|угарн|дым|испарен|человек|ребен|дет[иья]|сосед|скор/u));
-  if (!hit || has(n, /датчик|сигнализатор|детектор|установил|поставил/u)) return false;
-  // «Душно, жара, задыхаемся» без газа и дыма — не угарный газ.
-  return !(has(n, /задыха|задохн/u) && has(n, /жар[аыеуо]|душно|духот|влажн/u) && !has(n, /газ|дым|угар/u));
-}
+export const namesDanger = (text: string): boolean => dangerNow(text) !== null;
 
-/** Человек не может выйти — только вместе с призывом о помощи или огнём и газом. Вода с «соседи не открывают» — не сюда. */
-function trapped(n: string): boolean {
-  if (!has(n, w.BLOCKED)) return false;
-  return has(n, w.DISTRESS) || (has(n, w.PEOPLE) && has(n, /дым|пожар|горит|газ|угар/u));
-}
+/**
+ * Опасность в новых словах жителя или в них вместе с уже сказанным: «вода течёт» … «на щиток». Тревога по черновику уже поднята —
+ * прежние слова известны, важны только новые.
+ */
+export const dangerIn = (draft: Said | null, text: string): HazardKind | null =>
+  dangerNow(text) ?? (draft?.problem && !alarmed(draft) ? dangerNow(`${draft.problem}\n${text}`) : null);
 
-function medical(n: string): boolean {
-  if (has(n, w.MEDICAL) || has(n, w.UNWELL_PERSON)) return true;
-  return has(n, w.FELL) && !has(n, w.ANIMAL_OR_THING);
-}
-
-function fire(t: string): boolean {
-  const hit = has(t, /пожар(?!н)|возгора|подожгл|подожжен|подпалил|пламя|задымлен|дымит|дымится|тлеет|тлеют|воспламен/u)
-    || (has(t, /(?<![\p{L}])(?:дым|дыма|дымом|дыму)(?![\p{L}])/u) && !has(t, w.BENIGN_SMOKE))
-    || (has(t, /горит|горят|загорел|загорает|полыхает/u) && has(t, w.BURNABLE) && !has(t, w.BENIGN_BURNING))
-    || has(t, /запах гар|пахнет гар|гарью|горелым|паленым/u)
-    || near(t, /искр|коротк|замыкан/u, /дым|гар[ьи]|пламя|огон|тлеет|горит/u, 30);
-  if (!hit) return false;
-  const joking = has(t, w.FIGURATIVE_PLACE) || (has(t, w.LAUGH) && !has(t, w.BURNABLE));
-  const steamOnly = has(t, /кипят|пар(?![\p{L}])|пара(?![\p{L}])|паром/u) && !has(t, /пожар|горит|гар/u);
-  return !joking && !steamOnly;
-}
-
-function electricWater(n: string): boolean {
-  const t = n.replace(/водосчетчик\p{L}*|счетчик\p{L}*\s+(?:на\s+)?(?:(?:холодн|горяч)\p{L}*\s+)?вод\p{L}*|счетчик\p{L}*\s+(?:хвс|гвс)/gu, ' ');
-  return near(t, /вода|воду|воды|воде|залил|залило|затопил|затопило|течет|льется|мокр|капает|хлещет/u, /щит|щиток|электрощит|проводк|розетк|счетчик|электропровод/u);
-}
-
-function burst(n: string): boolean {
-  const loud = has(n, /грохот|грохнул|хлопок|взрыв|взорв|бабах|рвануло/u);
-  const hotJet = has(n, /кипяток|кипят|горяч|струей|хлещет|фонтан|бьет|паром|пар(?![\p{L}])|обжиг|ошпар/u);
-  const scalding = has(n, /кипяток|кипятком|ошпар|пар валит|пар везде|паром заволокло|все в пару/u)
-    && has(n, /хлещет|бьет|фонтан|льется|течет|прорвал|прорыв|валит|везде|заволокло|в пару/u);
-  return (loud && has(n, w.PLUMBING) && hotJet && !has(n, w.BENIGN_EXPLOSION)) || scalding;
-}
-
-function explosion(t: string): boolean {
-  const bang = has(t, /взрыв|взорв|рвануло|бабахнуло/u)
-    || near(t, /хлопок|грохот/u, /газ|кухн|подъезд|квартир|дом(?![\p{L}])|доме|плит|баллон|котел/u);
-  const joking = has(t, w.FIGURATIVE_PLACE) || (has(t, w.LAUGH) && !has(t, /газ|баллон|плит|котел|котл/u));
-  return bang && !joking && !has(t, w.BENIGN_EXPLOSION) && !(has(t, w.PLUMBING) && !has(t, /газ|баллон|плит/u));
-}
-
-/** Вид опасности по нормализованному тексту или null. Порядок: от самого опасного. */
-export function detectHazard(normalized: string): HazardKind | null {
-  const n = withoutDenied(normalized);
-  if (n.length < 4) return null;
-  const t = n.replace(w.THREAT_VERBS, ' ');
-  const checks: [HazardKind, (s: string) => boolean, string][] = [
-    ['gas', (s) => has(s, w.GAS_SMELL), n],
-    ['carbon_monoxide', carbonMonoxide, n],
-    ['trapped', trapped, n],
-    ['medical', medical, n],
-    ['fire', fire, t],
-    ['electric_water', electricWater, n],
-    ['burst', burst, n],
-    ['explosion', explosion, t],
-    // Застряли в лифте без призыва о помощи: памятка, как в старом боте (общие правила выше — раньше, как там).
-    ['lift_trapped', (s) => has(s, w.LIFT_TRAPPED), n],
-  ];
-  return checks.find(([, check, s]) => check(s))?.[0] ?? null;
-}
+export const dangerWith = (draft: Said | null, text: string): boolean => dangerIn(draft, text) !== null;

@@ -45,8 +45,8 @@ beforeAll(async () => {
 afterAll(async () => t?.close());
 
 describe.skipIf(!url)('фото к задаче', () => {
-  it('до назначения — нельзя (403); исполнитель прикладывает, EXIF вырезан, число фото в задаче', async () => {
-    expect((await upload('pw', ids.task, JPEG(1))).status).toBe(403);
+  it('до назначения заявка закрыта (404); исполнитель прикладывает, EXIF вырезан, число фото в задаче', async () => {
+    expect((await upload('pw', ids.task, JPEG(1))).status).toBe(404);
     expect((await call('pd', 'POST', `/tasks/${ids.task}/assign`, { assigneeId: ids.w })).status).toBe(200);
     const r = await upload('pw', ids.task, JPEG(1));
     expect(r.status).toBe(201);

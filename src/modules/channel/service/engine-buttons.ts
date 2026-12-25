@@ -1,9 +1,10 @@
 // Нажатия кнопок и контакт. Кнопки отвечают сразу, без паузы на дописывание.
 import { onAccountButton, onAccountContact } from './account-engine.ts';
 import { advance } from './flow.ts';
-import { closedText, isUrgent } from './hours.ts';
-import { B, menu, myRequests, reply, submitted, T, topicButtons } from './replies.ts';
-import { emptyDraft, type DialogState, type HazardAnswer, type Outcome, type Ports, type Resident } from './types.ts';
+import { alarmed } from './hazard.ts';
+import { closedText, contactsInstead, isUrgent } from './hours.ts';
+import { B, contactsReply, menu, myRequests, reply, submitted, T, topicButtons } from './replies.ts';
+import { emptyDraft, type DialogState, type Draft, type HazardAnswer, type Outcome, type Ports, type Resident } from './types.ts';
 
 const HAZARD: Record<string, HazardAnswer> = { 'hz:yes': 'yes', 'hz:no': 'no', 'hz:unknown': 'unknown' };
 
@@ -19,15 +20,32 @@ async function topicReply(ports: Ports, state: DialogState, code: string): Promi
   return { state, replies: [a ? reply(a.text, ...topicButtons(a.buttons)) : T.noAnswer] };
 }
 
+/** Записать обращение. Дом чужой, и контакты даны — так и сказать, заявка уже закрыта с этим результатом. */
+async function submitDraft(ports: Ports, state: DialogState, d: Draft): Promise<Outcome> {
+  const { number, contacts } = await ports.submit(d, state.seq + 1);
+  const lastAddress = d.house ? { houseId: d.house.houseId, text: d.house.text } : null;
+  const resident: Partial<Resident> = { lastAddress, ...(d.phone ? { phone: d.phone } : {}) };
+  const said = contacts ? contactsReply(number, contacts) : submitted(number);
+  return { state: { step: 'idle', draft: null, seq: state.seq + 1 }, replies: [said], resident };
+}
+
+/** Чужой дом с проверенными контактами: «Отправить» не ждём — сразу записываем и отвечаем. */
+export async function settlePartner(ports: Ports, out: Outcome): Promise<Outcome> {
+  const d = out.state.draft;
+  if (out.state.step !== 'confirm' || !d || !contactsInstead(d)) return out;
+  const done = await submitDraft(ports, out.state, d);
+  // Карточка проверки больше не нужна: вместо неё ответ с контактами, остальное (например, «фото получил») остаётся.
+  return { ...done, replies: [...out.replies.slice(0, -1), ...done.replies], resident: { ...out.resident, ...done.resident } };
+}
+
 async function send(ports: Ports, state: DialogState): Promise<Outcome> {
   const d = state.draft;
-  if (!d || state.step !== 'confirm') return { state, replies: [menu(Boolean(d))] };
+  // Заявка об опасности уже у диспетчера: «Отправить» под старым сообщением второй не заводит.
+  if (!d || state.step !== 'confirm' || d.number !== undefined) return { state, replies: [menu(Boolean(d))] };
   // Черновик остаётся на шаге проверки: когда приём откроется, житель нажмёт «Отправить» ещё раз.
   const closed = isUrgent(d) ? null : await closedText(ports);
   if (closed) return { state, replies: [reply(`${closed}\n\nЗаявку я сохранил. Когда приём откроется, нажмите «Отправить».`, [B.send], [B.menu])] };
-  const { number } = await ports.submit(d, state.seq + 1);
-  const resident: Partial<Resident> = { lastAddress: d.house, ...(d.phone ? { phone: d.phone } : {}) };
-  return { state: { step: 'idle', draft: null, seq: state.seq + 1 }, replies: [submitted(number)], resident };
+  return submitDraft(ports, state, d);
 }
 
 function chooseHouse(state: DialogState, resident: Resident, id: string): Outcome {
@@ -45,7 +63,8 @@ function draftButton(state: DialogState, resident: Resident, action: string): Ou
   if (action === 'resume') return advance(state, resident);
   if (action === 'common') return advance({ ...state, draft: { ...d, common: true } }, resident);
   if (action === 'nophone') return advance({ ...state, draft: { ...d, noPhone: true } }, resident);
-  if (action in HAZARD) return advance({ ...state, draft: { ...d, hazard: HAZARD[action]! } }, resident);
+  // Старая кнопка «Нет» под прежним вопросом поднятую тревогу не отменяет.
+  if (action in HAZARD) return advance(!alarmed(d) ? { ...state, draft: { ...d, hazard: HAZARD[action]! } } : state, resident);
   if (action === 'edit_address') return advance({ ...state, draft: { ...d, house: null, options: [], flat: null, common: false } }, resident);
   return null;
 }
