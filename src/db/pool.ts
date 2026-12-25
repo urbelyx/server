@@ -39,18 +39,22 @@ export async function withOrg<T>(pool: pg.Pool, orgId: string, fn: (db: pg.PoolC
   }
 }
 
-const TRIES = 3;
+const TRIES = 6;
+
+/** Пауза перед повтором: растёт и у каждого своя, иначе те же соседи столкнулись бы снова. */
+const pause = (tried: number) => new Promise((done) => setTimeout(done, Math.random() * 25 * 2 ** tried));
 
 /**
  * То же, но прерванное базой повторяется целиком: иначе человек получил бы «ошибку сервера» только за то, что сосед в ту же секунду
  * нажал свою кнопку. Для работы, которая меняет одну базу: отправленное наружу повторилось бы.
  */
 export async function withOrgRetry<T>(pool: pg.Pool, orgId: string, fn: (db: pg.PoolClient) => Promise<T>): Promise<T> {
-  for (let left = TRIES; ; left -= 1) {
+  for (let tried = 1; ; tried += 1) {
     try {
       return await withOrg(pool, orgId, fn);
     } catch (err) {
-      if (left <= 1 || !interrupted(err)) throw err;
+      if (tried >= TRIES || !interrupted(err)) throw err;
+      await pause(tried);
     }
   }
 }
