@@ -85,17 +85,23 @@ export async function lockSubject(db: Queryable, taskId: string): Promise<void> 
 const TOGETHER = "interval '12 hours'";
 const LAST = 6;
 
-/** Недавние слова об этой заявке, от первых к последним: первые слова и описание, если она свежая, записи сотрудников и сообщения жителя. Без said — его ещё читают. */
-export async function recentWords(db: Queryable, taskId: string, said: string): Promise<string[]> {
+/**
+ * С чем читать новые слова об этой заявке, от первых к последним: с чего она началась и недавние слова — записи сотрудников и сообщения жителя.
+ * Начало (описание и первый текст) в счёт недавних не входит: сколько бы ни написали потом, речь о нём. Для жителя (byResident) оно и не
+ * устаревает: он пишет о своей беде и через неделю, и когда заявку закрыли. Без said — его ещё читают.
+ */
+export async function recentWords(db: Queryable, taskId: string, said: string, byResident: boolean): Promise<string[]> {
   const { rows } = await db.query<{ text: string }>(
     `select x.text from (
-       select t.description as text, t.received_at as at from core.tasks t where t.id = $1 and t.description is not null
-       -- Первые слова как они были: в описании после них строки программы, и «прямо на щиток» к «течёт с потолка» уже не примыкает.
-       union all select t.original_text, t.received_at + interval '1 millisecond' from core.tasks t where t.id = $1 and t.original_text is not null
-       union all select n.text, n.created_at from core.task_notes n where n.task_id = $1
-       union all select m.text, m.created_at from channel.task_messages m where m.task_id = $1 and m.side = 'resident') x
-     where x.at > now() - ${TOGETHER} and btrim(x.text) <> btrim($2) order by x.at desc limit ${LAST}`, [taskId, said]);
-  return rows.map((r) => r.text).reverse();
+       -- Первый текст отдельно: в описании после него строки программы, и «прямо на щиток» к «течёт с потолка» уже не примыкает.
+       select f.text, t.received_at as at, f.n from core.tasks t cross join lateral (values (t.description, 1), (t.original_text, 2)) f(text, n)
+       where t.id = $1 and ($3 or t.received_at > now() - ${TOGETHER})
+       union all (select w.text, w.at, 3 from (
+         select n.text, n.created_at as at from core.task_notes n where n.task_id = $1
+         union all select m.text, m.created_at from channel.task_messages m where m.task_id = $1 and m.side = 'resident') w
+         where w.at > now() - ${TOGETHER} and btrim(w.text) <> btrim($2) order by w.at desc limit ${LAST})) x
+     where btrim(x.text) <> btrim($2) order by x.at, x.n`, [taskId, said, byResident]);
+  return rows.map((r) => r.text);
 }
 
 /** Всё, что об этой заявке уже говорили до нынешнего сообщения: с этим сравнивают, повтор оно или новость. */

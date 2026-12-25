@@ -129,7 +129,7 @@ async function knownInAlarm(db: PoolClient, task: Task, fresh: string[]): Promis
 export async function noticeDanger(db: PoolClient, task: Task, next: Words, keepVersion = false): Promise<Danger | null> {
   if (task.quiet) return null;
   const said = next.said?.trim() ? next.said : null;
-  const heard = { recent: said ? await recentWords(db, task.id, said) : [], earlier: said ? await earlierWords(db, task.id) : [], open: await openKinds(db, task.id) };
+  const heard = { recent: said ? await recentWords(db, task.id, said, next.source === 'resident') : [], earlier: said ? await earlierWords(db, task.id) : [], open: await openKinds(db, task.id) };
   const saying = sayingOf(task, next, await knownOf(db, task, next.near), heard);
   if (!saying.mentions.length) return null;
   const s = await dangerState(db, task.id);
@@ -179,9 +179,18 @@ export async function dangerSaid(db: PoolClient, taskId: string, text: string | 
 export const dangersIn = async (db: PoolClient, taskId: string, text: string, near: string[] = []): Promise<HazardKind[]> =>
   saidDangers(text, await namedIn(db, [taskId, ...near]));
 
-/** Есть ли в словах опасность — до того, как решено, что делать с закрытой заявкой. */
+/**
+ * Опасности в словах об этой самой заявке: и те, что видны только вместе с уже сказанным о ней («течёт с потолка», потом «прямо на щиток»).
+ * Для заявки, которая закончена: открытой то же самое делает noticeDanger.
+ */
+export async function dangersAbout(db: PoolClient, taskId: string, text: string, by: { resident: boolean; near?: string[] }): Promise<HazardKind[]> {
+  const alone = await dangersIn(db, taskId, text, by.near);
+  return alone.length ? alone : kindsOf(joinedMentions(await recentWords(db, taskId, text, by.resident), text));
+}
+
+/** Есть ли в словах жителя о своей заявке опасность — до того, как решено, что делать с закрытой. near — другие его заявки. */
 export const saysDanger = async (db: PoolClient, taskId: string, text: string, near: string[] = []): Promise<boolean> =>
-  (await dangersIn(db, taskId, text, near)).length > 0;
+  (await dangersAbout(db, taskId, text, { resident: true, near })).length > 0;
 
 const active = () =>
   conflict('По заявке идёт авария. Сначала решите это в сигнале: «Авария устранена» или «Не авария»', 'emergency_active');

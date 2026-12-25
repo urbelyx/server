@@ -8,7 +8,7 @@ import { isFormerAssignee } from '../repo/handovers.ts';
 import { insertNote, notesOf, type NoteRow, type NoteSource } from '../repo/notes.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, canView } from './access.ts';
-import { noticeDanger, saysDanger } from './danger.ts';
+import { dangersAbout, noticeDanger } from './danger.ts';
 import { notVisible } from './moved.ts';
 import { isOver, lockHouseIfOver, reportDanger } from './report-danger.ts';
 
@@ -36,7 +36,7 @@ export async function listNotes(db: PoolClient, me: Principal, taskId: string) {
 export async function addProgress(db: PoolClient, me: Principal, taskId: string, text: string) {
   await lockHouseIfOver(db, taskId);
   const task = await repo.getTaskForUpdate(db, taskId);
-  const danger = task !== null && !task.quiet && (await saysDanger(db, taskId, text));
+  const danger = task !== null && !task.quiet && (await dangersAbout(db, taskId, text, { resident: false })).length > 0;
   // Задачу передали другой службе, пока работа шла: прежний исполнитель может дописать, что успел сделать.
   if (task && !allows(me, 'tasks.complete', task) && (task.status !== 'cancelled' || danger) && (await isFormerAssignee(db, taskId, me.userId))) {
     return keepProgress(db, me, task, text);

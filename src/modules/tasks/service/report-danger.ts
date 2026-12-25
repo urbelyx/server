@@ -1,13 +1,12 @@
 // Опасность в словах отчёта с телефона: текст отчёта, «Сделал другое», заключение, причина отказа.
 // Отчёт мог быть написан до «Авария устранена» — тревога всё равно поднимается, решает человек.
 import type { PoolClient } from 'pg';
-import { saidDangers, type HazardKind } from '../../hazard/index.ts';
+import type { HazardKind } from '../../hazard/index.ts';
 import { entriesFor, record } from '../../journal/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
-import { everNamed } from '../repo/dangers.ts';
 import { insertNote } from '../repo/notes.ts';
 import * as repo from '../repo/tasks.ts';
-import { noticeDanger, type Danger } from './danger.ts';
+import { dangersAbout, noticeDanger, type Danger } from './danger.ts';
 import { lockHousesForRecheck } from './emergency.ts';
 import { insertPlanned, resolveService } from './insert.ts';
 import { dueAt } from './rules.ts';
@@ -66,7 +65,7 @@ export async function reportDanger(
   if (!said?.trim()) return null;
   if (!isOver(task)) return noticeDanger(db, task, { said, source: 'report' });
   if (task.quiet) return null;
-  const kinds = saidDangers(said, await everNamed(db, task.id));
+  const kinds = await dangersAbout(db, task.id, said, { resident: false });
   if (!kinds.length) return null;
   const open = await continuation(db, task.id);
   if (!open) return { continuedAs: await startNew(db, w, task, said, kinds[0]!) };
