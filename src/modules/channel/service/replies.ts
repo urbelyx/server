@@ -1,5 +1,5 @@
 // Тексты и кнопки бота. Без телефонов и адресов организации: их бот берёт только из справки организации.
-import type { Button, Draft, HazardAnswer, MyRequest, Reply } from './types.ts';
+import type { Button, Draft, HazardAnswer, MyRequest, PartnerContacts, Reply } from './types.ts';
 
 export const btn = (text: string, action: string): Button => ({ text, kind: 'action', action });
 export const reply = (text: string, ...rows: Button[][]): Reply => ({ text, buttons: rows });
@@ -36,6 +36,7 @@ export const T = {
   notUnderstood: reply('Не понял вас. Если что-то сломалось, опишите одним сообщением: что случилось и где (улица, дом, квартира). Или выберите:', [B.newRequest], [B.my], [B.reference]),
   noAnswer: reply('Готового ответа на этот вопрос у меня нет. Если это неисправность — опишите её, и я оформлю заявку.', [B.newRequest], [B.reference], [B.menu]),
   askProblem: reply('Опишите, что случилось: например, «течёт батарея в комнате» или «не горит свет в подъезде».'),
+  askDangerPlace: 'Где это происходит? Напишите улицу и номер дома, например «Ленина 15 кв 7».',
   houseNotFound: reply('Не нашёл такой дом среди домов, которые мы обслуживаем. Напишите улицу и номер дома ещё раз, например «Ленина 15 кв 7».', [B.drop]),
   pickHouse: 'Какой из этих домов?',
   askFlat: reply('Номер квартиры? Если неисправность в подъезде, подвале или во дворе — нажмите кнопку.', [B.common]),
@@ -43,10 +44,17 @@ export const T = {
   phoneSaved: reply('Телефон записал.'),
   useButtons: reply('Не понял ответ. Выберите кнопку под вопросом.'),
   askHazard: reply('Есть ли опасность: вода рядом с электричеством, сильный поток воды, угроза людям или имуществу?', [btn('Да', 'hz:yes'), btn('Нет', 'hz:no')], [btn('Не знаю', 'hz:unknown')]),
+  /** Перед первым вопросом заявки, если в том же сообщении был и справочный вопрос. */
+  faultToo: 'А о неисправности оформлю отдельную заявку.',
+  /** Нет воды, света или тепла, житель спрашивает «когда дадут», а согласованного ответа нет. Сроки не придумываем. */
+  /** То же, но адрес ещё не назван: отключение проверим по нему. */
+  termByAddress: 'Проверю, есть ли по вашему адресу сведения об отключении. Если их нет, оформлю заявку.',
+  noTerm: 'Когда включат, сказать не могу: сведений о сроках у меня нет. Оформлю заявку.',
   dropped: reply('Черновик заявки удалён.', [B.menu]),
   nothingToCancel: reply('Черновика заявки нет. Поданную заявку может отменить только диспетчер — позвоните в диспетчерскую.', [B.menu]),
   noRequests: reply('У вас пока нет заявок, поданных здесь.', [B.newRequest], [B.menu]),
   urgent: 'Если есть угроза жизни — звоните 112. Опишите, что случилось и где, — я сразу оформлю заявку.',
+  givenToPeople: reply('Программа не смогла разобрать ваше сообщение, его прочитает диспетчер. Если срочно, звоните в диспетчерскую, при угрозе жизни — 112.', [B.menu]),
   noTopics: reply('Справка пока не заполнена.', [B.menu]),
 };
 
@@ -74,23 +82,47 @@ export function confirmCard(d: Draft): Reply {
 }
 
 export const submitted = (n: number): Reply =>
-  reply(`Заявка №${n} принята. О ходе работ я напишу сюда. Узнать, что с заявкой, можно кнопкой «Мои заявки».`, [B.my], [B.menu]);
+  reply(`Заявка №${n} зарегистрирована. О ходе работ я напишу сюда. Узнать, что с заявкой, можно кнопкой «Мои заявки».`, [B.my], [B.menu]);
+
+/** «УК «Пример». Телефон: 0-00-00. Когда отвечают: пн–пт 8:00–17:00.» */
+function contactLines(p: PartnerContacts): string {
+  return [p.title, p.phone ? `Телефон: ${p.phone}` : null, p.hours ? `Когда отвечают: ${p.hours}` : null].filter(Boolean).join('\n');
+}
+
+export const contactsReply = (n: number, p: PartnerContacts): Reply =>
+  reply(`Этот дом обслуживает другая организация. Чтобы оформить ремонт, обратитесь к ней:\n${contactLines(p)}\n\nВаше обращение я записал под №${n}, но мастера по нему мы не отправляем.`, [B.menu]);
 
 export const STATUS_WORD: Record<string, string> = {
-  new: 'принята', assigned: 'передана исполнителю', in_progress: 'в работе', done: 'выполнена, ждёт проверки',
+  new: 'зарегистрирована', assigned: 'передана исполнителю', in_progress: 'в работе', done: 'выполнена, ждёт проверки',
   closed: 'выполнена', cancelled: 'отменена',
+};
+
+const stateWords = (r: MyRequest): string => {
+  if (r.partnerTitle) return `ремонт ведёт ${r.partnerTitle}`;
+  if (r.outage) return 'связана с отключением';
+  return r.withoutVisit ? 'закрыта без выезда' : (STATUS_WORD[r.status] ?? r.status);
 };
 
 export function myRequests(items: MyRequest[]): Reply {
   if (items.length === 0) return T.noRequests;
-  const lines = items.map((r) => `№${r.number} — ${r.title} (${r.addressText}): ${r.withoutVisit ? 'закрыта без выезда' : (STATUS_WORD[r.status] ?? r.status)}`);
+  const lines = items.map((r) => `№${r.number} — ${r.title} (${r.addressText}): ${stateWords(r)}`);
   const open = items.filter((r) => r.status !== 'closed' && r.status !== 'cancelled').slice(0, 5);
   const add = open.map((r) => [btn(`Дополнить №${r.number}`, `add:${r.number}`)]);
   return reply(['Ваши последние заявки:', ...lines].join('\n'), ...add, [B.newRequest], [B.menu]);
 }
 
 /** Сообщение жителю о ходе работ. Только смена статуса, без имени исполнителя и без фото. */
-export function statusNotice(number: number, title: string, status: string, resolution: string | null = null): Reply | null {
+export function statusNotice(number: number, title: string, status: string, resolution: string | null = null, partner: PartnerContacts | null = null): Reply | null {
+  if (status === 'closed' && resolution === 'outage') {
+    return reply(`Обращение №${number} (${title}) связано с отключением по вашему адресу. Когда ресурс восстановят, а у вас его не будет, напишите сюда. Есть и другая неисправность — допишите к обращению.`,
+      [btn(`Дополнить №${number}`, `add:${number}`)], [B.my]);
+  }
+  if (status === 'closed' && partner) {
+    const what = resolution === 'passed_to_partner'
+      ? 'Мы передали обращение организации, которая ведёт ремонт в вашем доме:'
+      : 'Ремонт в вашем доме ведёт другая организация, обратитесь к ней:';
+    return reply(`Заявка №${number} (${title}). ${what}\n${contactLines(partner)}\n\nЕсли вопрос остался — напишите сюда.`, [B.my]);
+  }
   if (status === 'closed' && resolution) {
     const how = resolution === 'solved_by_phone' ? 'вопрос решён по телефону' : 'вам ответил диспетчер';
     return reply(`Заявка №${number} (${title}) закрыта без выезда мастера: ${how}. Если вопрос остался — напишите сюда.`, [B.my]);

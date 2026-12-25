@@ -1,13 +1,15 @@
 import type { PoolClient } from 'pg';
 import { badRequest, conflict } from '../../../http/errors.ts';
-import { record } from '../../journal/index.ts';
-import { getService, onDutyNow } from '../../services/index.ts';
+import { getService } from '../../services/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
-import * as repo from '../repo/tasks.ts';
+import type { Task } from '../repo/tasks.ts';
 import { lockVisible } from './actions.ts';
-import { ensure } from './access.ts';
-import { decideDelivery, dueAt, statusRu } from './rules.ts';
+import { ensure, ensureDirect } from './access.ts';
+import { ensureMovable, recordDirect } from './handover.ts';
+import { refuseArea } from './insert.ts';
+import { moveToService } from './move.ts';
+import { checkTriage } from './triage.ts';
 
 export interface TransferInput {
   serviceId: string;
@@ -16,32 +18,23 @@ export interface TransferInput {
   expectedVersion?: number;
 }
 
-const OPEN = ['new', 'assigned', 'in_progress'];
-
 /**
- * Передать открытую задачу в другую службу (другой ЖЭУ, Аварийная, Электрослужба).
- * Исполнитель снимается, доставка — по порядку новой службы. Срок прежний, если вид работ не меняется.
+ * Передать открытую задачу сразу (другой ЖЭУ, Аварийная, Электрослужба) — диспетчер. Начальник просит службу
+ * о передаче (handover.ts). Исполнитель снимается, доставка — по порядку новой службы, срок прежний.
  */
-export async function transfer(db: PoolClient, me: Principal, id: string, input: TransferInput): Promise<repo.Task> {
+export async function transfer(db: PoolClient, me: Principal, id: string, input: TransferInput): Promise<Task> {
   const task = await lockVisible(db, me, id, input.expectedVersion);
   ensure(me, 'tasks.assign', task);
-  if (task.quiet) throw conflict('Задача из прошлого — только учёт: её можно отменить, но не передать', 'quiet_task');
-  if (!OPEN.includes(task.status)) throw conflict(`Задача ${statusRu(task.status)} — передать нельзя`, 'bad_status');
+  ensureMovable(task);
+  checkTriage(me, task);
   const service = await getService(db, input.serviceId);
   if (!service) throw badRequest('Служба не найдена');
-  ensure(me, 'tasks.assign', { serviceId: service.id, assigneeId: null });
+  ensureDirect(me, task.serviceId, service.id);
   const wt = input.workTypeId ? await getWorkType(db, input.workTypeId) : null;
   if (input.workTypeId && !wt) throw badRequest('Вид работ не найден');
-  if (service.id === task.serviceId && !wt) throw conflict('Задача уже в этой службе', 'same_service');
-  const d = decideDelivery(service.deliveryMode, await onDutyNow(db, service.id));
-  await repo.setTransfer(db, id, {
-    serviceId: service.id, workTypeId: wt?.id ?? task.workTypeId, title: wt ? wt.title : task.title,
-    dueAt: wt ? dueAt(new Date(task.receivedAt), wt.dueMinutes) : task.dueAt, ...d, reason: input.reason,
-  });
-  const details = {
-    from: task.status, to: d.status, fromServiceId: task.serviceId, serviceId: service.id, assigneeId: d.assigneeId,
-    workTypeId: wt?.id ?? null,
-  };
-  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.transfer', objectType: 'task', objectId: id, details });
-  return (await repo.getTask(db, id))!;
+  const same = service.id === task.serviceId;
+  if (same && !wt) throw conflict('Задача уже в этой службе', 'same_service');
+  await refuseArea(db, service, task.address.houseId, wt?.id ?? task.workTypeId);
+  const handoverId = same ? null : await recordDirect(db, me, task, service.id, input.reason);
+  return moveToService(db, me, task, { service, workType: wt, reason: input.reason, handoverId, said: input.reason });
 }
