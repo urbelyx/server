@@ -83,13 +83,15 @@ export async function lockSubject(db: Queryable, taskId: string): Promise<void> 
 
 /** За какое время слова об одной заявке складываются в одну мысль. */
 const TOGETHER = "interval '12 hours'";
-const LAST = 5;
+const LAST = 6;
 
-/** Недавние слова об этой заявке, от первых к последним: описание, если она свежая, записи сотрудников и сообщения жителя. Без said — его ещё читают. */
+/** Недавние слова об этой заявке, от первых к последним: первые слова и описание, если она свежая, записи сотрудников и сообщения жителя. Без said — его ещё читают. */
 export async function recentWords(db: Queryable, taskId: string, said: string): Promise<string[]> {
   const { rows } = await db.query<{ text: string }>(
     `select x.text from (
        select t.description as text, t.received_at as at from core.tasks t where t.id = $1 and t.description is not null
+       -- Первые слова как они были: в описании после них строки программы, и «прямо на щиток» к «течёт с потолка» уже не примыкает.
+       union all select t.original_text, t.received_at + interval '1 millisecond' from core.tasks t where t.id = $1 and t.original_text is not null
        union all select n.text, n.created_at from core.task_notes n where n.task_id = $1
        union all select m.text, m.created_at from channel.task_messages m where m.task_id = $1 and m.side = 'resident') x
      where x.at > now() - ${TOGETHER} and btrim(x.text) <> btrim($2) order by x.at desc limit ${LAST}`, [taskId, said]);

@@ -30,6 +30,7 @@ async function complain(ref = 'new1', over: object = {}) {
   const [b] = await take();
   return reply(b!.id, { messages: b!.messages.map((m) => ({ n: m.n, kind: 'complaint', topic: ref })), topics: [topic(ref, over)] });
 }
+const one = async (id: string) => (await sql(`select hazard, description from core.tasks where id = $1`, [id]))[0];
 const tasks = () => sql(`select * from core.tasks where org_id = $1 and source_external_id like 'max:house-chat:%' order by created_at`, [orgId]);
 let chatNo = 0;
 async function linked(house: number) {
@@ -77,7 +78,6 @@ describe.skipIf(!url)('4: опасность в домовом чате', () => 
     const [b] = await take();
     expect((await reply(b!.id, { messages: who.map((_, i) => ({ n: i + 1, kind: 'hazard', topic: 'T1' })), topics: [topic('T1', { hazard: true })] })).status).toBeLessThan(300);
   };
-  const one = async (id: string) => (await sql(`select hazard, description from core.tasks where id = $1`, [id]))[0];
 
   it('[4-D2] заявка по теме есть, соседи пишут о газе — авария; строка в описании одна, сколько бы ни писали', async () => {
     const id = await waterTask(1);
@@ -100,6 +100,16 @@ describe.skipIf(!url)('4: опасность в домовом чате', () => 
     expect(last.hazard).not.toBeNull();
   });
 
+  it('[6-5] опасность видна только вместе с сутью темы, а помощник её не отметил: строки программы между ними не мешают', async () => {
+    await linked(3);
+    for (const w of ['1', '2', '3']) await say(w, 'с потолка течёт');
+    await complain('new1', { problem: 'pipe_leak', summary: 'С потолка течёт вода' });
+    const { id } = (await tasks()).at(-1);
+    expect((await one(id)).hazard).toBeNull();
+    await say('2', 'прямо на щиток');
+    await complain('T1', { problem: 'pipe_leak', summary: 'С потолка течёт вода' });
+    expect((await one(id)).hazard).toBe('electric_water');
+  });
 });
 
 describe.skipIf(!url)('опасность в домовом чате не пропадает', () => {

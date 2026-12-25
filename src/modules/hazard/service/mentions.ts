@@ -131,14 +131,19 @@ function mentionsOf(units: Unit[], text: string): Mention[] {
 /** То же, что saidDangers, но с местом: одна опасность в двух местах — два упоминания. */
 export const saidMentions = (text: string, known: HazardKind[] = []): Mention[] => mentionsOf(unitsOf(text, known), text);
 
+/** Сколько строк каждого прежнего текста читать отдельно: письмо в тысячу строк не должно занять ядро на секунды. */
+const LINES = 8;
+
 /**
  * Опасность, видная только вместе с недавними словами о той же заявке: «опять течёт», потом «прямо на щиток». Что было видно раньше или
- * видно в новых словах самих по себе, сюда не входит. earlier — от первых к последним.
+ * видно в новых словах самих по себе, сюда не входит. earlier — от первых к последним. Между словами человека стоят и чужие: строки
+ * программы в описании, запись мастера, ответ о другом. Поэтому новые слова читаются и рядом с каждой прежней строкой отдельно.
  */
 export function joinedMentions(earlier: string[], said: string): Mention[] {
   if (!earlier.length || !said.trim()) return [];
-  const had = new Set([...saidDangers(earlier.join('\n')), ...saidDangers(said)]);
-  const joined = withoutTwins(ordered([...had, ...saidDangers([...earlier, said].join('\n'))])).filter((k) => !had.has(k));
+  const near = [earlier.join('\n'), ...new Set(earlier.flatMap((t) => t.split('\n').filter((line) => line.trim()).slice(0, LINES)))];
+  const had = new Set([...near, said].flatMap((t) => saidDangers(t)));
+  const joined = withoutTwins(ordered([...had, ...near.flatMap((t) => saidDangers(`${t}\n${said}`))])).filter((k) => !had.has(k));
   const place = placeApart(said) ?? (placesIn(said).length === 1 ? placesIn(said)[0]! : null);
   return joined.map((kind) => ({ kind, place, also: false }));
 }
