@@ -95,3 +95,14 @@ export async function recentWords(db: Queryable, taskId: string, said: string): 
      where x.at > now() - ${TOGETHER} and btrim(x.text) <> btrim($2) order by x.at desc limit ${LAST}`, [taskId, said]);
   return rows.map((r) => r.text).reverse();
 }
+
+/** Всё, что об этой заявке уже говорили до нынешнего сообщения: с этим сравнивают, повтор оно или новость. */
+export async function earlierWords(db: Queryable, taskId: string): Promise<string[]> {
+  const { rows } = await db.query<{ text: string }>(
+    `select x.text from (
+       select x.text, t.received_at as at from core.tasks t cross join lateral (values (t.description), (t.original_text), (t.title)) x(text) where t.id = $1
+       union all select n.text, n.created_at from core.task_notes n where n.task_id = $1 and n.created_at < now()
+       union all select m.text, m.created_at from channel.task_messages m where m.task_id = $1 and m.side = 'resident' and m.created_at < now()) x
+     where btrim(x.text) <> '' order by x.at desc limit 50`, [taskId]);
+  return rows.map((r) => r.text);
+}

@@ -22,14 +22,14 @@ const edit = async (id: string, description: string) => expect((await k.call('du
 const signal = (id: string) => k.signal('emergency', id);
 
 describe.skipIf(!url)('третье ревью Codex', () => {
-  it.each(['dismiss', 'resolve'])('[3-A10] решение без dangerAt после новой опасности: %s отклонено, сигнал жив', async (how) => {
+  it.each(['dismiss', 'resolve'])('[3-A10] решение без dangersVersion после новой опасности: %s отклонено, сигнал жив', async (how) => {
     const id = await call('Прорвало трубу, хлещет кипяток');
     await k.run();
     const old = await k.card(id);
     await edit(id, 'Прорвало трубу, хлещет кипяток. Пахнет газом');
-    expect((await k.card(id)).dangerAt).not.toEqual(old.dangerAt);
+    expect((await k.card(id)).dangersVersion).not.toEqual(old.dangersVersion);
     const basis = 'Проверили на месте';
-    for (const [body, status] of [[{ basis }, 400], [undefined, 400], [{ dangerAt: null, basis }, 409], [{ dangerAt: old.dangerAt, basis }, 409]] as const) {
+    for (const [body, status] of [[{ basis }, 400], [undefined, 400], [{ dangersVersion: null, basis }, 409], [{ dangersVersion: old.dangersVersion, basis }, 409]] as const) {
       expect((await k.call('duty', 'POST', `/signals/${old.id}/${how}`, body)).status).toBe(status);
     }
     await k.run();
@@ -53,6 +53,6 @@ describe.skipIf(!url)('третье ревью Codex', () => {
     await k.run();
     const old = await k.card(id);
     await edit(id, 'Пахнет газом. Теперь пахнет газом и в соседней квартире');
-    expect((await k.call('duty', 'POST', `/signals/${old.id}/resolve`, { dangerAt: old.dangerAt, basis: 'Проверили на месте' })).status).toBe(409);
+    expect((await k.call('duty', 'POST', `/signals/${old.id}/resolve`, { dangersVersion: old.dangersVersion, basis: 'Проверили на месте' })).status).toBe(409);
   });
 });

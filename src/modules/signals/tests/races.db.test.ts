@@ -31,7 +31,7 @@ describe.skipIf(!url)('гонки и обходы вокруг аварии', ()
       await k.run();
       const c = await card(id);
       const [end, edit] = await Promise.all([
-        post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis }),
+        post('duty', `/signals/${c.id}/resolve`, { dangersVersion: c.dangersVersion, basis }),
         k.call('duty', 'PATCH', `/tasks/${id}`, { description: 'Пахнет газом. Снова сильно пахнет газом' }),
       ]);
       expect([200, 409]).toContain(end.status);
@@ -71,14 +71,14 @@ describe.skipIf(!url)('обходы вокруг аварии', () => {
     let c = await card(id);
     const ids = c.dangers.map((d: { id: string }) => d.id);
     expect(ids.length).toBeGreaterThan(1);
-    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis })).status).toBe(400);
-    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis, dangers: [randomUUID()] })).status).toBe(409);
-    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis, dangers: [] })).status).toBeGreaterThanOrEqual(400);
-    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis, dangers: [ids[0]] })).status).toBe(200);
+    expect((await post('duty', `/signals/${c.id}/resolve`, { dangersVersion: c.dangersVersion, basis })).status).toBe(400);
+    expect((await post('duty', `/signals/${c.id}/resolve`, { dangersVersion: c.dangersVersion, basis, dangers: [randomUUID()] })).status).toBe(409);
+    expect((await post('duty', `/signals/${c.id}/resolve`, { dangersVersion: c.dangersVersion, basis, dangers: [] })).status).toBeGreaterThanOrEqual(400);
+    expect((await post('duty', `/signals/${c.id}/resolve`, { dangersVersion: c.dangersVersion, basis, dangers: [ids[0]] })).status).toBe(200);
     expect(await live(id)).toMatch(/open|accepted/);
     expect((await post('duty', `/tasks/${id}/cancel`, { reason: 'Ошибка' })).status).toBe(409);
     c = await card(id);
-    expect((await post('duty', `/signals/${c.id}/resolve`, { dangerAt: c.dangerAt, basis, dangers: ids.slice(1) })).status).toBe(200);
+    expect((await post('duty', `/signals/${c.id}/resolve`, { dangersVersion: c.dangersVersion, basis, dangers: ids.slice(1) })).status).toBe(200);
     await k.run();
     expect((await k.signal('emergency', id)).ended_at).not.toBeNull();
   });

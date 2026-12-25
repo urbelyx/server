@@ -95,7 +95,7 @@ describe.skipIf(!url)('слова о прежней опасности без о
     await link(old); await k.run();
     const seen = await k.card(old);
     await say('запах ещё чувствуется');
-    const res = await k.call('duty', 'POST', `/signals/${seen.id}/resolve`, { dangerAt: seen.dangerAt, basis: 'Проверили на месте' });
+    const res = await k.call('duty', 'POST', `/signals/${seen.id}/resolve`, { dangersVersion: seen.dangersVersion, basis: 'Проверили на месте' });
     expect([res.status, res.body.code]).toEqual([409, 'new_danger']);
   });
 });

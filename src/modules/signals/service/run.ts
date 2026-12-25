@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { apart } from '../../../db/apart.ts';
 import { dbNow } from '../../../db/clock.ts';
-import { withOrg } from '../../../db/pool.ts';
+import { withOrgRetry } from '../../../db/pool.ts';
 import type { PushLog, Sender } from '../../push/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
 import { adoptOnce, organizationIds } from '../../tasks/index.ts';
@@ -19,25 +19,26 @@ const MAX_BATCHES = 20;
 /** Время — по часам базы, одно на весь проход: ими записаны сроки, смены и замещения, а часы ядра могут отставать. */
 const clock = async (pool: pg.Pool) => new Date(await dbNow(pool));
 
-/** Причины по задачам и ступени. Сигнал, на котором ядро ошиблось, остальных не держит: он повторится через несколько секунд. */
+/**
+ * Причины по задачам и ступени. Сигнал, на котором ядро ошиблось, остальных не держит: он повторится через несколько секунд.
+ * Прерванное базой повторяется сразу, поэтому пройденные сигналы отмечаются только после удачной транзакции.
+ */
 async function settle(pool: pg.Pool, orgId: string, now: Date): Promise<void> {
-  await withOrg(pool, orgId, async (db) => {
+  await withOrgRetry(pool, orgId, async (db) => {
     await sweep(db, now);
     await followMoved(db, { orgId, rules: (await getOrgSettings(db)).signalRules, now });
   });
   const seen: string[] = [];
   for (let i = 0; i < MAX_BATCHES; i++) {
-    const n = await withOrg(pool, orgId, async (db) => {
+    const done = await withOrgRetry(pool, orgId, async (db) => {
       const due = await lockDue(db, now, BATCH, seen);
-      if (!due.length) return 0;
+      if (!due.length) return [];
       const { signalRules: rules } = await getOrgSettings(db);
-      for (const s of due) {
-        seen.push(s.id);
-        await apart(db, `сигнал ${s.id}`, () => advanceSignal(db, s, { orgId, rules, now }));
-      }
-      return due.length;
+      for (const s of due) await apart(db, `сигнал ${s.id}`, () => advanceSignal(db, s, { orgId, rules, now }));
+      return due.map((s) => s.id);
     });
-    if (n < BATCH) break;
+    seen.push(...done);
+    if (done.length < BATCH) break;
   }
 }
 

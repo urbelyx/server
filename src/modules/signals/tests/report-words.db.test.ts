@@ -48,10 +48,10 @@ describe.skipIf(!url)('текст отчёта говорит об опасно�
     expect(res.state).toBe('submitted');
     await k.run();
     expect([await live(task.id), await mentions(task.id)]).toEqual([1, 1]);
-    const { dangerAt } = await k.card(task.id);
+    const { dangersVersion } = await k.card(task.id);
     expect((await s.send('w1', task.id, body)).body.state).toBe('submitted');
     expect(await mentions(task.id)).toBe(1);
-    expect((await k.card(task.id)).dangerAt).toBe(dangerAt);
+    expect((await k.card(task.id)).dangersVersion).toBe(dangersVersion);
     expect((await s.call('chief', 'POST', `/tasks/${task.id}/confirm`)).body.code).toBe('emergency_active');
     expect((await k.end(task.id)).status).toBe(200);
     expect((await s.send('w1', task.id, body)).status).toBeLessThan(300);

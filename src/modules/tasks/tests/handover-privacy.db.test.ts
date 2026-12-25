@@ -2,15 +2,16 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
-import { runPush, type Sender } from '../../push/index.ts';
-import { runSignals } from '../../signals/index.ts';
+import { runPushFor, type Sender } from '../../push/index.ts';
+import { runSignalsFor } from '../../signals/index.ts';
 
 let t: TestDb;
+let orgId = '';
 const ids: Record<string, string> = {};
 const SECRET = /Выдуманная|Петрова|9990001122|стояк|кв\. 7|"7"/;
 const sent: Record<string, string>[] = [];
 const sender: Sender = { send: async (m) => (m.token.startsWith('hp.') && sent.push(m.data), { ok: true }) };
-const push = async () => { await runPush(t.appPool, sender, { warn: () => undefined }); await runSignals(t.appPool, sender, { warn: () => undefined }); };
+const push = async () => { await runPushFor(t.appPool, orgId, sender, { warn: () => undefined }); await runSignalsFor(t.appPool, orgId, sender, { warn: () => undefined }); };
 const call = (who: string, method: string, path: string, body?: unknown) => t.api.call(who, method, path, body);
 
 /** Запрос с ключом операции — так отправляет приложение, в том числе после связи. */
@@ -28,7 +29,7 @@ async function person(name: string, roles: string[], service?: string, position?
 beforeAll(async () => {
   if (!url) return;
   t = await setupDb();
-  await seedOrg(t, 'Тест данные жителя');
+  orgId = await seedOrg(t, 'Тест данные жителя');
   for (const k of ['a', 'b']) ids[k] = (await call('admin', 'POST', '/services', { title: `Участок ${k}`, deliveryMode: 'manual', isDefault: k === 'a' })).body.id;
   ids.wt = (await call('admin', 'POST', '/work-types', { code: 'hp', title: 'Течь', dueMinutes: 600, serviceId: ids.a })).body.id;
   await person('dispatcher', ['dispatcher']);

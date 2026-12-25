@@ -109,15 +109,15 @@ describe.skipIf(!url)('одно сообщение MAX доставили два
       await flush();
     }
     expect(await named(id)).toBe(1);
-    const { dangerAt } = (await k.run()) && (await k.card(id));
+    const { dangersVersion } = (await k.run()) && (await k.card(id));
     await send({ eventId: 'same-1', text: 'Пахнет газом' });
     await flush();
-    expect((await k.card(id)).dangerAt).toBe(dangerAt);
+    expect((await k.card(id)).dangersVersion).toBe(dangersVersion);
     await send({ kind: 'button', button: 'add:1' });
     await send({ eventId: 'same-2', text: 'Пахнет газом' });
     await flush();
     expect(await named(id)).toBe(2);
-    expect((await k.card(id)).dangerAt).not.toBe(dangerAt);
+    expect((await k.card(id)).dangersVersion).not.toBe(dangersVersion);
   });
 });
 

@@ -115,7 +115,7 @@ export class Kit {
   end = async (taskId: string, how: 'resolve' | 'dismiss' = 'resolve', { kinds, ...body }: { kinds?: string[] } & Record<string, unknown> = {}, who = 'duty') => {
     const c = await this.card(taskId);
     const dangers = c.dangers.filter((d: { kind: string }) => !kinds || kinds.includes(d.kind)).map((d: { id: string }) => d.id);
-    return this.call(who, 'POST', `/signals/${c.id}/${how}`, { dangerAt: c.dangerAt, basis: 'Проверили на месте', ...(dangers.length ? { dangers } : {}), ...body });
+    return this.call(who, 'POST', `/signals/${c.id}/${how}`, { dangersVersion: c.dangersVersion, basis: 'Проверили на месте', ...(dangers.length ? { dangers } : {}), ...body });
   };
 
   signal = async (kind: string, taskId?: string) => (await this.sql(

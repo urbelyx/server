@@ -1,22 +1,23 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 import { Scene } from '../../../testing/reports.ts';
-import { runPush, type Sender } from '../index.ts';
+import { runPushFor, type Sender } from '../index.ts';
 
 let t: TestDb;
 let s: Scene;
+let orgId = '';
 const sent: { token: string; data: Record<string, string> }[] = [];
 const sender: Sender = { send: async (m) => (sent.push(m), { ok: true }) };
 const run = async () => {
   sent.length = 0;
-  await runPush(t.appPool, sender, { warn: () => undefined });
+  await runPushFor(t.appPool, orgId, sender, { warn: () => undefined });
   return sent.map((m) => `${m.token.split('-')[0]}:${m.data.type}`).sort();
 };
 
 beforeAll(async () => {
   if (!url) return;
   t = await setupDb();
-  await seedOrg(t, 'Тест уведомлений об отчётах');
+  orgId = await seedOrg(t, 'Тест уведомлений об отчётах');
   s = new Scene(t);
   await s.build();
   for (const who of ['w1', 'w2', 'chief', 'chief2']) {

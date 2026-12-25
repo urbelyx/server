@@ -1,5 +1,6 @@
 // Общий разбор пачки: по записи, каждая в своей точке отката, итог в форме BatchResult договора.
 import type { PoolClient } from 'pg';
+import { interrupted } from '../../../db/pool.ts';
 import { HttpError } from '../../../http/errors.ts';
 import { checkItem } from './validate.ts';
 
@@ -45,10 +46,12 @@ export const isNewer = (accepted: string, readAt: string): boolean => Date.parse
 /**
  * Записи отказывают, только если дело в ней самой: значение не принимает база (классы 22 и 23). Взаимная блокировка, тайм-аут, нехватка
  * места — беда общая, и отказ здесь означал бы потерянный звонок: агент запись повторно не пришлёт. Прерванную встречным действием пачку
- * ядро повторяет само целиком (inOrg): дома и номера заявок, занятые прежними записями, иначе остались бы за ней. Остальное пришлёт снова агент.
+ * (interrupted, у него бывает и класс 23: сигнал в тот же миг завёл сосед) ядро повторяет само целиком (inOrg): дома и номера заявок,
+ * занятые прежними записями, иначе остались бы за ней. Остальное пришлёт снова агент.
  */
 function reason(err: unknown): { code: string; message: string } {
   if (err instanceof HttpError) return { code: err.code, message: err.message };
+  if (interrupted(err)) throw err;
   const pgCode = String((err as { code?: string })?.code ?? '');
   if (/^2[23]/.test(pgCode)) return { code: 'invalid', message: `Запись не принята базой (${pgCode})` };
   throw err;

@@ -7241,7 +7241,7 @@
       "post": {
         "operationId": "mergeDanger",
         "summary": "Это одна и та же опасность",
-        "description": "Все обращения об этой опасности переходят к `into`, эта заканчивается с отметкой `merged`; история обеих остаётся. Ядро само разные\nопасности не объединяет. Аварии были разные — становятся одной. Ошибка исправляется разделением (`split`).\nПраво нужно в службах всех заявок обеих аварий, иначе 403. 409: `danger_ended` — одна уже закончилась; `other_kind` — разные виды\n(к точному виду можно присоединить только `reported`); `other_house` — разные дома; `new_danger` — аварии изменились, обновите карточку.\n",
+        "description": "Все обращения об этой опасности переходят к `into`, эта заканчивается с отметкой `merged`; история обеих остаётся. Ядро само разные\nопасности не объединяет. Аварии были разные — становятся одной. Ошибка исправляется разделением (`split`).\nПраво нужно в службах всех заявок обеих аварий, иначе 403. 409: `danger_ended` — одна уже закончилась; `other_kind` — разные виды\n(к точному виду можно присоединить только `reported`); `other_house` — разные дома; `new_danger` — опасности уже не те, что на карточке\n(`version`, `intoVersion`), обновите её.\n",
         "tags": [
           "signals"
         ],
@@ -7300,7 +7300,7 @@
       "post": {
         "operationId": "splitDanger",
         "summary": "Это разные опасности",
-        "description": "Указанные обращения становятся отдельной опасностью того же вида, о ней сразу оповещаются все положенные. Заявки, которые больше ничего\nне связывает с прежней аварией, получают свою. У прежней остаётся запись, какие обращения ушли и почему.\nПраво нужно в службах всех заявок аварии, иначе 403. 409: `danger_ended` — опасность закончилась; `task_closed` — по одну из сторон\nне осталось бы открытой заявки; `new_danger` — авария изменилась, обновите карточку.\n",
+        "description": "Указанные обращения становятся отдельной опасностью того же вида, о ней сразу оповещаются все положенные. Заявки, которые больше ничего\nне связывает с прежней аварией, получают свою. У прежней остаётся запись, какие обращения ушли и почему.\nПраво нужно в службах всех заявок аварии, иначе 403. 409: `danger_ended` — опасность закончилась; `task_closed` — по одну из сторон\nне осталось бы открытой заявки; `new_danger` — опасность уже не та, что на карточке (`version`), обновите её.\n",
         "tags": [
           "signals"
         ],
@@ -17940,6 +17940,12 @@
           "unparsed"
         ]
       },
+      "DangersVersion": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "Отпечаток состава: какие опасности идут, какие обращения о них говорят, что в них названо и где. Меняется при любом новом упоминании,\nобъединении, разделении, смене места или адреса. Клиент его не разбирает, а возвращает вместе с решением\n"
+      },
       "DangerSource": {
         "type": "string",
         "enum": [
@@ -18000,6 +18006,7 @@
         "description": "Самостоятельная опасность. Две одного вида в разных местах — две записи, снимаются по отдельности",
         "required": [
           "id",
+          "version",
           "kind",
           "title",
           "foundAt",
@@ -18010,6 +18017,9 @@
         "properties": {
           "id": {
             "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "$ref": "#/components/schemas/DangersVersion"
           },
           "kind": {
             "$ref": "#/components/schemas/DangerKindCode"
@@ -18229,7 +18239,18 @@
               "null"
             ],
             "format": "date-time",
-            "description": "Когда в последний раз назвали опасность. Верните в `resolve` и `dismiss`"
+            "description": "Когда в последний раз назвали опасность"
+          },
+          "dangersVersion": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DangersVersion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Что именно человек видит на карточке. Верните в `resolve` и `dismiss`. Пусто — опасностей на карточке нет"
           },
           "dangers": {
             "type": "array",
@@ -18389,17 +18410,20 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "dangerAt",
+          "dangersVersion",
           "basis"
         ],
         "properties": {
-          "dangerAt": {
-            "type": [
-              "string",
-              "null"
+          "dangersVersion": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DangersVersion"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "format": "date-time",
-            "description": "`Signal.dangerAt` из карточки, которую видел человек. Пусто, если там пусто. Нет поля — 400.\nЗа это время о какой-то опасности сказали снова или её сняли — 409 `new_danger`, ничего не меняется\n"
+            "description": "`Signal.dangersVersion` из карточки, которую видел человек. Пусто, если там пусто. Нет поля — 400.\nЗа это время состав изменился: назвали снова, сняли, объединили, разделили, исправили место — 409 `new_danger`, ничего не меняется\n"
           },
           "basis": {
             "$ref": "#/components/schemas/Basis"
@@ -18569,11 +18593,19 @@
         "additionalProperties": false,
         "required": [
           "into",
+          "version",
+          "intoVersion",
           "reason"
         ],
         "properties": {
           "into": {
             "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "$ref": "#/components/schemas/DangersVersion"
+          },
+          "intoVersion": {
+            "$ref": "#/components/schemas/DangersVersion"
           },
           "reason": {
             "$ref": "#/components/schemas/Basis"
@@ -18585,9 +18617,13 @@
         "additionalProperties": false,
         "required": [
           "reports",
+          "version",
           "reason"
         ],
         "properties": {
+          "version": {
+            "$ref": "#/components/schemas/DangersVersion"
+          },
           "reports": {
             "type": "array",
             "minItems": 1,

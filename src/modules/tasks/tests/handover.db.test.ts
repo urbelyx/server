@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 import { formerEmergency } from '../../../testing/former.ts';
-import { runPush, type Sender } from '../../push/index.ts';
-import { runSignals } from '../../signals/index.ts';
+import { runPushFor, type Sender } from '../../push/index.ts';
+import { runSignalsFor } from '../../signals/index.ts';
 import { runDispatch, runHandovers } from '../index.ts';
 
 let t: TestDb;
@@ -15,7 +15,7 @@ const sent: { token: string; data: Record<string, string> }[] = [];
 const sender: Sender = { send: async (m) => (sent.push(m), { ok: true }) };
 const quiet = { warn: () => undefined };
 /** Всё, что ушло на телефоны: разовые события и сигналы. */
-const push = async () => { sent.length = 0; await runPush(t.appPool, sender, quiet); await runSignals(t.appPool, sender, quiet); return sent.filter((s) => s.token.startsWith('ho.')).map((s) => `${s.token.slice(3).split('-')[0]}:${s.data.type}`); };
+const push = async () => { sent.length = 0; await runPushFor(t.appPool, orgId, sender, quiet); await runSignalsFor(t.appPool, orgId, sender, quiet); return sent.filter((s) => s.token.startsWith('ho.')).map((s) => `${s.token.slice(3).split('-')[0]}:${s.data.type}`); };
 const reason = 'Кабель, это электрики';
 
 async function person(name: string, roles: string[], memberships: object[]) {

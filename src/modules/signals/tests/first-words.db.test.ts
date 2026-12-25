@@ -146,11 +146,11 @@ describe.skipIf(!url)('правило 8: повтор и новое сообще
     expect(await who.tasks()).toHaveLength(1);
     expect(await named(id)).toBe(1);
     await b.emergencies();
-    const before = (await k.card(id)).dangerAt;
+    const before = (await k.card(id)).dangersVersion;
     await who.send({ eventId: 'twice-2', text: 'пахнет газом' });
     expect(await who.tasks()).toHaveLength(1);
     expect(await named(id)).toBe(2);
-    expect((await k.card(id)).dangerAt).not.toBe(before);
+    expect((await k.card(id)).dangersVersion).not.toBe(before);
     await b.over(id);
   });
 });
