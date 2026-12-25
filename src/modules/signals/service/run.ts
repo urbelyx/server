@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import { dbNow } from '../../../db/clock.ts';
-import { withOrg } from '../../../db/pool.ts';
+import { withOrgRetry } from '../../../db/pool.ts';
 import type { PushLog, Sender } from '../../push/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
 import { adoptOnce, organizationIds } from '../../tasks/index.ts';
@@ -17,28 +17,26 @@ const MAX_BATCHES = 20;
 
 /**
  * Одна организация: причины по задачам, ступени, отправка на телефоны, сводка. Время — по часам базы, одно на весь проход:
- * ими записаны сроки, смены и замещения, а часы ядра могут отставать.
+ * ими записаны сроки, смены и замещения, а часы ядра могут отставать. Прерванное базой повторяется сразу, а не через проход.
  */
 export async function runForOrg(pool: pg.Pool, orgId: string, sender: Sender | null, log: PushLog, at?: Date): Promise<number> {
   await adoptOnce(pool, orgId);
   const now = at ?? new Date(await dbNow(pool));
-  await withOrg(pool, orgId, async (db) => {
+  await withOrgRetry(pool, orgId, async (db) => {
     await sweep(db, now);
     await followMoved(db, { orgId, rules: (await getOrgSettings(db)).signalRules, now });
   });
   const seen: string[] = [];
   for (let i = 0; i < MAX_BATCHES; i++) {
-    const n = await withOrg(pool, orgId, async (db) => {
+    const done = await withOrgRetry(pool, orgId, async (db) => {
       const due = await lockDue(db, now, BATCH, seen);
-      if (!due.length) return 0;
+      if (!due.length) return [];
       const { signalRules: rules } = await getOrgSettings(db);
-      for (const s of due) {
-        seen.push(s.id);
-        await advanceSignal(db, s, { orgId, rules, now });
-      }
-      return due.length;
+      for (const s of due) await advanceSignal(db, s, { orgId, rules, now });
+      return due.map((s) => s.id);
     });
-    if (n < BATCH) break;
+    seen.push(...done);
+    if (done.length < BATCH) break;
   }
   if (!sender) return 0;
   return (await deliver(pool, orgId, sender, log, now)) + (await sendDigest(pool, orgId, sender, log, now));
