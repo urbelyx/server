@@ -69,6 +69,66 @@ describe.skipIf(!url)('стало хуже — зовём сразу всех, �
   });
 });
 
+describe.skipIf(!url)('повтор это или новость (четвёртое ревью Codex)', () => {
+  it.each([
+    'В подвале пахнет газом, концентрация выросла в три раза', 'В подвале пахнет газом, слесарь перестал дышать', 'В подвале пахнет газом, еле дышим',
+    'В подвале пахнет газом, запах теперь резче', 'В подвале пахнет газом, кошка умерла',
+    // Саму опасность не назвали.
+    'Слесарь перестал дышать', 'Ребенку плохо', 'Запах стал резче', 'Дышать нечем',
+  ])('[5-W1] «%s»: зовём всех', async (words) => {
+    const { h, id } = await accepted();
+    await say(id, words);
+    expect(await k.emergencies()).toEqual(BOTH);
+    expect((await k.card(id)).state).toBe('open');
+    await h.done();
+  });
+
+  it.each(['Осмотрел подвал, запах газа есть, жду газовую службу', 'Приехал на место, в подвале пахнет газом', 'Запах газа слабый'])(
+    '[5-W2] «%s»: простой повтор, знает только принявший', async (words) => {
+      const { h, id } = await accepted();
+      await say(id, words);
+      expect(await k.emergencies()).toEqual(['duty:emergency']);
+      expect((await k.card(id)).state).toBe('accepted');
+      await h.done();
+    });
+
+  it('[5-W2] о ходе работ без слов об опасности никого не зовём', async () => {
+    const { h, id } = await accepted();
+    for (const words of ['Ключ у соседки', 'Скорее всего закончу завтра', 'Пострадавших нет']) await say(id, words);
+    expect(await k.emergencies()).toEqual([]);
+    await h.done();
+  });
+
+});
+
+describe.skipIf(!url)('новость слышна из любого места', () => {
+  it('[5-W3] от жителя и правкой описания', async () => {
+    const ways: ((id: string) => Promise<unknown>)[] = [
+      (id) => withOrg(k.t.appPool, k.orgId, (db) => dangerSaid(db, id, 'Нам дышать нечем')),
+      (id) => k.call('duty', 'PATCH', `/tasks/${id}`, { description: 'Пахнет газом в подвале, слесарь перестал дышать' }),
+      (id) => k.call('duty', 'PATCH', `/tasks/${id}`, { description: 'Пахнет газом в подвале. Слесарь перестал дышать' }),
+    ];
+    for (const way of ways) {
+      const { h, id } = await accepted();
+      await way(id);
+      expect(await k.emergencies()).toEqual(BOTH);
+      await h.done();
+    }
+  });
+
+  it('[5-W4] то же сообщение второй раз — уже не новость', async () => {
+    const { h, id } = await accepted();
+    await say(id, 'В подвале пахнет газом, концентрат разлили');
+    expect(await k.emergencies()).toEqual(BOTH);
+    const { id: signal } = await k.card(id);
+    await k.call('duty', 'POST', `/signals/${signal}/accept`);
+    await k.run();
+    await say(id, 'В подвале пахнет газом, концентрат разлили');
+    expect(await k.emergencies()).toEqual(['duty:emergency']);
+    await h.done();
+  });
+});
+
 describe.skipIf(!url)('повторы срок не отодвигают', () => {
   it('[4-W2] на повтор 15 минут никто не ответил делом — снова зовём; третий и четвёртый повтор срок не продлевают', async () => {
     const { h, id, signal } = await accepted();

@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 import { badRequest, conflict, fromDbError } from '../../../http/errors.ts';
 import { markOf, passReports, reportDangers, touch, type Source } from '../../dangers/index.ts';
-import { detectHazards, saidMentions, worsens, type HazardKind, type Mention } from '../../hazard/index.ts';
+import { detectHazards, saidMentions, worseForHouse, type HazardKind, type Mention } from '../../hazard/index.ts';
 import { canonicalHouseId, isAreaService, placeOfHouse, resolveHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { getDefaultService, getService, type Service } from '../../services/index.ts';
@@ -180,6 +180,6 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
   if (dispatch) await restartDispatch(db, orgId, actorId, id, true);
-  if (counted) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt, past: Boolean(p.history), worse: Boolean(p.carries) || worsens(p.originalText ?? p.description) });
+  if (counted) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt, past: Boolean(p.history), worse: Boolean(p.carries) || worseForHouse(p.originalText ?? p.description) });
   return id;
 }

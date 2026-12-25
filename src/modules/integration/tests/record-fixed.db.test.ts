@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { at, Kit } from '../../../testing/outages.ts';
-import { runSignals } from '../../signals/index.ts';
+import { runSignalsFor } from '../../signals/index.ts';
 
 let k: Kit;
 beforeAll(async () => {
@@ -20,7 +20,7 @@ const NUMBER = { h1: 15, h2: 16, h3: 17, h4: 18 };
 const place = (h: House, premise = '7') => ({ address: { text: `ул. Выдуманная, ${NUMBER[h]}`, houseExternalId: h, premise } });
 const row = async (id: string) => (await k.sql(
   `select status, hazard, service_id as service, outage_link as link, house_id as house, address, description, applicant_phone as phone, version from core.tasks where id = $1`, [id])).rows[0];
-const sweep = () => runSignals(k.t.appPool, { send: async () => ({ ok: true }) }, { warn: () => undefined });
+const sweep = () => runSignalsFor(k.t.appPool, k.orgId, { send: async () => ({ ok: true }) }, { warn: () => undefined });
 /** Живые сигналы об аварии по этой заявке. */
 const signals = async (id: string) => (await k.sql(
   `select s.id from core.signals s join core.tasks t on s.subject_id = coalesce(t.emergency_group, t.id) where t.id = $1 and s.kind = 'emergency' and s.ended_at is null`, [id])).rows.map((r) => r.id as string);
@@ -84,7 +84,7 @@ describe.skipIf(!url)('в записи звонка исправили адре�
     await sweep();
     const [signal] = await signals(id);
     const card = (await k.ok('lead', 'GET', '/signals?scope=all')).items.find((x: { id: string }) => x.id === signal);
-    await k.ok('lead', 'POST', `/signals/${card.id}/dismiss`, { dangerAt: card.dangerAt, basis: 'Проверили на месте' });
+    await k.ok('lead', 'POST', `/signals/${card.id}/dismiss`, { dangersVersion: card.dangersVersion, basis: 'Проверили на месте' });
     await k.ok('disp', 'POST', `/tasks/${id}/cancel`, { reason: 'По адресу всё в порядке' });
     await k.phone('h1', 'пахнет газом', { ...e, ...place('h1', '8') });
     await k.phone('h2', 'пахнет газом', { ...e, ...place('h2'), state: 'finished' });
@@ -149,4 +149,24 @@ describe.skipIf(!url)('в записи звонка исправили оста�
       expect((await k.sql(`select details ? 'sourceText' as ok from audit.journal where object_id = $1 and action = 'tasks.edit' and details ? 'sourceText'`, [id])).rowCount).toBe(1);
     }
   }, 60_000);
+});
+
+describe.skipIf(!url)('в записи звонка дописали, что стало хуже', () => {
+  it.each(['пахнет газом в подвале, еле дышим', 'пахнет газом в подвале. Слесарь перестал дышать'])('[5-W3] принятый сигнал снова зовёт всех: %s', async (text) => {
+    const e = { externalId: `w3-${text.length}` };
+    const { id } = await k.phone('h3', 'пахнет газом в подвале', { ...e, ...place('h3') });
+    await sweep();
+    const [signal] = await signals(id);
+    await k.ok('lead', 'POST', `/signals/${signal}/accept`);
+    const taken = async () => (await k.sql(`select accepted_by as by from core.signals where id = $1`, [signal])).rows[0].by;
+    await k.phone('h3', text, { ...e, ...place('h3') });
+    await sweep();
+    expect(await taken()).toBeNull();
+    // Прочитали ту же запись ещё раз — уже не новость.
+    await k.ok('lead', 'POST', `/signals/${signal}/accept`);
+    await k.phone('h3', text, { ...e, ...place('h3') });
+    await sweep();
+    expect(await taken()).not.toBeNull();
+    await k.sql(`update core.tasks set status = 'closed', closed_at = now() where id = $1`, [id]);
+  });
 });

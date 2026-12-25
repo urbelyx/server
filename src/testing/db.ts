@@ -15,10 +15,10 @@ const APP_ROLE = 'urbelyx_app_test';
 const APP_PASSWORD = 'test-only-not-secret';
 export const PASSWORD = 'test-password-1';
 
-/** Учётка программы без прав суперпользователя и не владелец таблиц: так правило строк действует и в проверках. */
+/** Учётка одна на весь сервер базы: её могут заводить сразу два прогона. Учётка программы без прав суперпользователя и не владелец таблиц: так правило строк действует и в проверках. */
 async function ensureAppRole(admin: pg.Pool): Promise<void> {
   await admin.query(`do $$ begin create role ${APP_ROLE} login password '${APP_PASSWORD}';
-    exception when duplicate_object then null; end $$`);
+    exception when duplicate_object or unique_violation then null; end $$`);
   await grantApp(admin, APP_ROLE);
 }
 

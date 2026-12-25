@@ -56,9 +56,9 @@ describe.skipIf(!url)('причина просьбы и отказа', () => {
   it('просьба к живой аварии: по прежней карточке её не закончить', async () => {
     const id = await task('Пахнет газом');
     expect(await live(id)).toBe(1);
-    const { dangerAt } = await k.card(id);
+    const { dangersVersion } = await k.card(id);
     await ask(id, 'Газом пахнет сильнее, это их стояк');
-    expect((await k.end(id, 'resolve', { dangerAt })).body.code).toBe('new_danger');
+    expect((await k.end(id, 'resolve', { dangersVersion })).body.code).toBe('new_danger');
     expect(await live(id)).toBe(1);
   });
 

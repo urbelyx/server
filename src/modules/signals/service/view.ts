@@ -6,6 +6,7 @@ import { briefTitles } from '../../tasks/index.ts';
 import type { HeldReport } from '../repo/dangers.ts';
 import * as repo from '../repo/list.ts';
 import { cardDangers, lastAt } from './dangers.ts';
+import { versionOfAll } from './version.ts';
 
 const TITLE: Partial<Record<SignalKind, string>> = { outage_check: 'Уточните отключение' };
 
@@ -23,7 +24,7 @@ function present(me: Principal, s: repo.ListedSignal, brief: Map<string, string>
   const open = endedAt === null;
   const lead = allowsService(me, 'tasks.assign', s.serviceId);
   return {
-    ...s, dangers: cardDangers(s.dangers, (r: HeldReport) => sees(me, r)), dangerAt: lastAt(s.dangers), assigneeId: undefined,
+    ...s, dangers: cardDangers(s.dangers, (r: HeldReport) => sees(me, r)), dangerAt: lastAt(s.dangers), dangersVersion: versionOfAll(s.dangers), assigneeId: undefined,
     title: (sees(me, s) ? s.title : brief.get(s.taskId ?? '')) ?? TITLE[s.kind] ?? 'Сигнал', addressText: sees(me, s) ? s.addressText : null,
     state: !open ? 'ended' : s.acceptedBy ? 'accepted' : 'open', mine,
     canAccept: open && !s.acceptedBy && mayAccept(me, s, mine),

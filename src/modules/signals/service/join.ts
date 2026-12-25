@@ -9,20 +9,27 @@ import { record } from '../../journal/index.ts';
 import { allowsService, type Principal } from '../../rights/index.ts';
 import { dangerOf, markLeft } from '../../tasks/index.ts';
 import * as alarms from '../repo/alarms.ts';
+import { lockDangers } from '../repo/dangers.ts';
 import { continueEmergency } from '../repo/groups.ts';
 import { insertSignal, lockEmergencies, type SignalRow } from '../repo/signals.ts';
 import { groupTasks } from '../repo/triage.ts';
+import { stale, versionOf } from './version.ts';
 import { ofAlarms } from './view.ts';
 
 export interface DangerMerge {
   /** Опасность, которая остаётся. */
   into: string;
+  /** Что человек видел на карточке: состав этой опасности и той, что остаётся. */
+  version: string;
+  intoVersion: string;
   reason: string;
 }
 
 export interface DangerSplit {
   /** Обращения о другой опасности. */
   reports: string[];
+  /** Состав опасности на карточке, по которой решали. */
+  version: string;
   reason: string;
 }
 
@@ -36,8 +43,6 @@ interface Side {
   reports: PlacedDanger[];
 }
 
-const stale = () => conflict('Пока вы смотрели сигнал, опасности в нём изменились. Обновите карточку и решите ещё раз', 'new_danger');
-
 async function ensureOpen(db: PoolClient, me: Principal, id: string, open: Map<string, string>): Promise<void> {
   const services = await alarms.servicesOfDanger(db, id);
   if (!services.some((s) => allowsService(me, 'tasks.view', s))) throw notFound();
@@ -48,7 +53,8 @@ async function ensureOpen(db: PoolClient, me: Principal, id: string, open: Map<s
  * Опасности и их аварии — под блокировкой: сигналы, потом заявки, как у любого решения об аварии. Право назначать нужно в службе каждой
  * заявки каждой из этих аварий: решение меняет их все.
  */
-async function hold(db: PoolClient, me: Principal, ids: string[]): Promise<Side[]> {
+async function hold(db: PoolClient, me: Principal, seen: Map<string, string>): Promise<Side[]> {
+  const ids = [...seen.keys()];
   const before = await alarms.subjectsOf(db, ids);
   for (const id of ids) await ensureOpen(db, me, id, before);
   const subjects = [...new Set(before.values())].sort();
@@ -60,6 +66,8 @@ async function hold(db: PoolClient, me: Principal, ids: string[]): Promise<Side[
   // Пока ждали, опасность могли закончить, а заявку увести в другую аварию.
   const now = await alarms.subjectsOf(db, ids);
   if (ids.some((id) => now.get(id) !== before.get(id))) throw stale();
+  // Решение было о том, что человек видел: обращение, которое добавилось или ушло с тех пор, он не оценивал.
+  for (const subject of subjects) for (const d of await lockDangers(db, subject)) if (seen.has(d.id) && seen.get(d.id) !== versionOf(d)) throw stale();
   const sides: Side[] = [];
   for (const id of ids) {
     const [subject, reports] = [before.get(id)!, await placedOf(db, { dangerId: id })];
@@ -94,10 +102,10 @@ async function joinAlarms(db: PoolClient, me: Principal, from: Side, to: Side): 
 }
 
 /** Это одна и та же опасность: дальше её ведёт запись into, вместе со всеми обращениями. */
-export async function mergeDangers(db: PoolClient, me: Principal, id: string, { into, reason }: DangerMerge) {
+export async function mergeDangers(db: PoolClient, me: Principal, id: string, { into, version, intoVersion, reason }: DangerMerge) {
   if (id === into) throw badRequest('Опасность нельзя объединить саму с собой');
   if (!reason?.trim()) throw badRequest('Укажите, почему это одна и та же опасность');
-  const [from, to] = await hold(db, me, [id, into]) as [Side, Side];
+  const [from, to] = await hold(db, me, new Map([[id, version], [into, intoVersion]])) as [Side, Side];
   ensureSame(from, to);
   if (from.subject !== to.subject) await joinAlarms(db, me, from, to);
   await mergeInto(db, id, into, me.userId, reason);
@@ -123,9 +131,9 @@ function ownAlarm(rows: PlacedDanger[], fresh: string, id: string): string[] | n
 }
 
 /** Среди обращений есть другая опасность. О ней зовут всех, как о новой: до сих пор её считали частью прежней. */
-export async function splitDanger(db: PoolClient, me: Principal, id: string, { reports, reason }: DangerSplit) {
+export async function splitDanger(db: PoolClient, me: Principal, id: string, { reports, version, reason }: DangerSplit) {
   if (!reason?.trim()) throw badRequest('Укажите, почему это другая опасность');
-  const [side] = await hold(db, me, [id]) as [Side];
+  const [side] = await hold(db, me, new Map([[id, version]])) as [Side];
   if (side.kind === 'requests') throw conflict('Общий счёт обращений не разделяют: назовите опасность в самой заявке', 'other_kind');
   const gone = side.reports.filter((r) => reports.includes(r.reportId));
   const left = side.reports.filter((r) => !reports.includes(r.reportId));

@@ -96,10 +96,10 @@ describe.skipIf(!url)('после «Авария устранена»', () => {
   it('карточка сигнала устарела: назвали новую опасность — ни устранить, ни снять вслепую', async () => {
     const id = await call('Прорвало трубу, хлещет кипяток');
     await k.run();
-    const seen = (await card(id)).dangerAt as string;
+    const seen = (await card(id)).dangersVersion as string;
     expect(seen).toBeTruthy();
     await k.call('duty', 'PATCH', `/tasks/${id}`, { description: 'Прорвало трубу, хлещет кипяток. Пахнет газом' });
-    for (const how of ['resolve', 'dismiss'] as const) expect((await finish(id, how, { dangerAt: seen })).body.code).toBe('new_danger');
+    for (const how of ['resolve', 'dismiss'] as const) expect((await finish(id, how, { dangersVersion: seen })).body.code).toBe('new_danger');
     expect((await signal(id)).ended_at).toBeNull();
     expect((await finish(id)).status).toBe(200);
   });

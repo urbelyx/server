@@ -5,6 +5,7 @@ import { placeText, whereIs } from '../../hazard/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { taskToView } from '../../tasks/index.ts';
 import type { HeldDanger, HeldReport } from '../repo/dangers.ts';
+import { versionOf } from './version.ts';
 
 export interface DangerReport {
   id: string;
@@ -19,6 +20,8 @@ export interface DangerReport {
 
 export interface SignalDanger {
   id: string;
+  /** Состав опасности: возвращается вместе с решением о ней. */
+  version: string;
   kind: DangerCode;
   title: string;
   foundAt: string;
@@ -55,7 +58,7 @@ export const cardDangers = (list: HeldDanger[], sees: (r: HeldReport) => boolean
     firstAt: iso(r.firstAt), at: iso(r.at),
   }));
   const places = d.kind === 'requests' ? [] : known(reports.map((r) => r.place));
-  return { id: d.id, kind: d.kind, title: d.title, foundAt: iso(d.foundAt), at: iso(d.at), places, reports };
+  return { id: d.id, version: versionOf(d), kind: d.kind, title: d.title, foundAt: iso(d.foundAt), at: iso(d.at), places, reports };
 });
 
 /** Последнее упоминание незаконченной опасности. */
