@@ -170,3 +170,37 @@ describe.skipIf(!url)('в записи звонка дописали, что с�
     await k.sql(`update core.tasks set status = 'closed', closed_at = now() where id = $1`, [id]);
   });
 });
+
+describe.skipIf(!url)('правку записи прервало встречное действие', () => {
+  it('[5-F2] сигнал аварии дома в тот же миг завела фоновая проверка: пачка повторяется сама, ни одна запись не отклонена', async () => {
+    await k.sql(`update core.tasks set status = 'closed', closed_at = now() where org_id = $1 and status not in ('closed', 'cancelled')`, [k.orgId]);
+    await sweep();
+    const flat = (n: string, h: House, text = 'капает кран') => k.phone(h, text, { externalId: n, ...place(h) });
+    const { id: gas } = await flat('f2-gas', 'h1', 'пахнет газом');
+    await sweep();
+    expect(await signals(gas)).toHaveLength(1);
+    // В другом доме уже авария, а сигнала о ней ещё нет: его заводит фоновая проверка («сосед»), и тут запись о газе исправляют на этот дом.
+    const [first] = [await flat('f2-1', 'h4'), await flat('f2-2', 'h4'), await flat('f2-3', 'h4')];
+    const item = (n: string, h: House, text: string) => ({ externalId: n, receivedAt: at(-1), topicCode: 'ВОДА', topicText: 'Вода', text, applicantPhone: null, state: 'transferred', ...place(h) });
+    const waits = async () => (await k.sql(`select 1 from pg_stat_activity where datname = current_database() and cardinality(pg_blocking_pids(pid)) > 0`)).rowCount;
+    const other = await k.t.admin.connect();
+    let push;
+    let clash;
+    try {
+      await other.query('begin');
+      await other.query(`insert into core.signals (org_id, kind, subject_id, task_id, service_id, opened_at, next_at)
+        select org_id, 'emergency', emergency_group, id, service_id, now(), now() + interval '5 minutes' from core.tasks where id = $1 and emergency_group is not null`, [first!.id]);
+      push = k.agent('/integration/calls', [item('f2-new', 'h3', 'течёт труба'), item('f2-gas', 'h4', 'пахнет газом')]);
+      for (let i = 0; i < 200 && !(await waits()); i += 1) await new Promise((r) => setTimeout(r, 10));
+      clash = await waits();
+    } finally {
+      await other.query('commit');
+      other.release();
+    }
+    expect(clash).toBe(1);
+    expect((await push).body).toMatchObject({ created: 1, updated: 1, rejected: [] });
+    expect((await row(gas)).house).toBe(k.ids.h4);
+    await sweep();
+    expect(await signals(gas)).toHaveLength(1);
+  });
+});

@@ -76,7 +76,7 @@ export class Kit {
     return this.ok(who, 'POST', `/outages/${o.id}/confirm`, {});
   }
 
-  private agent(path: string, items: object[], readAt = new Date().toISOString()) {
+  agent(path: string, items: object[], readAt = new Date().toISOString()) {
     return this.t.api.raw('POST', path, { connector: 'accounting', readAt, items }, this.token);
   }
 

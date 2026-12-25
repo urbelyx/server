@@ -53,6 +53,25 @@ describe.skipIf(!url)('встречные действия', () => {
     expect((await k.signal('emergency', id)).ended_at).not.toBeNull();
   });
 
+  it('[5-F1] сигнал аварии в тот же миг завела фоновая проверка: действие повторяется само, а не отвечает ошибкой', async () => {
+    const h = await k.home();
+    const [a, b] = [await h.call('Пахнет газом в подъезде 1'), await h.call('Пахнет газом в подъезде 5')];
+    await k.run();
+    const [ca, cb] = [await k.card(a), await k.card(b)];
+    await k.sql(`update core.signals set ended_at = now(), end_reason = 'cause_gone' where id = $1`, [cb.id]);
+    await other.query('begin');
+    await other.query(`update core.signals set ended_at = null, end_reason = null where id = $1`, [cb.id]);
+    const merge = k.call('duty', 'POST', `/dangers/${ca.dangers[0].id}/merge`, {
+      into: cb.dangers[0].id, version: ca.dangers[0].version, intoVersion: cb.dangers[0].version, reason: 'Одна утечка',
+    });
+    await stuck();
+    await other.query('commit');
+    const res = await merge;
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect((await k.card(a)).id).toBe(cb.id);
+    await h.done();
+  });
+
   it('[4-F2] пачка звонков прервана базой — приходит целиком со второго раза, ни одна запись не отклонена', async () => {
     const agent = (await issueAgentKey(k.t.appPool, k.orgId, 'агент')).token;
     const call = (n: string, text: string) => ({
