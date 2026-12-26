@@ -4,7 +4,7 @@ import { badRequest, conflict, forbidden, fromDbError, notFound } from '../../..
 import { record } from '../../journal/index.ts';
 import { membershipOf } from '../../people/index.ts';
 import { allowsService, type Principal } from '../../rights/index.ts';
-import { absentAt } from '../repo/absences.ts';
+import { absentAt, lockSchedule } from '../repo/absences.ts';
 import * as repo from '../repo/duty.ts';
 import { getVisible } from './services.ts';
 
@@ -43,6 +43,9 @@ export async function create(db: PoolClient, me: Principal, serviceId: string, s
   const span = Date.parse(s.endsAt) - Date.parse(s.startsAt);
   if (!(span > 0 && span <= WEEK)) throw badRequest('Смена должна заканчиваться позже начала и быть не длиннее 7 суток');
   if (!(await membershipOf(db, s.personId, serviceId))) throw conflict('Сотрудник не состоит в этой службе или неактивен');
+  await lockSchedule(db, s.personId);
+  const same = await repo.sameShift(db, { serviceId, ...s });
+  if (same) return same;
   const shift = await repo.insertShift(db, me.orgId, { serviceId, ...s }).catch((e) => Promise.reject(fromDbError(e) ?? e));
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'duty.created', objectType: 'duty_shift', objectId: shift.id, details: { serviceId } });
   return shift;

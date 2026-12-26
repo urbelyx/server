@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { dbNow } from '../../../db/clock.ts';
 import type { Queryable } from '../../../db/pool.ts';
-import { badRequest, forbidden, notFound } from '../../../http/errors.ts';
+import { badRequest, conflict, forbidden, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { membershipOf } from '../../people/index.ts';
 import { allowsService, scopeOf, serviceFilter, servicesWith, type Principal } from '../../rights/index.ts';
@@ -35,13 +35,43 @@ async function ensureManages(db: PoolClient, me: Principal, personId: string): P
   throw forbidden();
 }
 
-export async function create(db: PoolClient, me: Principal, input: Omit<repo.Absence, 'id' | 'personName' | 'createdBy' | 'createdAt'>) {
-  const span = Date.parse(input.endsAt) - Date.parse(input.startsAt);
+/** Из базы время приходит объектом Date: Date.parse от него теряет миллисекунды, поэтому только так. */
+const ms = (t: string) => new Date(t).getTime();
+
+const checkSpan = (startsAt: string, endsAt: string) => {
+  const span = ms(endsAt) - ms(startsAt);
   if (!(span > 0 && span <= 366 * DAY)) throw badRequest('Конец позже начала и не дальше чем через 366 дней');
+};
+
+export async function create(db: PoolClient, me: Principal, input: Omit<repo.Absence, 'id' | 'personName' | 'createdBy' | 'createdAt'>) {
+  checkSpan(input.startsAt, input.endsAt);
   await ensureManages(db, me, input.personId);
+  await repo.lockSchedule(db, input.personId);
+  const same = await repo.sameAbsence(db, input);
+  if (same) return same;
   const id = await repo.insertAbsence(db, me.orgId, me.userId, input).catch((e: { code?: string }) =>
     Promise.reject(e.code === '23503' ? notFound() : e));
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'absences.created', objectType: 'absence', objectId: id, details: { personId: input.personId, kind: input.kind } });
+  return (await repo.getAbsence(db, id))!;
+}
+
+/** Продлить или закончить раньше: меняется конец той же записи, поэтому дня без отметки не возникает. */
+export async function changeEnd(db: PoolClient, me: Principal, id: string, input: { endsAt: string; expectedEndsAt: string }) {
+  const a = await repo.getAbsence(db, id);
+  if (!a) throw notFound();
+  await ensureManages(db, me, a.personId);
+  checkSpan(a.startsAt, input.endsAt);
+  if (!(await repo.moveEnd(db, id, input.expectedEndsAt, input.endsAt))) {
+    // Повтор после обрыва связи: первый запрос дошёл, конец уже такой, как просят.
+    const now = await repo.getAbsence(db, id);
+    if (!now) throw notFound();
+    if (ms(now.endsAt) === ms(input.endsAt)) return now;
+    throw conflict('Срок уже изменили, пока вы его смотрели. Обновите календарь и повторите', 'stale_version');
+  }
+  if (ms(input.endsAt) !== ms(input.expectedEndsAt)) {
+    await record(db, { orgId: me.orgId, actorId: me.userId, action: 'absences.updated', objectType: 'absence', objectId: id,
+      details: { personId: a.personId, kind: a.kind, from: new Date(a.endsAt).toISOString(), to: new Date(input.endsAt).toISOString() } });
+  }
   return (await repo.getAbsence(db, id))!;
 }
 

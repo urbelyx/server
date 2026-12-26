@@ -32,6 +32,16 @@ export async function onDutyAt(db: Queryable, serviceId: string, at: string): Pr
   return rows;
 }
 
+/** Точно такая же смена: повтор запроса после обрыва связи. */
+export async function sameShift(db: Queryable, s: Omit<DutyShift, 'id'>): Promise<DutyShift | null> {
+  const { rows } = await db.query<DutyShift>(
+    `select ${COLS} from core.duty_shifts
+     where service_id = $1 and person_id = $2 and starts_at = $3 and ends_at = $4 order by created_at limit 1`,
+    [s.serviceId, s.personId, s.startsAt, s.endsAt],
+  );
+  return rows[0] ?? null;
+}
+
 export async function insertShift(
   db: Queryable,
   orgId: string,

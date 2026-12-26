@@ -1,5 +1,5 @@
 {
-  "contract": "0.45.1",
+  "contract": "0.46.0",
   "permissions": [
     {
       "code": "self.view",
@@ -1318,6 +1318,13 @@
     {
       "operationId": "deleteAbsence",
       "method": "DELETE",
+      "path": "/absences/{absenceId}",
+      "permission": "duty.manage",
+      "public": false
+    },
+    {
+      "operationId": "updateAbsence",
+      "method": "PATCH",
       "path": "/absences/{absenceId}",
       "permission": "duty.manage",
       "public": false

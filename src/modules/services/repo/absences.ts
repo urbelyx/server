@@ -47,6 +47,20 @@ export async function getAbsence(db: Queryable, id: string): Promise<Absence | n
   return rows[0] ? clean(rows[0]) : null;
 }
 
+/** Очередь изменений графика одного человека: без неё два одинаковых запроса сразу создали бы две записи. */
+export async function lockSchedule(db: Queryable, personId: string): Promise<void> {
+  await db.query(`select pg_advisory_xact_lock(hashtextextended('schedule:' || $1, 0))`, [personId]);
+}
+
+/** Точно такая же отметка: повтор запроса после обрыва связи. */
+export async function sameAbsence(db: Queryable, a: Pick<Absence, 'personId' | 'kind' | 'startsAt' | 'endsAt'>): Promise<Absence | null> {
+  const { rows } = await db.query<Absence>(
+    `${SELECT} where a.person_id = $1 and a.kind = $2 and a.starts_at = $3 and a.ends_at = $4 order by a.created_at limit 1`,
+    [a.personId, a.kind, a.startsAt, a.endsAt],
+  );
+  return rows[0] ? clean(rows[0]) : null;
+}
+
 export async function insertAbsence(
   db: Queryable, orgId: string, createdBy: string, a: Pick<Absence, 'personId' | 'kind' | 'startsAt' | 'endsAt' | 'note'>,
 ): Promise<string> {
@@ -56,6 +70,12 @@ export async function insertAbsence(
     [orgId, a.personId, a.kind, a.startsAt, a.endsAt, a.note ?? null, createdBy],
   );
   return rows[0]!.id;
+}
+
+/** Новый конец, если запись всё ещё кончается тогда, когда видел человек. false — её уже изменили. */
+export async function moveEnd(db: Queryable, id: string, expected: string, endsAt: string): Promise<boolean> {
+  const { rowCount } = await db.query(`update core.absences set ends_at = $3 where id = $1 and ends_at = $2`, [id, expected, endsAt]);
+  return (rowCount ?? 0) > 0;
 }
 
 export async function deleteAbsence(db: Queryable, id: string): Promise<void> {
