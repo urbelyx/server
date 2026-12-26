@@ -5,7 +5,7 @@ import type { PoolClient } from 'pg';
 import { withOrg } from '../../../db/pool.ts';
 import { sendToPerson, type PushLog, type Sender } from '../../push/index.ts';
 import type { SignalKind } from '../../settings/index.ts';
-import { pushBriefs, type PushBrief } from '../../tasks/index.ts';
+import { briefLine, pushBriefs, type PushBrief } from '../../tasks/index.ts';
 import { newsRounds } from '../repo/news.ts';
 import { claimTodo, setOutcome, type Todo } from '../repo/recipients.ts';
 
@@ -51,7 +51,7 @@ function dataOf(t: Todo, task: PushBrief | undefined, now: Date, prefix: string)
   return {
     type: look.type, channel: look.channel, screen: task ? 'task' : 'home', signalId: t.signalId, signalKind: t.kind,
     title: `${prefix}${look.title}${task ? ` №${task.number}` : ''}`,
-    body: `${(task?.workTypeTitle ?? 'Откройте, чтобы принять').slice(0, 120)}${many}`,
+    body: `${task ? briefLine(task, 'Откройте, чтобы принять') : 'Откройте, чтобы принять'}${many}`,
     lockText: look.lock, sentAt: now.toISOString(),
     ...(task ? { taskId: task.id, number: String(task.number) } : {}),
     ...(ABOUT_REPORT.includes(t.kind) ? { screen: 'report', reportId: t.subjectId } : {}),

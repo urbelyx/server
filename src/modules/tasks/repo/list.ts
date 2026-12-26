@@ -3,6 +3,7 @@ import { badRequest } from '../../../http/errors.ts';
 import { EMERGENCY_NOW } from '../../dangers/index.ts';
 import type { TaskStatus } from '../service/rules.ts';
 import { SELECT, type ResolutionKind, type Task } from './tasks.ts';
+import { IS_WAITING } from './waits.ts';
 
 /** Охват по правам: службы (null — все) и/или «только назначенные мне»; очередь своих служб для «взять себе». */
 export interface ListScope {
@@ -32,6 +33,8 @@ export interface TaskFilters {
   escalated?: boolean;
   emergency?: boolean;
   residentWaiting?: boolean;
+  /** Отложенные: с действующим ожиданием. */
+  waiting?: boolean;
   /** Как закрыта без выезда; repair — закрыта обычным порядком, то есть работа выполнена. */
   resolution?: ResolutionKind | 'repair';
   /** Только эти службы (очередь своих служб). */
@@ -117,6 +120,7 @@ export function filters(w: Where, f: TaskFilters): void {
   w.add((n) => `quiet = ${n(f.quiet ?? false)}`);
   if (f.needsAttention !== undefined) w.add((n) => `needs_attention = ${n(f.needsAttention)}`);
   if (f.residentWaiting !== undefined) w.add((n) => `resident_waiting = ${n(f.residentWaiting)}`);
+  if (f.waiting !== undefined) w.add(() => `${f.waiting ? '' : 'not '}${IS_WAITING('id')}`);
   if (f.resolution === 'repair') w.add(() => `status = 'closed' and resolution_kind is null`);
   else if (f.resolution) w.add((n) => `resolution_kind = ${n(f.resolution)}`);
   if (f.offering !== undefined) w.add(() => `${f.offering ? '' : 'not '}exists (select 1 from core.task_dispatch d

@@ -1,5 +1,5 @@
 {
-  "contract": "0.50.0",
+  "contract": "0.51.0",
   "permissions": [
     {
       "code": "self.view",
@@ -1431,6 +1431,20 @@
       "operationId": "addTaskNote",
       "method": "POST",
       "path": "/tasks/{taskId}/notes",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "setTaskWait",
+      "method": "POST",
+      "path": "/tasks/{taskId}/wait",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "endTaskWait",
+      "method": "DELETE",
+      "path": "/tasks/{taskId}/wait",
       "permission": "tasks.view",
       "public": false
     },

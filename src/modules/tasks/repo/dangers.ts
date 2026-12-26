@@ -98,6 +98,7 @@ export async function recentWords(db: Queryable, taskId: string, said: string, b
        where t.id = $1 and ($3 or t.received_at > now() - ${TOGETHER})
        union all (select w.text, w.at, 3 from (
          select n.text, n.created_at as at from core.task_notes n where n.task_id = $1
+         union all select w.note, w.set_at from core.task_waits w where w.task_id = $1 and w.note is not null
          union all select m.text, m.created_at from channel.task_messages m where m.task_id = $1 and m.side = 'resident') w
          where w.at > now() - ${TOGETHER} and btrim(w.text) <> btrim($2) order by w.at desc limit ${LAST})) x
      where btrim(x.text) <> btrim($2) order by x.at, x.n`, [taskId, said, byResident]);
@@ -110,6 +111,7 @@ export async function earlierWords(db: Queryable, taskId: string): Promise<strin
     `select x.text from (
        select x.text, t.received_at as at from core.tasks t cross join lateral (values (t.description), (t.original_text), (t.title)) x(text) where t.id = $1
        union all select n.text, n.created_at from core.task_notes n where n.task_id = $1 and n.created_at < now()
+       union all select w.note, w.set_at from core.task_waits w where w.task_id = $1 and w.note is not null
        union all select m.text, m.created_at from channel.task_messages m where m.task_id = $1 and m.side = 'resident' and m.created_at < now()) x
      where btrim(x.text) <> '' order by x.at desc limit 50`, [taskId]);
   return rows.map((r) => r.text);

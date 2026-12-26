@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.50.0",
+    "version": "0.51.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -4382,6 +4382,14 @@
             }
           },
           {
+            "name": "waiting",
+            "in": "query",
+            "description": "Только отложенные — с действующим ожиданием (`Task.wait`)",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "escalated",
             "in": "query",
             "description": "Только задачи, поднятые выше (просрочены или не взяты вовремя)",
@@ -4780,6 +4788,121 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TaskNote"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/wait": {
+      "post": {
+        "operationId": "setTaskWait",
+        "summary": "Отложить заявку: причина и день возврата",
+        "description": "Назначенная или начатая заявка (иначе 409 `bad_status`); начинать работу ради этого не нужно. Повторный вызов\nпродлевает или исправляет: прежняя запись остаётся в истории, те же причина, день и слова ничего не меняют.\nСвою заявку откладывает исполнитель, в своей службе — мастер, начальник и его заместитель. Диспетчер — нет (403).\nДальше 30 дней — только начальник службы или заместитель, иначе 403 `wait_too_long`. День раньше завтрашнего — 400.\nПо заявке идёт авария — 409 `emergency_active`. Если опасность названа в самом `note`, заявка не откладывается:\nслова сохраняются записью к заявке, уходит сигнал об аварии, в ответе `wait` пуст.\nОжидание кончается: «Продолжить» (DELETE), начало или сдача работы, закрытие, отмена, другой исполнитель или служба,\nпоявление опасности и утро дня возврата. В этот день исполнитель получает уведомление; если он отсутствует, отключён\nили больше не в службе, у заявки появляется `needsAttention` с причиной `wait_over`.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskWaitInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Заявка после действия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "endTaskWait",
+        "summary": "Продолжить: снять ожидание раньше дня возврата",
+        "description": "Те же люди, что могут отложить. Заявка уже не ждёт — не ошибка, вернётся как есть.",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.view",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "expectedVersion",
+            "in": "query",
+            "description": "Версия заявки, которую видел человек. Не совпала — 409 `stale_version`",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Заявка после действия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
                 }
               }
             }
@@ -15799,6 +15922,79 @@
           }
         }
       },
+      "TaskWaitReason": {
+        "type": "string",
+        "description": "От чего зависит продолжение. resident — не открыли или житель просит позже; material — нет материала или техники;\nother_service — нужна ещё одна служба; contractor — нужен подрядчик; shutdown — нужно отключить стояк или ждать погоды;\ndecision — нужны деньги или решение руководства; no_time — не успели, сняли на срочную работу\n",
+        "enum": [
+          "resident",
+          "material",
+          "other_service",
+          "contractor",
+          "shutdown",
+          "decision",
+          "no_time"
+        ]
+      },
+      "TaskWait": {
+        "type": "object",
+        "description": "Действующее ожидание. Срок заявки (`dueAt`) оно не двигает: просроченная заявка остаётся просроченной.\nНапоминания и подъём по срокам идут как без него\n",
+        "required": [
+          "reason",
+          "until",
+          "note",
+          "since",
+          "by"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/TaskWaitReason"
+          },
+          "until": {
+            "type": "string",
+            "format": "date",
+            "description": "День возврата по времени организации. Утром этого дня ожидание кончается само"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Чего именно ждём: «насос», «ключи от подвала»"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "С какого времени заявка ждёт без перерыва. Продление его не меняет"
+          },
+          "by": {
+            "type": "object",
+            "required": [
+              "id",
+              "name"
+            ],
+            "description": "Кто поставил нынешний день возврата",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "TaskWaitOrNull": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/TaskWait"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Чего ждёт заявка (`POST /tasks/{taskId}/wait`); пусто — не ждёт"
+      },
       "PowerKind": {
         "type": "string",
         "description": "`cutoff` — приостановить (отключить), `restore` — возобновить (подключить)",
@@ -16254,7 +16450,7 @@
               "string",
               "null"
             ],
-            "description": "Код причины: unknown_topic — тема не распознана; no_one_on_duty — нет дежурного;\nno_area — наш дом без участка (или дом не найден): ЖЭУ определяет диспетчер;\nforeign_house — дом другой организации; house_unclear — неясно, чей дом, решает диспетчер;\noutage_check — совпало с действующим отключением, проверить связь; outage_overdue — то же, но срок отключения прошёл;\nwork_conflict — на этот вид работ действуют равные договорённости с разными исполнителями, решает диспетчер;\ncall_mismatch — внешняя система исправила запись звонка, а программа исправление не приняла: сверьте заявку с записью\n(непринятые слова — в ходе заявки); снимается правкой заявки или когда исправление принято;\nпри подборе исполнителя — причина из `DispatchReason` (например, no_specialty, not_accepted)\n"
+            "description": "Код причины: unknown_topic — тема не распознана; no_one_on_duty — нет дежурного;\nno_area — наш дом без участка (или дом не найден): ЖЭУ определяет диспетчер;\nforeign_house — дом другой организации; house_unclear — неясно, чей дом, решает диспетчер;\noutage_check — совпало с действующим отключением, проверить связь; outage_overdue — то же, но срок отключения прошёл;\nwork_conflict — на этот вид работ действуют равные договорённости с разными исполнителями, решает диспетчер;\ncall_mismatch — внешняя система исправила запись звонка, а программа исправление не приняла: сверьте заявку с записью\n(непринятые слова — в ходе заявки); снимается правкой заявки или когда исправление принято;\nwait_over — пришёл день возврата (`wait`), а исполнителя нет: отдайте заявку другому;\nпри подборе исполнителя — причина из `DispatchReason` (например, no_specialty, not_accepted)\n"
           },
           "handover": {
             "$ref": "#/components/schemas/TaskHandoverOrNull"
@@ -16320,6 +16516,9 @@
             ],
             "format": "date-time",
             "description": "Когда взяли в работу"
+          },
+          "wait": {
+            "$ref": "#/components/schemas/TaskWaitOrNull"
           },
           "dueAt": {
             "type": "string",
@@ -16584,7 +16783,8 @@
           "emergency",
           "mine",
           "new",
-          "escalated"
+          "escalated",
+          "waiting"
         ],
         "properties": {
           "open": {
@@ -16625,6 +16825,10 @@
           "escalated": {
             "type": "integer",
             "description": "Открытые, поднятые выше по срокам (escalation_level > 0); столько же, сколько `GET /tasks?escalated=true`"
+          },
+          "waiting": {
+            "type": "integer",
+            "description": "Отложенные (`wait`). Они же входят в open, inProgress и overdue"
           }
         }
       },
@@ -16645,7 +16849,8 @@
                 "onDuty",
                 "absent",
                 "open",
-                "inProgress"
+                "inProgress",
+                "waiting"
               ],
               "properties": {
                 "personId": {
@@ -16674,14 +16879,19 @@
                 },
                 "open": {
                   "type": "integer",
-                  "description": "Открытые задачи (назначена и в работе)"
+                  "description": "Назначенные и начатые, которые можно делать сейчас. Отложенных здесь нет, они в waiting"
                 },
                 "inProgress": {
-                  "type": "integer"
+                  "type": "integer",
+                  "description": "Из них начатые"
+                },
+                "waiting": {
+                  "type": "integer",
+                  "description": "Отложенные (`Task.wait`)"
                 },
                 "overdue": {
                   "type": "integer",
-                  "description": "Открытые задачи сотрудника с прошедшим сроком"
+                  "description": "Назначенные и начатые с прошедшим сроком, вместе с отложенными"
                 },
                 "review": {
                   "type": "integer",
@@ -16734,7 +16944,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\noutage_check (совпало с отключением), outage_off (связь снята: исправили адрес, описание или вид работ),\noutage_link (связь подтверждена), outage_repair (направлена на ремонт),\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\nhandover_request (попросили другую службу), handover_decline (служба отказалась), handover_dispute (нет ответа\nв срок, решает диспетчер), handover_withdraw (просьбу отозвали), handover_keep (диспетчер оставил у прежней службы),\nhandover_close (просьба закрыта вместе с задачей); принятая передача — transfer,\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\nreport_received, report_held, report_confirmed, report_other_work, report_taken, report_opinion, report_accepted,\nreport_rejected, report_recheck (отчёт с телефона, см. `GET /tasks/{taskId}/reports`),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed (не авария),\nemergency_resolved (авария устранена), danger_resolved и danger_dismissed (устранена или снята одна из опасностей, авария идёт),\ndangers_merged (человек решил, что опасность одна), danger_split (что их несколько)\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\noutage_check (совпало с отключением), outage_off (связь снята: исправили адрес, описание или вид работ),\noutage_link (связь подтверждена), outage_repair (направлена на ремонт),\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\nhandover_request (попросили другую службу), handover_decline (служба отказалась), handover_dispute (нет ответа\nв срок, решает диспетчер), handover_withdraw (просьбу отозвали), handover_keep (диспетчер оставил у прежней службы),\nhandover_close (просьба закрыта вместе с задачей); принятая передача — transfer,\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\nreport_received, report_held, report_confirmed, report_other_work, report_taken, report_opinion, report_accepted,\nreport_rejected, report_recheck (отчёт с телефона, см. `GET /tasks/{taskId}/reports`),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed (не авария),\nemergency_resolved (авария устранена), danger_resolved и danger_dismissed (устранена или снята одна из опасностей, авария идёт),\ndangers_merged (человек решил, что опасность одна), danger_split (что их несколько),\nwait (отложили: причина и день возврата), wait_ended (ожидание кончилось само или нажали «Продолжить»)\n"
           },
           "actorId": {
             "oneOf": [
@@ -16806,7 +17016,7 @@
               "string",
               "null"
             ],
-            "description": "Для передачи (transfer, handover_*) — причина словами: передачи, отказа или решения диспетчера.\nДля offer_declined (`DeclineReason`), dispatch_alerted (`DispatchReason`) и offers_closed — код причины\n"
+            "description": "Для передачи (transfer, handover_*) — причина словами: передачи, отказа или решения диспетчера.\nДля offer_declined (`DeclineReason`), dispatch_alerted (`DispatchReason`) и offers_closed — код причины.\nДля wait — `TaskWaitReason`; для wait_ended — returned (нажали «Продолжить»), expired (пришёл день), danger (авария)\n"
           },
           "until": {
             "type": [
@@ -16815,6 +17025,14 @@
             ],
             "format": "date-time",
             "description": "Начало смены — для dispatch_waiting"
+          },
+          "waitUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "День возврата — для wait"
           },
           "changes": {
             "type": "array",
@@ -16975,6 +17193,31 @@
         "type": "integer",
         "minimum": 1,
         "description": "Версия задачи, которую видел человек (`Task.version`). Не совпала — 409 `stale_version`"
+      },
+      "TaskWaitInput": {
+        "type": "object",
+        "required": [
+          "reason",
+          "until"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/TaskWaitReason"
+          },
+          "until": {
+            "type": "string",
+            "format": "date",
+            "description": "День возврата: не раньше завтра по времени организации"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Чего именно ждём. Необязательно"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
+          }
+        }
       },
       "TaskResolve": {
         "type": "object",

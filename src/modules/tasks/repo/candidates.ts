@@ -1,6 +1,7 @@
 // Исполнители службы для подбора: специальности, смены, отсутствия и загрузка — одним запросом на службу.
 import type { Queryable } from '../../../db/pool.ts';
 import { hasPermission } from '../../rights/index.ts';
+import { IS_WAITING } from './waits.ts';
 import type { Span, Worker } from '../service/dispatch-rules.ts';
 
 /** Насколько вперёд смотреть график: дальше ближайшая смена считается неизвестной. */
@@ -14,7 +15,7 @@ const SPANS = (table: string, extra: string) => `coalesce((select json_agg(json_
 
 /**
  * Загрузка — сложность назначенных и начатых заявок в любой службе плюс предложений, на которые ещё ждём ответ.
- * Просроченные предложения, выполненные и «тихие» заявки не считаются.
+ * Просроченные предложения, выполненные, отложенные и «тихие» заявки не считаются.
  */
 export async function workersOf(db: Queryable, serviceId: string, now: Date): Promise<Worker[]> {
   const weight = `coalesce(t.complexity, (select w.complexity from core.work_types w where w.id = t.work_type_id), 2)`;
@@ -25,7 +26,7 @@ export async function workersOf(db: Queryable, serviceId: string, now: Date): Pr
        ${SPANS('core.duty_shifts', 'and x.service_id = $1')} as shifts,
        ${SPANS('core.absences', '')} as absences,
        (select coalesce(sum(${weight}), 0) from core.tasks t
-         where t.assignee_id = p.id and t.status in ('assigned', 'in_progress') and not t.quiet)::int
+         where t.assignee_id = p.id and t.status in ('assigned', 'in_progress') and not t.quiet and not (${IS_WAITING('t.id')}))::int
          + (select coalesce(sum(${weight}), 0) ${waiting})::int as load,
        (select count(*) ${waiting})::int as pending,
        (select max(o.offered_at) from core.task_offers o where o.person_id = p.id) as "lastOfferedAt"

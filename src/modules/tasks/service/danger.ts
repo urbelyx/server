@@ -14,6 +14,7 @@ import { emergencyActive } from '../repo/emergency.ts';
 import { getTaskForUpdate, type Task } from '../repo/tasks.ts';
 import { closeDispatch } from './dispatch.ts';
 import { rematch, waitsCheck } from './outage-move.ts';
+import { dropWaits } from './wait-end.ts';
 
 /** Что изменилось или сказано. Правка сравнивается с прежним текстом, сказанное — всегда новое упоминание. */
 export interface Words {
@@ -142,6 +143,7 @@ export async function noticeDanger(db: PoolClient, task: Task, next: Words, keep
   const split = s.resolved || (s.heard && fresh.length > 0 && !known && !(await sharedOf(db, task.id)).length);
   const mark = markOf(await openKinds(db, task.id))!;
   await markDanger(db, task.id, mark, split, !keepVersion);
+  await dropWaits(db, task.orgId, [task.id]);
   // У аварии свой порядок: подбор останавливается, предложения отзываются.
   await closeDispatch(db, task.orgId, null, task.id, 'emergency');
   // Ждала проверки связи с отключением — это уже самостоятельная заявка. Счёт обращений по дому не меняется. При правке текста

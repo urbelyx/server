@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import type { HazardKind } from '../../hazard/index.ts';
 import { getWorkType } from '../../worktypes/index.ts';
 import * as repo from '../repo/tasks.ts';
+import type { WaitReason } from '../repo/waits.ts';
 import { insertPlanned, notOurs, placeFor, placeUnknown } from './insert.ts';
 import { noPlace } from './no-place.ts';
 import { dueAt, type TaskStatus } from './rules.ts';
@@ -58,6 +59,8 @@ export interface TaskBrief {
   addressText: string;
   /** Чьи контакты дали или кому передали. */
   partnerTitle: string | null;
+  /** Почему отложена; без дня возврата — он внутренний. */
+  waitReason: WaitReason | null;
   houseId: string | null;
   premise: string | null;
   phone: string | null;
@@ -69,6 +72,7 @@ export async function taskBriefs(db: PoolClient, ids: string[]): Promise<TaskBri
   const { rows } = await db.query<TaskBrief>(
     `select id, number::int as number, title, status, resolution_kind as resolution, address->>'text' as "addressText",
        (select p.title from core.partner_referrals h join core.partner_orgs p on p.id = h.partner_id where h.task_id = core.tasks.id) as "partnerTitle",
+       (select w.reason from core.task_waits w where w.task_id = core.tasks.id and w.ended_at is null) as "waitReason",
        address->>'houseId' as "houseId", address->>'premise' as premise, applicant_phone as phone from core.tasks where id = any($1::uuid[])`,
     [ids],
   );

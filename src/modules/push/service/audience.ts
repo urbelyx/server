@@ -15,7 +15,7 @@ export interface Delivery {
 /** Разовые события. Авария, просрочка, неизвестная тема и приёмка — сигналы (modules/signals): их принимают и повторяют. */
 export const ACTIONS = [
   'tasks.created', 'tasks.assign', 'tasks.classify', 'tasks.transfer', 'tasks.outage_repair', 'tasks.return', 'tasks.resident_message', 'tasks.note',
-  'tasks.offered', 'tasks.offers_closed', 'tasks.handover_emergency', 'tasks.handover_worker', 'tasks.handover_kept',
+  'tasks.offered', 'tasks.offers_closed', 'tasks.handover_emergency', 'tasks.handover_worker', 'tasks.handover_kept', 'tasks.wait_ended',
 ];
 
 const idsIn = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
@@ -84,6 +84,9 @@ export async function deliveryFor(db: PoolClient, e: RecentEntry, task: PushBrie
       return { kind: 'resident_reply', to: task.assigneeId ? [task.assigneeId] : await leads(db, task.serviceId, 'tasks.assign') };
     case 'tasks.note':
       return noteDelivery(db, task, e.actorId);
+    case 'tasks.wait_ended':
+      // Снял человек или началась авария — о первом он знает сам, о второй зовёт сигнал. Исполнителя нет — заявка просит человека.
+      return d.endReason === 'expired' && !d.away && task.assigneeId ? { kind: 'wait_over', to: [task.assigneeId] } : null;
     case 'tasks.offered':
       return task.status === 'new' ? { kind: 'offer', to: await stillOffered(db, task.id, idsIn(d.personIds)) } : null;
     case 'tasks.offers_closed':

@@ -7,7 +7,7 @@ import { runAccountJobs, runHouseChatJobs, runIncoming, runIncomingCleanup, runP
 import { runOutageChecks } from '../modules/outages/index.ts';
 import { runPush, senderFromEnv } from '../modules/push/index.ts';
 import { runSignals, sendSignals } from '../modules/signals/index.ts';
-import { runDispatch, runEscalation, runHandovers, runReportSweep } from '../modules/tasks/index.ts';
+import { runDispatch, runEscalation, runHandovers, runReportSweep, runWaits } from '../modules/tasks/index.ts';
 
 export type Job = { name: string; everyMs: number; run: (pool: pg.Pool) => Promise<unknown> };
 
@@ -35,6 +35,8 @@ export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) =
   const log = { warn: (m: string) => process.stderr.write(`${m}\n`) };
   const jobs: Job[] = [
     { name: 'escalation', everyMs: 60_000, run: (p) => runEscalation(p) },
+    // Отложенные заявки: утром дня возврата ожидание кончается само.
+    { name: 'task-waits', everyMs: 60_000, run: (p) => runWaits(p) },
     { name: 'handovers', everyMs: 30_000, run: (p) => runHandovers(p) },
     // Предложение заявок исполнителям; без галочки taskOffers организации делать нечего.
     { name: 'dispatch', everyMs: 5_000, run: (p) => runDispatch(p) },

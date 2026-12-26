@@ -147,10 +147,20 @@ export async function markEmergency(db: Queryable, ids: string[], group: string 
   return rows[0]?.group ?? null;
 }
 
+const ACTIVE = `${LIVE} and (${IN_DANGER()} or ${UNDER_ALARM})`;
+
 /** По задаче идёт авария: опасность не закончена или заявку ведёт действующий сигнал. Пока так, принять работу нельзя. */
 export async function emergencyActive(db: Queryable, taskId: string): Promise<boolean> {
-  const { rowCount } = await db.query(`select 1 from core.tasks t where t.id = $1 and ${LIVE} and (${IN_DANGER()} or ${UNDER_ALARM})`, [taskId]);
+  const { rowCount } = await db.query(`select 1 from core.tasks t where t.id = $1 and ${ACTIVE}`, [taskId]);
   return (rowCount ?? 0) > 0;
+}
+
+/** Отложенные заявки, которым ждать больше нечего: настал день day (null — ещё не утро), работа кончена или началась авария. */
+export async function overdueWaits(db: Queryable, day: string | null): Promise<string[]> {
+  const { rows } = await db.query<{ id: string }>(
+    `select t.id from core.task_waits w join core.tasks t on t.id = w.task_id
+     where w.ended_at is null and (w.until <= $1::date or t.status not in ('assigned', 'in_progress') or (${ACTIVE})) order by t.id`, [day]);
+  return rows.map((r) => r.id);
 }
 
 /** Сколько в группе обращений (задача из домового чата — сразу несколько), которые считаются для «возможной аварии» (не тихие, не отменённые). */

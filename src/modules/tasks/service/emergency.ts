@@ -8,6 +8,7 @@ import {
 } from '../repo/emergency.ts';
 import { closeDispatch } from './dispatch.ts';
 import { isPast } from './past.ts';
+import { dropWaits } from './wait-end.ts';
 
 /**
  * Всё, что в обращении названо, уже ведёт авария этого дома: тот же вид и точно то же место. Обращение присоединяется к ней: о повторе
@@ -43,6 +44,7 @@ async function joinExisting(db: PoolClient, orgId: string, actorId: string | nul
   const signals = await holdHouseSignals(db, t.id, t.houseId);
   const group = (await joinKnown(db, t, signals)) ?? (await joinConfirmed(db, t.id, t.houseId));
   if (!group) return false;
+  await dropWaits(db, orgId, [t.id]);
   await countRequests(db, orgId, group, [t.id], null);
   await record(db, { orgId, actorId, action: 'tasks.emergency_joined', objectType: 'task', objectId: t.id, details: { group } });
   return true;
@@ -92,6 +94,7 @@ export async function checkEmergency(
   const existing = list.map((x) => x.group).find((g) => g !== null) ?? null;
   const group = await markEmergency(db, list.map((x) => x.id), existing);
   if (!group) return;
+  await dropWaits(db, orgId, list.map((x) => x.id));
   await moveEmergency(db, list.map((x) => x.subject).filter((s): s is string => s !== null && s !== group), group);
   const dangerId = t.past ?? isPast(t.receivedAt) ? null : await countRequests(db, orgId, group, list.filter((x) => !x.counted).map((x) => x.id), 'repeat');
   // Авария идёт своим порядком: предложения отзываются, заявка остаётся в очереди службы.

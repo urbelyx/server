@@ -6,7 +6,7 @@ import { getOrgSettings, intakeAt } from '../../settings/index.ts';
 import { residentMeters, submitReading } from '../../readings/index.ts';
 import { agreedTopic, matchTopic, menuTopics } from '../../reference/index.ts';
 import { lateLine, matchOutage, PROGRAM_LINES, verify, type OutageMatch, type Resource } from '../../outages/index.ts';
-import { giveContacts, NO_PLACE, placeLines, taskBriefs, taskFromMessenger, type TaskOutage } from '../../tasks/index.ts';
+import { giveContacts, NO_PLACE, placeLines, residentWaitWords, taskBriefs, taskFromMessenger, type TaskOutage } from '../../tasks/index.ts';
 import { knownPlaces } from '../repo/known-places.ts';
 import { addLink, markNotified, residentLinks } from '../repo/links.ts';
 import { verifiedPhone } from '../repo/residents.ts';
@@ -133,7 +133,7 @@ async function myRequests(db: PoolClient, residentId: string) {
   const briefs = new Map((await taskBriefs(db, links.map((l) => l.taskId))).map((b) => [b.id, b]));
   return links.flatMap((l) => {
     const b = briefs.get(l.taskId);
-    return b ? [{ number: l.number, title: b.title, status: b.status, addressText: b.addressText, withoutVisit: b.resolution !== null, outage: b.resolution === 'outage', partnerTitle: b.partnerTitle }] : [];
+    return b ? [{ number: l.number, title: b.title, status: b.status, addressText: b.addressText, withoutVisit: b.resolution !== null, outage: b.resolution === 'outage', partnerTitle: b.partnerTitle, waiting: residentWaitWords(b.waitReason) }] : [];
   });
 }
 

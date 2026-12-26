@@ -9,6 +9,7 @@ import { sendToRepair } from '../service/outage-link.ts';
 import { addProgress, listNotes } from '../service/notes.ts';
 import * as tasks from '../service/tasks.ts';
 import { transfer, type TransferInput } from '../service/transfer.ts';
+import { resumeWait, setWait, type WaitInput } from '../service/waits.ts';
 import { workload } from '../service/workload.ts';
 import { acting, opts } from './common.ts';
 
@@ -51,6 +52,13 @@ export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   );
   app.post<{ Params: Tid; Body: { text: string } }>('/tasks/:taskId/notes', opts('addTaskNote'), async (req, reply) =>
     reply.code(201).send(await acting(ctx, req, `note:${req.params.taskId}`, (db, me) => addProgress(db, me, req.params.taskId, req.body.text))),
+  );
+  app.post<{ Params: Tid; Body: WaitInput }>('/tasks/:taskId/wait', opts('setTaskWait'), async (req) =>
+    acting(ctx, req, `wait:${req.params.taskId}`, (db, me) => setWait(db, me, req.params.taskId, req.body)),
+  );
+  app.delete<{ Params: Tid; Querystring: V }>('/tasks/:taskId/wait', opts('endTaskWait'), async (req) =>
+    acting(ctx, req, `wait-end:${req.params.taskId}`, (db, me) =>
+      resumeWait(db, me, req.params.taskId, req.query.expectedVersion === undefined ? undefined : Number(req.query.expectedVersion))),
   );
   app.post<{ Params: { personId: string }; Body: ReassignInput }>('/people/:personId/tasks/reassign', opts('reassignTasks'), async (req) =>
     acting(ctx, req, `reassign:${req.params.personId}`, (db, me) => reassign(db, me, req.params.personId, req.body)),

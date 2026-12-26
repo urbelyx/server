@@ -25,6 +25,8 @@ export interface HistoryItem {
   /** Передача и решение об опасности — словами, подбор — код. */
   reason: string | null;
   until?: string;
+  /** День возврата отложенной заявки. */
+  waitUntil?: string;
 }
 
 /** Ход подбора: кому предлагали, кто отказался. Видят те, кто назначает исполнителя. */
@@ -74,6 +76,12 @@ function dispatchPart(short: string, d: Record<string, unknown>, people: Map<str
   return { ...(names.length ? { people: names } : {}), ...(reason ? { reason } : {}), ...(until ? { until } : {}) };
 }
 
+/** Ожидание: отложили — причина и день; кончилось — чем. */
+function waitPart(short: string, d: Record<string, unknown>): Partial<HistoryItem> {
+  if (short === 'wait') return { reason: str(d.reason), waitUntil: str(d.until) ?? undefined };
+  return short === 'wait_ended' ? { reason: str(d.endReason) } : {};
+}
+
 function toItem(r: JournalRow, people: Map<string, string>, services: Map<string, string>, reasons: Reasons): HistoryItem {
   const d = r.details;
   const short = r.action.replace(/^tasks\./, '');
@@ -94,6 +102,7 @@ function toItem(r: JournalRow, people: Map<string, string>, services: Map<string
     level: short === 'escalated' && typeof d.to === 'number' ? d.to : null,
     ...(short === 'edit' && Array.isArray(d.changes) ? { changes: d.changes as HistoryItem['changes'] } : {}),
     ...dispatchPart(short, d, people),
+    ...waitPart(short, d),
   };
 }
 

@@ -19,6 +19,7 @@ import { askReviewers, stopAsking } from './report-signals.ts';
 import { currentWorkStarted, viewOne } from './report-view.ts';
 import { lockReport } from './reports.ts';
 import { ensureStillWorking } from './still-working.ts';
+import { settleWait } from './wait-end.ts';
 
 const OPEN = ['new', 'assigned', 'in_progress', 'done'];
 
@@ -79,6 +80,7 @@ async function closeBy(db: PoolClient, me: Principal, task: Task, r: ReportRow):
   }
   await keepReportNote(db, r.orgId, task.id, noteOf(r));
   await updateTask(db, task.id, { status: 'closed', closed: true, needsAttention: false, resultNote: r.text });
+  await settleWait(db, task, { status: 'closed' }, me.userId);
   // Отвечать на передачу и предлагать исполнителям больше нечего.
   await closeOpen(db, me, task.id);
   await closeDispatch(db, r.orgId, me.userId, task.id, 'report_accepted');

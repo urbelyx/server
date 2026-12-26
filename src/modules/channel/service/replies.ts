@@ -100,6 +100,7 @@ export const STATUS_WORD: Record<string, string> = {
 const stateWords = (r: MyRequest): string => {
   if (r.partnerTitle) return `ремонт ведёт ${r.partnerTitle}`;
   if (r.outage) return 'связана с отключением';
+  if (r.waiting) return r.waiting;
   return r.withoutVisit ? 'закрыта без выезда' : (STATUS_WORD[r.status] ?? r.status);
 };
 

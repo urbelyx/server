@@ -15,6 +15,7 @@ import { closeDispatch } from './dispatch.ts';
 import { isUrgent } from './dispatch-rules.ts';
 import { closeOpen } from './handover-note.ts';
 import { nextStatus } from './rules.ts';
+import { settleWait } from './wait-end.ts';
 
 export interface ReferralInput {
   kind: 'contacts' | 'passed';
@@ -52,6 +53,7 @@ async function close(db: PoolClient, w: { orgId: string; actorId: string | null;
   const status = nextStatus('resolve', task.status);
   const note = i.note?.trim() || null;
   await repo.updateTask(db, task.id, { status, resolution: RESOLUTION[i.kind], resultNote: note, closed: true, needsAttention: false });
+  await settleWait(db, task, { status }, w.actorId);
   await insertReferral(db, {
     taskId: task.id, orgId: w.orgId, kind: i.kind, partnerId: partner.id, phone: partner.phone, hours: partner.hours,
     acceptedBy: passed ? i.acceptedBy!.trim() : null, acceptedAt: passed ? acceptedAt(task, i) : null, note, by: w.by,

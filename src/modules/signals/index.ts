@@ -4,6 +4,7 @@ import { continueEmergency } from './repo/groups.ts';
 import { endSignals, insertSignal, type NewSignal } from './repo/signals.ts';
 
 export { signalsRoutes } from './routes/signals.ts';
+export { localTime } from './service/clock.ts';
 export { runForOrg as runSignalsFor, runSignals, sendSignals } from './service/run.ts';
 
 /**

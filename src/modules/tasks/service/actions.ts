@@ -18,6 +18,7 @@ import { fieldWorkOf, saveResult } from '../repo/field-work.ts';
 import { checkResult, type FieldResult } from './field-rules.ts';
 import { nextStatus, type Action } from './rules.ts';
 import { ensureStillWorking } from './still-working.ts';
+import { settleWait } from './wait-end.ts';
 
 const PERMISSION: Record<Exclude<Action, 'take'>, string> = {
   assign: 'tasks.assign',
@@ -98,6 +99,7 @@ async function act(
   const extra = await change(task);
   const danger = said ? await noticeDanger(db, task, { said, source: action === 'complete' ? 'report' : 'staff' }) : null;
   await repo.updateTask(db, id, { status, ...extra });
+  await settleWait(db, task, { status, assigneeId: extra.assigneeId }, me.userId);
   if (FINAL.includes(status)) await closeOpen(db, me, id);
   const basis = action === 'confirm' || action === 'return' ? { as: await acceptedAs(db, me, task.serviceId) } : {};
   const details = { ...basis, ...(danger ?? {}), from: task.status, to: status, assigneeId: extra.assigneeId ?? task.assigneeId, resolution: extra.resolution ?? null };

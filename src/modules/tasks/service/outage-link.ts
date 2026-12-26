@@ -20,6 +20,7 @@ import { closeOpen } from './handover-note.ts';
 import { notOurs } from './insert.ts';
 import { keptCorrections } from './long-text.ts';
 import { dueAt, statusRu } from './rules.ts';
+import { settleWait } from './wait-end.ts';
 
 const DAY_MIN = 24 * 60;
 
@@ -59,6 +60,7 @@ export async function linkToOutage(
   await ensureNoEmergency(db, id);
   await ensureNoDangerSaid(db, task, to.note);
   await setLinked(db, id, outageId);
+  await settleWait(db, task, { status: 'closed' }, me.userId);
   await closeDispatch(db, me.orgId, me.userId, id, 'outage');
   await closeOpen(db, me, id);
   if (task.emergencyGroup) await recheckEmergencyGroups(db, [task.emergencyGroup]);

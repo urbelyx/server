@@ -160,6 +160,8 @@ export interface MyRequest {
   outage?: boolean;
   /** Дом обслуживает другая организация: дали её контакты или передали ей. */
   partnerTitle?: string | null;
+  /** Отложена: чего ждём, словами для жителя. */
+  waiting?: string | null;
 }
 
 export interface FoundHouse {

@@ -11,6 +11,7 @@ import { deliveryOf } from './deliver.ts';
 import { noticeDanger } from './danger.ts';
 import { restartDispatch } from './dispatch.ts';
 import { isUrgent } from './dispatch-rules.ts';
+import { settleWait } from './wait-end.ts';
 
 export interface Move {
   service: Service;
@@ -29,6 +30,8 @@ export async function moveToService(db: PoolClient, me: Principal, task: repo.Ta
   await repo.setTransfer(db, task.id, {
     serviceId: m.service.id, workTypeId: m.workType?.id ?? task.workTypeId, title: m.workType?.title ?? task.title, dueAt: task.dueAt, ...d, reason: m.reason,
   });
+  // За новым ответственным прежнее ожидание не тянется, даже если отдали тому же человеку в другой службе.
+  await settleWait(db, task, { status: 'new' }, me.userId);
   const dispatch = d.dispatch && !danger;
   const details = {
     ...(danger ?? {}), from: task.status, to: d.status, fromServiceId: task.serviceId, serviceId: m.service.id, assigneeId: d.assigneeId,

@@ -1,10 +1,10 @@
 // Виды уведомлений сотрудникам. Только data: показ строит приложение (свой канал Android, короткая строка на
 // заблокированном экране). В уведомлении нет адреса, телефона, имени и текста жителя — только номер и вид работ.
-import type { PushBrief } from '../../tasks/index.ts';
+import { briefLine, type PushBrief } from '../../tasks/index.ts';
 
 export type PushKind = 'assigned' | 'unassigned' | 'returned' | 'login_request' | 'device_pending' | 'resident_reply' | 'task_note' | 'offer' | 'offer_closed'
   | 'handover_emergency' | 'handover_moved' | 'handover_kept'
-  | 'report_arrived' | 'report_accepted' | 'report_rejected' | 'report_closed';
+  | 'wait_over' | 'report_arrived' | 'report_accepted' | 'report_rejected' | 'report_closed';
 
 interface Spec {
   title: string;
@@ -28,6 +28,8 @@ export const KINDS: Record<PushKind, Spec> = {
   // Предложение исполнителю: первым принял — твоя. Кто не успел, у того уведомление убирает offer_closed (без показа).
   offer: { title: 'Вам предложена заявка', lockText: 'Предложена заявка', highPriority: true, ttlSeconds: HOUR },
   offer_closed: { title: 'Заявку взял другой', lockText: '', highPriority: false, ttlSeconds: HOUR },
+  // День возврата отложенной заявки: исполнителю, что к ней пора вернуться.
+  wait_over: { title: 'Сегодня вернуться к заявке', lockText: 'Вернуться к заявке', highPriority: true, ttlSeconds: 12 * HOUR },
   // Отчёт, пришедший после восстановления сети: заявку успели изменить, передать или закрыть.
   report_arrived: { title: 'Прислан отчёт прежнего исполнителя', lockText: 'Есть отчёт по заявке', highPriority: true, ttlSeconds: 24 * HOUR },
   report_accepted: { title: 'Ваш отчёт принят', lockText: 'Отчёт принят', highPriority: false, ttlSeconds: 24 * HOUR },
@@ -46,7 +48,7 @@ export function pushData(kind: PushKind, task: PushBrief, sentAt = new Date(), r
     screen: reportId ? 'report' : kind === 'offer' || kind === 'offer_closed' ? 'offers' : 'task',
     ...(reportId ? { reportId } : {}),
     title: `${spec.title} №${task.number}`,
-    body: (task.workTypeTitle ?? 'Заявка').slice(0, 120),
+    body: briefLine(task, 'Заявка'),
     lockText: spec.lockText,
     taskId: task.id,
     number: String(task.number),
