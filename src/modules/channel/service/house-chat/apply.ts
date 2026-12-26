@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 import { canonicalHouseId, houseBrief, streetsInText } from '../../../houses/index.ts';
 import { getOrgSettings, type OrgSettings } from '../../../settings/index.ts';
-import { moreReports, taskBriefs, taskFromMessenger } from '../../../tasks/index.ts';
+import { dangerInChat, moreReports, taskBriefs, taskFromMessenger } from '../../../tasks/index.ts';
 import { afterSuccess, deleteMessages, type QueuedMessage } from '../../repo/house-chat-queue.ts';
 import type { HouseChatRow } from '../../repo/house-chats.ts';
 import { linkTask, saveTopic, setStatus, tasksToday, topicsWithTask } from '../../repo/house-chat-topics.ts';
@@ -39,7 +39,7 @@ async function createTask(db: PoolClient, orgId: string, actorId: string | null,
     fallbackTitle: t.problem ? kindTitle(t.problem) : `Домовой чат: ${t.summary}`,
     text: describe(t, chat.title, reportersWithin(t, cfg.houseChatWindowMinutes, now), byRules),
     address: { houseId, text: house!.addressText, premise: null }, applicantPhone: null,
-    aiCreated: true, reports: Math.max(1, reportersWithin(t, cfg.emergencyWindowMinutes, now)),
+    hazard: t.hazard ? 'reported' : null, aiCreated: true, reports: Math.max(1, reportersWithin(t, cfg.emergencyWindowMinutes, now)),
   });
   await linkTask(db, t.id, taskId);
 }
@@ -64,6 +64,7 @@ export async function applyResult(
 ): Promise<void> {
   const cfg = await getOrgSettings(db);
   const now = Date.now();
+  const wasDangerous = new Set([...known.values()].filter((t) => t.hazard).map((t) => t.id));
   const changed = fold(known, messages.map((m, i) => ({ n: i + 1, key: m.authorKey, at: m.sentAt.getTime() })), result, now);
   let today = await tasksToday(db, chat.id, TIME_ZONE);
   // Опасное — первым: обычные проблемы не должны занять его место в суточном пределе.
@@ -76,6 +77,9 @@ export async function applyResult(
       await createTask(db, orgId, actorId, chat, { ...t, id }, cfg, byRules);
       today += 1;
     } else if (t.status === 'task' && t.taskId) {
+      const words = (t.said ?? []).map((n) => messages[n - 1]!.text).join('. ');
+      // Опасность, которую отметил только помощник, сообщается один раз: иначе каждая пачка поднимала бы людей заново.
+      await dangerInChat(db, { orgId, actorId }, t.taskId, { said: words, reported: t.hazard && !wasDangerous.has(t.id), about: t.summary });
       await moreReports(db, orgId, { id: t.taskId, houseId: await canonicalHouseId(db, chat.houseId!) }, Math.max(1, reportersWithin(t, cfg.emergencyWindowMinutes, now)));
     }
   }

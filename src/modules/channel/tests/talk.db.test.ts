@@ -85,7 +85,7 @@ describe.skipIf(!url)('фото жителя', () => {
     await press('r1', 'hz:no');
     expect(await said()).toContain('Фото: 1');
     await press('r1', 'send');
-    expect(await said()).toContain('Заявка №1 принята');
+    expect(await said()).toContain('Заявка №1 зарегистрирована');
     task = (await t.admin.query(`select task_id as id from channel.task_links where org_id = $1`, [orgId])).rows[0].id;
     const talk = await talkOf();
     expect(talk).toMatchObject({ number: 1, waiting: false, rating: null, items: [{ from: 'resident', text: null, photos: [{ id: a, width: 40 }] }] });
