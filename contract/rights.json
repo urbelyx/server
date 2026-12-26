@@ -1,5 +1,5 @@
 {
-  "contract": "0.34.0",
+  "contract": "0.52.0",
   "permissions": [
     {
       "code": "self.view",
@@ -28,6 +28,14 @@
     {
       "code": "tasks.assign",
       "title": "Назначать и переназначать исполнителя",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "tasks.handover",
+      "title": "Передавать задачи между службами (service — просить и отвечать за свою службу, org — решать споры)",
       "scopes": [
         "service",
         "org"
@@ -90,7 +98,29 @@
     },
     {
       "code": "people.manage",
-      "title": "Управлять сотрудниками и их ролями",
+      "title": "Вести данные и вход сотрудников (телефон, пароль, входы, телефоны)",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "people.appoint",
+      "title": "Оформлять сотрудников, рабочие роли и переводы между службами",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "people.privileged",
+      "title": "Назначать администратора, директора и ответственных за сотрудников, вести их вход",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "standins.manage",
+      "title": "Назначать заместителей. Охват «служба» — только временно и из утверждённого списка своей службы",
       "scopes": [
         "service",
         "org"
@@ -115,6 +145,13 @@
     {
       "code": "settings.manage",
       "title": "Менять настройки организации (виды работ, сроки, службы)",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "partners.manage",
+      "title": "Вести справочник организаций и договорённости с ними",
       "scopes": [
         "org"
       ]
@@ -176,6 +213,46 @@
       "scopes": [
         "org"
       ]
+    },
+    {
+      "code": "outages.view",
+      "title": "Видеть реестр отключений",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "outages.register",
+      "title": "Регистрировать отключения и дополнять их домами",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "outages.confirm",
+      "title": "Подтверждать отключения, менять их причину и сроки",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "outages.close",
+      "title": "Отмечать восстановление ресурса и завершать отключения",
+      "scopes": [
+        "service",
+        "org"
+      ]
+    },
+    {
+      "code": "notices.publish",
+      "title": "Публиковать объявления жителям (публикации пока нет, право заведено отдельно)",
+      "scopes": [
+        "service",
+        "org"
+      ]
     }
   ],
   "roles": [
@@ -222,6 +299,10 @@
           "scope": "org"
         },
         {
+          "permission": "tasks.handover",
+          "scope": "org"
+        },
+        {
           "permission": "tasks.resolve",
           "scope": "org"
         },
@@ -243,6 +324,10 @@
         },
         {
           "permission": "accounts.confirm",
+          "scope": "org"
+        },
+        {
+          "permission": "outages.view",
           "scope": "org"
         }
       ]
@@ -272,10 +357,6 @@
           "scope": "service"
         },
         {
-          "permission": "tasks.confirm",
-          "scope": "service"
-        },
-        {
           "permission": "people.view",
           "scope": "service"
         },
@@ -285,6 +366,10 @@
         },
         {
           "permission": "duty.manage",
+          "scope": "service"
+        },
+        {
+          "permission": "outages.view",
           "scope": "service"
         }
       ]
@@ -307,6 +392,10 @@
         },
         {
           "permission": "tasks.assign",
+          "scope": "service"
+        },
+        {
+          "permission": "tasks.handover",
           "scope": "service"
         },
         {
@@ -334,6 +423,10 @@
           "scope": "service"
         },
         {
+          "permission": "standins.manage",
+          "scope": "service"
+        },
+        {
           "permission": "people.view",
           "scope": "service"
         },
@@ -344,12 +437,17 @@
         {
           "permission": "duty.manage",
           "scope": "service"
+        },
+        {
+          "permission": "outages.view",
+          "scope": "service"
         }
       ]
     },
     {
       "code": "director",
       "title": "Директор",
+      "privileged": true,
       "grants": [
         {
           "permission": "self.view",
@@ -357,14 +455,6 @@
         },
         {
           "permission": "tasks.view",
-          "scope": "org"
-        },
-        {
-          "permission": "tasks.confirm",
-          "scope": "org"
-        },
-        {
-          "permission": "tasks.cancel",
           "scope": "org"
         },
         {
@@ -392,22 +482,23 @@
           "scope": "org"
         },
         {
-          "permission": "people.manage",
-          "scope": "org"
-        },
-        {
           "permission": "people.view",
           "scope": "org"
         },
         {
           "permission": "services.view",
           "scope": "org"
+        },
+        {
+          "permission": "outages.view",
+          "scope": "org"
         }
       ]
     },
     {
-      "code": "admin",
-      "title": "Администратор организации",
+      "code": "personnel",
+      "title": "Ответственный за сотрудников",
+      "privileged": true,
       "grants": [
         {
           "permission": "self.view",
@@ -418,7 +509,62 @@
           "scope": "org"
         },
         {
+          "permission": "people.appoint",
+          "scope": "org"
+        },
+        {
+          "permission": "standins.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "people.view",
+          "scope": "org"
+        },
+        {
+          "permission": "services.view",
+          "scope": "org"
+        },
+        {
+          "permission": "duty.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "journal.view",
+          "scope": "org"
+        }
+      ]
+    },
+    {
+      "code": "admin",
+      "title": "Администратор организации",
+      "privileged": true,
+      "grants": [
+        {
+          "permission": "self.view",
+          "scope": "own"
+        },
+        {
+          "permission": "people.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "people.appoint",
+          "scope": "org"
+        },
+        {
+          "permission": "people.privileged",
+          "scope": "org"
+        },
+        {
+          "permission": "standins.manage",
+          "scope": "org"
+        },
+        {
           "permission": "settings.manage",
+          "scope": "org"
+        },
+        {
+          "permission": "partners.manage",
           "scope": "org"
         },
         {
@@ -442,6 +588,7 @@
     {
       "code": "agent",
       "title": "Агент подключений (не человек)",
+      "privileged": true,
       "grants": [
         {
           "permission": "integration.push",
@@ -452,6 +599,7 @@
     {
       "code": "messenger",
       "title": "Бот мессенджера (не человек)",
+      "privileged": true,
       "grants": [
         {
           "permission": "channel.exchange",
@@ -462,6 +610,7 @@
     {
       "code": "assistant",
       "title": "Помощник подсказок (не человек)",
+      "privileged": true,
       "grants": [
         {
           "permission": "ai.propose",
@@ -471,6 +620,88 @@
           "permission": "ai.understand",
           "scope": "org"
         }
+      ]
+    }
+  ],
+  "standIns": [
+    {
+      "code": "deputy",
+      "title": "Заместитель начальника службы",
+      "scopes": [
+        "service"
+      ],
+      "inService": true,
+      "grants": [
+        "tasks.view",
+        "tasks.create",
+        "tasks.assign",
+        "tasks.handover",
+        "tasks.confirm",
+        "tasks.resolve",
+        "tasks.cancel",
+        "people.view",
+        "services.view",
+        "duty.manage",
+        "outages.view"
+      ]
+    },
+    {
+      "code": "acceptance",
+      "title": "Мастер, которому поручена приёмка работ",
+      "scopes": [
+        "service"
+      ],
+      "inService": true,
+      "position": "master",
+      "grants": [
+        "tasks.confirm"
+      ]
+    },
+    {
+      "code": "outage_register",
+      "title": "Регистрация отключений",
+      "scopes": [
+        "service",
+        "org"
+      ],
+      "grants": [
+        "outages.view",
+        "outages.register"
+      ]
+    },
+    {
+      "code": "outage_confirm",
+      "title": "Подтверждение отключений, их причины и сроков",
+      "scopes": [
+        "service",
+        "org"
+      ],
+      "grants": [
+        "outages.view",
+        "outages.confirm"
+      ]
+    },
+    {
+      "code": "outage_close",
+      "title": "Завершение отключений",
+      "scopes": [
+        "service",
+        "org"
+      ],
+      "grants": [
+        "outages.view",
+        "outages.close"
+      ]
+    },
+    {
+      "code": "notice_publish",
+      "title": "Публикация объявлений жителям",
+      "scopes": [
+        "service",
+        "org"
+      ],
+      "grants": [
+        "notices.publish"
       ]
     }
   ],
@@ -602,6 +833,13 @@
       "public": false
     },
     {
+      "operationId": "listMyOffers",
+      "method": "GET",
+      "path": "/me/offers",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
       "operationId": "registerDevice",
       "method": "PUT",
       "path": "/me/device",
@@ -696,6 +934,20 @@
       "operationId": "retryResidentMessage",
       "method": "POST",
       "path": "/resident-messages/failed/{messageId}/retry",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "listUnparsedResidentMessages",
+      "method": "GET",
+      "path": "/resident-messages/unparsed",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "closeUnparsedResidentMessage",
+      "method": "POST",
+      "path": "/resident-messages/unparsed/{messageId}/close",
       "permission": "self.view",
       "public": false
     },
@@ -801,7 +1053,7 @@
       "operationId": "createPerson",
       "method": "POST",
       "path": "/people",
-      "permission": "people.manage",
+      "permission": "people.appoint",
       "public": false
     },
     {
@@ -980,10 +1232,87 @@
       "public": false
     },
     {
+      "operationId": "planDutyShifts",
+      "method": "POST",
+      "path": "/services/{serviceId}/duty/plan",
+      "permission": "duty.manage",
+      "public": false
+    },
+    {
+      "operationId": "removeDutyShifts",
+      "method": "POST",
+      "path": "/services/{serviceId}/duty/plan/remove",
+      "permission": "duty.manage",
+      "public": false
+    },
+    {
       "operationId": "deleteDutyShift",
       "method": "DELETE",
       "path": "/services/{serviceId}/duty/{shiftId}",
       "permission": "duty.manage",
+      "public": false
+    },
+    {
+      "operationId": "listDelegations",
+      "method": "GET",
+      "path": "/delegations",
+      "permission": "standins.manage",
+      "public": false
+    },
+    {
+      "operationId": "createDelegation",
+      "method": "POST",
+      "path": "/delegations",
+      "permission": "standins.manage",
+      "public": false
+    },
+    {
+      "operationId": "endDelegation",
+      "method": "POST",
+      "path": "/delegations/{delegationId}/end",
+      "permission": "standins.manage",
+      "public": false
+    },
+    {
+      "operationId": "listStandIns",
+      "method": "GET",
+      "path": "/services/{serviceId}/stand-ins",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "createStandIn",
+      "method": "POST",
+      "path": "/services/{serviceId}/stand-ins",
+      "permission": "standins.manage",
+      "public": false
+    },
+    {
+      "operationId": "endStandIn",
+      "method": "POST",
+      "path": "/services/{serviceId}/stand-ins/{standInId}/end",
+      "permission": "standins.manage",
+      "public": false
+    },
+    {
+      "operationId": "getDeputyOrder",
+      "method": "GET",
+      "path": "/services/{serviceId}/deputy-order",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "setDeputyOrder",
+      "method": "PUT",
+      "path": "/services/{serviceId}/deputy-order",
+      "permission": "standins.manage",
+      "public": false
+    },
+    {
+      "operationId": "getResponsible",
+      "method": "GET",
+      "path": "/services/{serviceId}/responsible",
+      "permission": "services.view",
       "public": false
     },
     {
@@ -1003,6 +1332,13 @@
     {
       "operationId": "deleteAbsence",
       "method": "DELETE",
+      "path": "/absences/{absenceId}",
+      "permission": "duty.manage",
+      "public": false
+    },
+    {
+      "operationId": "updateAbsence",
+      "method": "PATCH",
       "path": "/absences/{absenceId}",
       "permission": "duty.manage",
       "public": false
@@ -1099,10 +1435,80 @@
       "public": false
     },
     {
+      "operationId": "setTaskWait",
+      "method": "POST",
+      "path": "/tasks/{taskId}/wait",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "endTaskWait",
+      "method": "DELETE",
+      "path": "/tasks/{taskId}/wait",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
       "operationId": "resolveTask",
       "method": "POST",
       "path": "/tasks/{taskId}/resolve",
       "permission": "tasks.resolve",
+      "public": false
+    },
+    {
+      "operationId": "referTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/referral",
+      "permission": "tasks.resolve",
+      "public": false
+    },
+    {
+      "operationId": "requestHandover",
+      "method": "POST",
+      "path": "/tasks/{taskId}/handovers",
+      "permission": "tasks.handover",
+      "public": false
+    },
+    {
+      "operationId": "listHandovers",
+      "method": "GET",
+      "path": "/handovers",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "listHandoverServices",
+      "method": "GET",
+      "path": "/handovers/services",
+      "permission": "tasks.handover",
+      "public": false
+    },
+    {
+      "operationId": "acceptHandover",
+      "method": "POST",
+      "path": "/handovers/{handoverId}/accept",
+      "permission": "tasks.handover",
+      "public": false
+    },
+    {
+      "operationId": "declineHandover",
+      "method": "POST",
+      "path": "/handovers/{handoverId}/decline",
+      "permission": "tasks.handover",
+      "public": false
+    },
+    {
+      "operationId": "withdrawHandover",
+      "method": "POST",
+      "path": "/handovers/{handoverId}/withdraw",
+      "permission": "tasks.handover",
+      "public": false
+    },
+    {
+      "operationId": "settleHandover",
+      "method": "POST",
+      "path": "/handovers/{handoverId}/settle",
+      "permission": "tasks.handover",
       "public": false
     },
     {
@@ -1124,6 +1530,34 @@
       "method": "POST",
       "path": "/tasks/{taskId}/take",
       "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "listTaskOffers",
+      "method": "GET",
+      "path": "/tasks/{taskId}/offers",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "acceptTaskOffer",
+      "method": "POST",
+      "path": "/tasks/{taskId}/offer/accept",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "declineTaskOffer",
+      "method": "POST",
+      "path": "/tasks/{taskId}/offer/decline",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "setTaskComplexity",
+      "method": "PUT",
+      "path": "/tasks/{taskId}/complexity",
+      "permission": "tasks.resolve",
       "public": false
     },
     {
@@ -1152,6 +1586,90 @@
       "method": "DELETE",
       "path": "/tasks/{taskId}/photos/{photoId}",
       "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "listTaskReports",
+      "method": "GET",
+      "path": "/tasks/{taskId}/reports",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "createTaskReport",
+      "method": "POST",
+      "path": "/tasks/{taskId}/reports",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "listReports",
+      "method": "GET",
+      "path": "/task-reports",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "getReport",
+      "method": "GET",
+      "path": "/task-reports/{reportId}",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "getReportPhoto",
+      "method": "GET",
+      "path": "/task-reports/{reportId}/photos/{photoId}",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "putReportPhoto",
+      "method": "PUT",
+      "path": "/task-reports/{reportId}/photos/{photoId}",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "confirmReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/confirm",
+      "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "takeOverReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/take-over",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "addReportOpinion",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/opinion",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "acceptReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/accept",
+      "permission": "tasks.confirm",
+      "public": false
+    },
+    {
+      "operationId": "rejectReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/reject",
+      "permission": "tasks.confirm",
+      "public": false
+    },
+    {
+      "operationId": "recheckReport",
+      "method": "POST",
+      "path": "/task-reports/{reportId}/recheck",
+      "permission": "tasks.assign",
       "public": false
     },
     {
@@ -1186,6 +1704,97 @@
       "operationId": "classifyTask",
       "method": "POST",
       "path": "/tasks/{taskId}/classify",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "triageTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/triage",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "releaseTriage",
+      "method": "POST",
+      "path": "/tasks/{taskId}/triage/release",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "listSignals",
+      "method": "GET",
+      "path": "/signals",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "getSignalDigest",
+      "method": "GET",
+      "path": "/signals/digest",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "acceptSignal",
+      "method": "POST",
+      "path": "/signals/{signalId}/accept",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "releaseSignal",
+      "method": "POST",
+      "path": "/signals/{signalId}/release",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "confirmEmergency",
+      "method": "POST",
+      "path": "/signals/{signalId}/confirm",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "dismissEmergency",
+      "method": "POST",
+      "path": "/signals/{signalId}/dismiss",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "resolveEmergency",
+      "method": "POST",
+      "path": "/signals/{signalId}/resolve",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "listDangerKinds",
+      "method": "GET",
+      "path": "/danger-kinds",
+      "permission": "self.view",
+      "public": false
+    },
+    {
+      "operationId": "listTaskDangers",
+      "method": "GET",
+      "path": "/tasks/{taskId}/dangers",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "mergeDanger",
+      "method": "POST",
+      "path": "/dangers/{dangerId}/merge",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "splitDanger",
+      "method": "POST",
+      "path": "/dangers/{dangerId}/split",
       "permission": "tasks.assign",
       "public": false
     },
@@ -1470,6 +2079,90 @@
       "public": false
     },
     {
+      "operationId": "listOutages",
+      "method": "GET",
+      "path": "/outages",
+      "permission": "outages.view",
+      "public": false
+    },
+    {
+      "operationId": "registerOutage",
+      "method": "POST",
+      "path": "/outages",
+      "permission": "outages.register",
+      "public": false
+    },
+    {
+      "operationId": "getOutage",
+      "method": "GET",
+      "path": "/outages/{outageId}",
+      "permission": "outages.view",
+      "public": false
+    },
+    {
+      "operationId": "updateOutage",
+      "method": "PATCH",
+      "path": "/outages/{outageId}",
+      "permission": "outages.register",
+      "public": false
+    },
+    {
+      "operationId": "addOutagePlaces",
+      "method": "POST",
+      "path": "/outages/{outageId}/places",
+      "permission": "outages.register",
+      "public": false
+    },
+    {
+      "operationId": "confirmOutage",
+      "method": "POST",
+      "path": "/outages/{outageId}/confirm",
+      "permission": "outages.confirm",
+      "public": false
+    },
+    {
+      "operationId": "changeOutageTerms",
+      "method": "POST",
+      "path": "/outages/{outageId}/terms",
+      "permission": "outages.confirm",
+      "public": false
+    },
+    {
+      "operationId": "restoreOutage",
+      "method": "POST",
+      "path": "/outages/{outageId}/restore",
+      "permission": "outages.close",
+      "public": false
+    },
+    {
+      "operationId": "cancelOutage",
+      "method": "POST",
+      "path": "/outages/{outageId}/cancel",
+      "permission": "outages.confirm",
+      "public": false
+    },
+    {
+      "operationId": "getOutageHistory",
+      "method": "GET",
+      "path": "/outages/{outageId}/history",
+      "permission": "outages.view",
+      "public": false
+    },
+    {
+      "operationId": "linkOutageTasks",
+      "method": "POST",
+      "path": "/outages/{outageId}/tasks",
+      "permission": "tasks.resolve",
+      "public": false
+    },
+    {
+      "operationId": "sendOutageTaskToRepair",
+      "method": "POST",
+      "path": "/tasks/{taskId}/outage-repair",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
       "operationId": "listHouses",
       "method": "GET",
       "path": "/houses",
@@ -1488,6 +2181,69 @@
       "method": "PUT",
       "path": "/houses/services",
       "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "getHouseStanding",
+      "method": "GET",
+      "path": "/houses/{houseId}/standing",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "getHouseNow",
+      "method": "GET",
+      "path": "/houses/{houseId}/now",
+      "permission": "tasks.view",
+      "public": false
+    },
+    {
+      "operationId": "setHouseOwner",
+      "method": "POST",
+      "path": "/houses/{houseId}/owner",
+      "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "listPartners",
+      "method": "GET",
+      "path": "/partners",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "createPartner",
+      "method": "POST",
+      "path": "/partners",
+      "permission": "partners.manage",
+      "public": false
+    },
+    {
+      "operationId": "updatePartner",
+      "method": "PATCH",
+      "path": "/partners/{partnerId}",
+      "permission": "partners.manage",
+      "public": false
+    },
+    {
+      "operationId": "listAgreements",
+      "method": "GET",
+      "path": "/agreements",
+      "permission": "services.view",
+      "public": false
+    },
+    {
+      "operationId": "createAgreement",
+      "method": "POST",
+      "path": "/agreements",
+      "permission": "partners.manage",
+      "public": false
+    },
+    {
+      "operationId": "endAgreement",
+      "method": "POST",
+      "path": "/agreements/{agreementId}/end",
+      "permission": "partners.manage",
       "public": false
     },
     {
@@ -1522,6 +2278,13 @@
       "operationId": "channelPhoto",
       "method": "POST",
       "path": "/channel/photos",
+      "permission": "channel.exchange",
+      "public": false
+    },
+    {
+      "operationId": "channelMemo",
+      "method": "GET",
+      "path": "/channel/memo",
       "permission": "channel.exchange",
       "public": false
     },

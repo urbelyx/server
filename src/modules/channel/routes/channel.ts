@@ -3,11 +3,13 @@ import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { notFound } from '../../../http/errors.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import { settle } from '../repo/outbox.ts';
+import { receive } from '../service/incoming.ts';
 import { acceptAnswer, takeRequests, type AiAnswer } from '../service/assist.ts';
 import { pollOutbox } from '../service/outbox.ts';
-import { acceptEvent, type ChannelEvent } from '../service/process.ts';
 import { replyToResident } from '../service/reply.ts';
 import { testStaffMessenger } from '../service/staff-test.ts';
+import { memo } from '../service/unparsed.ts';
+import { saveBotSeen } from '../../integration/index.ts';
 import { acting } from '../../tasks/index.ts';
 import { accountLinkRoutes } from './account-links.ts';
 import { houseChatRoutes } from './house-chats.ts';
@@ -21,14 +23,17 @@ export async function channelRoutes(app: FastifyInstance, ctx: ModuleContext): P
   await accountLinkRoutes(app, ctx);
   await houseChatRoutes(app, ctx);
   await talkRoutes(app, ctx);
-  app.post<{ Body: ChannelEvent }>('/channel/events', opts('channelEvent'), async (req, reply) => {
-    const out = await inOrg(ctx, req, (db, me) => acceptEvent(db, me.orgId, me.userId, req.body));
-    return reply.code(202).send(out);
+  // Незнакомая ядру форма — тоже слова жителя: её не отвергаем, а записываем и отдаём человеку (service/incoming.ts).
+  app.post<{ Body: unknown }>('/channel/events', { ...opts('channelEvent'), attachValidation: true }, async (req, reply) => {
+    if (!ctx.pool) throw new Error('База не подключена');
+    return reply.code(202).send(await receive(ctx.pool, req.principal!.orgId, req.principal!.userId, req.body));
   });
-  app.get<{ Querystring: { wait?: number; limit?: number } }>('/channel/outbox', opts('channelOutbox'), async (req) => {
+  app.get('/channel/memo', opts('channelMemo'), async (req) => inOrg(ctx, req, (db) => memo(db)));
+  app.get<{ Querystring: { wait?: number; limit?: number; silent?: boolean } }>('/channel/outbox', opts('channelOutbox'), async (req) => {
     const me = req.principal!;
     if (!ctx.pool) throw new Error('База не подключена');
-    const items = await pollOutbox(ctx.pool, me.orgId, me.userId, req.query.wait ?? 0, req.query.limit ?? 20);
+    await inOrg(ctx, req, (db) => saveBotSeen(db, me.orgId, !(req.query.silent ?? false)));
+    const items = await pollOutbox(ctx.pool, me.orgId, me.userId, req.query.wait ?? 0, req.query.limit ?? 20, () => req.raw.socket.destroyed);
     return { items };
   });
   app.post<{ Params: { messageId: string }; Body: Result }>('/channel/outbox/:messageId/result', opts('channelOutboxResult'), async (req, reply) => {
