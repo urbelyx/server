@@ -4,6 +4,6 @@ export { titlesOfSpecialties, unknownSpecialties } from './service/extras.ts';
 export { manageable } from './service/people.ts';
 export { connectLeaving, type LeavingPort } from './service/leaving.ts';
 export {
-  insertPerson, lockPresence, membershipOf, namesOf, peopleWithRole, setMemberships, staffOfService, TURNED_OFF,
+  insertPerson, listPeople, lockPresence, membershipOf, namesOf, peopleWithRole, setMemberships, staffOfService, TURNED_OFF,
   type Membership, type Person, type StaffRef,
 } from './repo/people.ts';

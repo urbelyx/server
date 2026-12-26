@@ -1,6 +1,6 @@
 // Именные полномочия (core.delegations): история не переписывается, досрочное прекращение — отметкой.
 import type { Queryable } from '../../../db/pool.ts';
-import { powerSpec, type Position } from '../../rights/index.ts';
+import { leadsAt, powerSpec, type Position } from '../../rights/index.ts';
 
 export interface Delegation {
   id: string;
@@ -118,11 +118,15 @@ export async function inForce(db: Queryable, who: { personId?: string; serviceId
   return rows.filter((r) => fits(r.kind, r.position)).map((r) => ({ personId: r.personId, personName: r.personName, serviceId: r.serviceId, kind: r.kind, toDeputy: r.toDeputy }));
 }
 
-/** Активные сотрудники, у кого право по роли: orgRoles — везде, serviceRoles — если состоят в службе. */
-export async function byRoles(db: Queryable, serviceId: string, orgRoles: string[], serviceRoles: string[]): Promise<{ personId: string; personName: string }[]> {
-  const { rows } = await db.query<{ personId: string; personName: string }>(
-    `select p.id as "personId", p.name as "personName" from core.people p where p.active and (p.roles && $2::text[] or (p.roles && $3::text[]
-       and exists (select 1 from core.service_members m where m.person_id = p.id and m.service_id = $1))) order by p.name, p.id`,
+/** Активные сотрудники, у кого право по роли: orgRoles — везде, serviceRoles — если состоят в службе и должность в ней роли подходит. */
+export async function byRoles(
+  db: Queryable, serviceId: string, permission: string, orgRoles: string[], serviceRoles: string[],
+): Promise<{ personId: string; personName: string }[]> {
+  const { rows } = await db.query<{ personId: string; personName: string; roles: string[]; position: Position | null }>(
+    `select p.id as "personId", p.name as "personName", p.roles, m.position from core.people p
+       left join core.service_members m on m.person_id = p.id and m.service_id = $1
+     where p.active and (p.roles && $2::text[] or (p.roles && $3::text[] and m.person_id is not null)) order by p.name, p.id`,
     [serviceId, orgRoles, serviceRoles]);
-  return rows;
+  return rows.filter((r) => r.roles.some((x) => orgRoles.includes(x)) || leadsAt(r, permission))
+    .map(({ personId, personName }) => ({ personId, personName }));
 }

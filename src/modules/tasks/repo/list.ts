@@ -9,6 +9,8 @@ export interface ListScope {
   assigneeId: string | null;
   /** Или службы, или свои: заместитель видит задачи службы и свои задачи в остальных. */
   either?: boolean;
+  /** Свои — только в этих службах; не указано — в любых. */
+  assigneeIn?: string[];
 }
 
 export interface TaskFilters {
@@ -88,7 +90,8 @@ function search(w: Where, raw: string): void {
 
 function scope(w: Where, s: ListScope): void {
   if (s.either && s.serviceIds && s.assigneeId) {
-    w.add((n) => `(service_id = any(${n(s.serviceIds)}::uuid[]) or assignee_id = ${n(s.assigneeId)})`);
+    const own = s.assigneeIn;
+    w.add((n) => `(service_id = any(${n(s.serviceIds)}::uuid[]) or (assignee_id = ${n(s.assigneeId)}${own ? ` and service_id = any(${n(own)}::uuid[])` : ''}))`);
     return;
   }
   if (s.serviceIds) w.add((n) => `service_id = any(${n(s.serviceIds)}::uuid[])`);

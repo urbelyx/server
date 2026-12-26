@@ -86,7 +86,7 @@ export async function holdersOf(db: Queryable, permission: string, serviceId: st
   const found = [
     ...(await inForce(db, { serviceId }, at)).filter((p) => kinds.includes(p.kind) && p.kind !== 'deputy').map((p) => ({ ...p, via: 'delegation' as const })),
     ...(inherited ? chain.deputies : []).map((p) => ({ ...p, via: 'deputy' as const })),
-    ...(await byRoles(db, serviceId, rolesFor('org'), rolesFor('service'))).map((p) => ({ ...p, via: 'role' as const })),
+    ...(await byRoles(db, serviceId, permission, rolesFor('org'), rolesFor('service'))).map((p) => ({ ...p, via: 'role' as const })),
   ];
   const absent = await absentAt(db, [...new Set(found.map((p) => p.personId))], at);
   const seen = new Set<string>();

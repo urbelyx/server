@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 import type { RecentEntry } from '../../journal/index.ts';
 import { staffOfService } from '../../people/index.ts';
-import { hasPermission } from '../../rights/index.ts';
+import { leadsAt } from '../../rights/index.ts';
 import { reportAuthor, type PushBrief } from '../../tasks/index.ts';
 import type { Delivery } from './audience.ts';
 
@@ -13,7 +13,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v : null);
 /** Начальники и мастера службы, которые разбирают отчёты. */
 async function reviewers(db: PoolClient, serviceId: string): Promise<string[]> {
   const staff = await staffOfService(db, serviceId);
-  return staff.filter((p) => (p.position === 'chief' || p.position === 'master') && hasPermission(p.roles, 'tasks.assign')).map((p) => p.id);
+  return staff.filter((p) => (p.position === 'chief' || p.position === 'master') && leadsAt(p, 'tasks.assign')).map((p) => p.id);
 }
 
 /** Ответственным службы заявки сообщает сигнал. Здесь — нынешний исполнитель (чтобы не делал повторно) и прежняя служба. */

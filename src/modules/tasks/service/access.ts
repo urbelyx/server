@@ -1,5 +1,5 @@
 import { forbidden, HttpError } from '../../../http/errors.ts';
-import { allowsService, delegatedIn, hasPermission, roleScopeOf, serviceFilter, servicesWith, type Principal } from '../../rights/index.ts';
+import { allowsService, delegatedIn, hasPermission, ownIn, ownServices, roleScopeOf, serviceFilter, servicesWith, type Principal } from '../../rights/index.ts';
 import type { ListScope } from '../repo/list.ts';
 
 interface TaskRef {
@@ -10,9 +10,9 @@ interface TaskRef {
   outage?: { link: string } | null;
 }
 
-/** Может ли сотрудник действовать с правом над задачей: own — только своя, service — своей службы, org — любая. */
+/** Может ли сотрудник действовать с правом над задачей: own — только своя, service — службы, где право действует (rights/positions.ts), org — любая. */
 export function allows(me: Principal, permission: string, task: TaskRef): boolean {
-  if (roleScopeOf(me, permission) === 'own' && task.assigneeId === me.userId) return true;
+  if (task.assigneeId === me.userId && ownIn(me, permission, task.serviceId)) return true;
   return allowsService(me, permission, task.serviceId);
 }
 
@@ -69,8 +69,10 @@ export const canView = (me: Principal, task: TaskRef) => allows(me, 'tasks.view'
 /** Фильтр списка задач по охвату tasks.view. */
 export function listScope(me: Principal): ListScope {
   if (serviceFilter(me, 'tasks.view') === null) return { serviceIds: null, assigneeId: null };
-  const scope = roleScopeOf(me, 'tasks.view');
   const serviceIds = servicesWith(me, 'tasks.view');
-  if (scope === 'service') return { serviceIds, assigneeId: null };
-  return serviceIds.length ? { serviceIds, assigneeId: me.userId, either: true } : { serviceIds: null, assigneeId: me.userId };
+  const own = ownServices(me, 'tasks.view');
+  if (own === null) return serviceIds.length ? { serviceIds, assigneeId: me.userId, either: true } : { serviceIds: null, assigneeId: me.userId };
+  // Мастер помогает в другой службе работником: своя служба целиком, в той — только его заявки.
+  const mine = own.filter((id) => !serviceIds.includes(id));
+  return mine.length ? { serviceIds, assigneeId: me.userId, assigneeIn: mine, either: true } : { serviceIds, assigneeId: null };
 }
