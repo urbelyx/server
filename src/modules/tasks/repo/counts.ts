@@ -1,5 +1,5 @@
 import type { Queryable } from '../../../db/pool.ts';
-import { scopeWhere, Where, type ListScope } from './list.ts';
+import { OPEN_EMERGENCY, scopeWhere, Where, type ListScope } from './list.ts';
 
 export interface TaskCounts {
   open: number;
@@ -32,7 +32,7 @@ export async function countTasks(db: Queryable, scope: ListScope, me: string, se
        count(*) filter (where ${OPEN} and due_at < now())::int as overdue,
        count(*) filter (where status = 'in_progress')::int as "inProgress",
        count(*) filter (where status = 'done')::int as "awaitingConfirm",
-       count(*) filter (where ${OPEN} and emergency_group is not null)::int as emergency,
+       count(*) filter (where ${OPEN_EMERGENCY})::int as emergency,
        count(*) filter (where ${OPEN} and assignee_id = ${meParam})::int as mine,
        count(*) filter (where status = 'new')::int as new,
        count(*) filter (where ${OPEN} and escalation_level > 0)::int as escalated

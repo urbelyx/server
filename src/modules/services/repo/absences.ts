@@ -47,6 +47,20 @@ export async function getAbsence(db: Queryable, id: string): Promise<Absence | n
   return rows[0] ? clean(rows[0]) : null;
 }
 
+/** Очередь изменений графика одного человека: без неё два одинаковых запроса сразу создали бы две записи. */
+export async function lockSchedule(db: Queryable, personId: string): Promise<void> {
+  await db.query(`select pg_advisory_xact_lock(hashtextextended('schedule:' || $1, 0))`, [personId]);
+}
+
+/** Точно такая же отметка: повтор запроса после обрыва связи. */
+export async function sameAbsence(db: Queryable, a: Pick<Absence, 'personId' | 'kind' | 'startsAt' | 'endsAt'>): Promise<Absence | null> {
+  const { rows } = await db.query<Absence>(
+    `${SELECT} where a.person_id = $1 and a.kind = $2 and a.starts_at = $3 and a.ends_at = $4 order by a.created_at limit 1`,
+    [a.personId, a.kind, a.startsAt, a.endsAt],
+  );
+  return rows[0] ? clean(rows[0]) : null;
+}
+
 export async function insertAbsence(
   db: Queryable, orgId: string, createdBy: string, a: Pick<Absence, 'personId' | 'kind' | 'startsAt' | 'endsAt' | 'note'>,
 ): Promise<string> {
@@ -58,12 +72,17 @@ export async function insertAbsence(
   return rows[0]!.id;
 }
 
+/** Новый конец, если запись всё ещё кончается тогда, когда видел человек. false — её уже изменили. */
+export async function moveEnd(db: Queryable, id: string, expected: string, endsAt: string): Promise<boolean> {
+  const { rowCount } = await db.query(`update core.absences set ends_at = $3 where id = $1 and ends_at = $2`, [id, expected, endsAt]);
+  return (rowCount ?? 0) > 0;
+}
+
 export async function deleteAbsence(db: Queryable, id: string): Promise<void> {
   await db.query(`delete from core.absences where id = $1`, [id]);
 }
 
-/** Кто из этих людей отсутствует в момент времени, и по какой причине. */
-/** Кто сейчас не может принять задачу: отсутствие по календарю или отметка «не на связи» (kind 'offline'). */
+/** Кто сейчас не может заниматься делом: отсутствие по календарю, отметка «не на связи» или учётка отключена (оба — 'offline'). */
 export async function absentAt(db: Queryable, personIds: string[], at: string): Promise<Map<string, AbsenceKind | 'offline'>> {
   if (personIds.length === 0) return new Map();
   const { rows } = await db.query<{ personId: string; kind: AbsenceKind | 'offline' }>(
@@ -71,7 +90,7 @@ export async function absentAt(db: Queryable, personIds: string[], at: string): 
        select person_id as "personId", kind, starts_at as o from core.absences
        where person_id = any($1::uuid[]) and starts_at <= $2 and ends_at > $2
        union all
-       select id, 'offline', 'infinity'::timestamptz from core.people where id = any($1::uuid[]) and availability = 'offline'
+       select id, 'offline', 'infinity'::timestamptz from core.people where id = any($1::uuid[]) and (availability = 'offline' or not active)
      ) x order by "personId", o`,
     [personIds, at],
   );

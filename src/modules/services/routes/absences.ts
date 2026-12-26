@@ -14,6 +14,9 @@ export function absenceRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   app.post<{ Body: Input }>('/absences', opts('createAbsence'), async (req, reply) =>
     reply.code(201).send(await inOrg(ctx, req, (db, me) => absences.create(db, me, req.body))),
   );
+  app.patch<{ Params: { absenceId: string }; Body: { endsAt: string; expectedEndsAt: string } }>('/absences/:absenceId', opts('updateAbsence'), async (req) =>
+    inOrg(ctx, req, (db, me) => absences.changeEnd(db, me, req.params.absenceId, req.body)),
+  );
   app.delete<{ Params: { absenceId: string } }>('/absences/:absenceId', opts('deleteAbsence'), async (req, reply) => {
     await inOrg(ctx, req, (db, me) => absences.remove(db, me, req.params.absenceId));
     return reply.code(204).send();
