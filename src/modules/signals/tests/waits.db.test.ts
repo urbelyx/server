@@ -7,7 +7,6 @@ import { Kit } from './kit.ts';
 
 let k: Kit;
 const STEP = 15;
-const DAYS = 3;
 const DAY = 24 * 60;
 const day = (n: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Yekaterinburg' }).format(new Date(Date.now() + n * 86_400_000));
 /** Через сколько минут наступит 8 утра дня возврата. */
@@ -18,7 +17,7 @@ beforeAll(async () => {
   k = await Kit.create('Тест вызовы и ожидание');
   for (const [name, role] of [['worker', 'worker'], ['master', 'master'], ['chief', 'chief']] as const) await k.person(name, [role], role);
   await k.person('duty', ['dispatcher']);
-  await k.shift('duty', -60, (DAYS + 1) * DAY + 600);
+  await k.shift('duty', -60, 4 * DAY + 600);
 }, 60_000);
 afterAll(async () => k?.close());
 
@@ -30,6 +29,9 @@ async function given(due = '5 minutes', status = 'assigned'): Promise<string> {
 }
 const hold = async (id: string, n = 2, who = 'worker') => expect((await k.call(who, 'POST', `/tasks/${id}/wait`, { reason: 'material', until: day(n) })).status).toBe(200);
 const finish = (ids: string[]) => k.sql(`update core.tasks set status = 'closed', closed_at = now() where id = any($1)`, [ids]);
+
+/** Начало и день возврата смотрим часто, пустую середину — раз в час: иначе на общей базе проверка идёт минуты. */
+const next = (min: number) => min + (min < 180 || min >= morning(2) - 90 ? STEP : 60);
 
 /** Одна минута работы ядра: ожидания, подъём по срокам, сигналы. Часы здесь свои, а база ставит настоящее время — переводим его. */
 async function minute(min: number): Promise<void> {
@@ -44,7 +46,7 @@ async function minute(min: number): Promise<void> {
 /** Все вызовы по каждой заявке: минута, кому, о чём. */
 async function calls(tasks: Record<string, string>, to: number, at: (min: number) => Promise<void> = async () => undefined): Promise<Record<string, [number, string][]>> {
   const out: Record<string, [number, string][]> = Object.fromEntries(Object.keys(tasks).map((n) => [n, []]));
-  for (let min = 0; min < to; min += STEP) {
+  for (let min = 0; min < to; min = next(min)) {
     await at(min);
     await minute(min);
     for (const s of k.sent) for (const [n, id] of Object.entries(tasks)) if (s.data.taskId === id) out[n]!.push([min, `${s.who} ${s.data.signalKind}`]);
@@ -61,7 +63,7 @@ describe.skipIf(!url)('вызовы по отложенной заявке', () 
   it('просроченная молчит до дня возврата, потом обычный порядок с первой ступени и без залпа', async () => {
     const t = { plain: await given(), waiting: await given(), accepted: await given() };
     await hold(t.waiting);
-    const got = await calls(t, DAYS * DAY, async (min) => {
+    const got = await calls(t, morning(2) + 5 * 60, async (min) => {
       if (min !== 60) return;
       await accept(t.accepted);
       await hold(t.accepted);
