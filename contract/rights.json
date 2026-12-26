@@ -1,5 +1,5 @@
 {
-  "contract": "0.45.1",
+  "contract": "0.46.0",
   "permissions": [
     {
       "code": "self.view",
