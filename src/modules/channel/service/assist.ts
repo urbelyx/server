@@ -48,10 +48,12 @@ const none: AssistStep = { wait: false, hint: null };
 /**
  * Перед разбором накопленного текста: есть готовый ответ помощника — подсказка; ждём ответа — отложить;
  * иначе поставить запрос (если галочка включена, помощник работает и текст можно обезличить).
+ * Слова об опасности сюда не доходят: их разбирают раньше и помощника о них не спрашивают (process.ts, flush).
  */
 export async function assist(db: PoolClient, orgId: string, row: DialogRow, state: DialogState, mayWait = true): Promise<AssistStep> {
   const batch = row.pending.length;
   if (batch === 0 || !(await getOrgSettings(db)).residentAi) return none;
+  const text = row.pending.join('\n');
   const cur = state.ai;
   if (cur && cur.batch === batch) {
     const r = await repo.getRequest(db, cur.id);
@@ -66,7 +68,6 @@ export async function assist(db: PoolClient, orgId: string, row: DialogRow, stat
   if (!mayWait || (await repo.assistantSilent(db, SILENT_MS))) return none;
   // Команды и короткие ответы правила понимают сами («отмена», «да», «спасибо») — помощника не ждём.
   if (row.pending.every((t) => intentOf(normalize(t)) !== null)) return none;
-  const text = row.pending.join('\n');
   const prepared = prepareForAssistant(text, await streetsInText(db, text));
   if (!prepared.ok) return none;
   if (await repo.assistantSlow(db, SLOW_RUN)) {

@@ -1,0 +1,20 @@
+import type { Queryable } from '../../../db/pool.ts';
+
+/**
+ * Разговоры, где заявка об опасности уже у диспетчера, житель не отвечает на вопрос бота дольше waitMs, и в заявке об этом не сказано.
+ * Номер заявки — в черновике разговора; сравниваем как текст, чтобы испорченное состояние одного не сломало проверку всех.
+ * Дольше суток бот ответа не ждёт (talk.ts); три дня — с запасом на простой самого ядра.
+ */
+export async function silentDialogs(db: Queryable, waitMs: number, limit: number): Promise<{ id: string; taskId: string }[]> {
+  const { rows } = await db.query<{ id: string; taskId: string }>(
+    `select d.id, l.task_id as "taskId" from channel.dialogs d join channel.task_links l
+       on l.resident_id = d.resident_id and l.channel = d.channel and l.chat_id = d.chat_id and l.number::text = d.state->'draft'->>'number'
+     where d.updated_at < now() - make_interval(secs => $1::float / 1000) and d.updated_at > now() - interval '3 days'
+       and d.process_after is null and d.state->'draft'->>'silent' is null
+     order by d.updated_at limit $2 for update of d skip locked`, [waitMs, limit]);
+  return rows;
+}
+
+export async function markSilent(db: Queryable, id: string): Promise<void> {
+  await db.query(`update channel.dialogs set state = jsonb_set(state, '{draft,silent}', 'true') where id = $1`, [id]);
+}

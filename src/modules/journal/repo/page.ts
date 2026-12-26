@@ -38,7 +38,11 @@ function decode(raw: string | undefined): Cursor | null {
   }
 }
 
-const TASK_OF = `(case when j.object_type = 'task' and j.object_id ~ '^[0-9a-f-]{36}$' then j.object_id::uuid end)`;
+/**
+ * Заявка t, о которой запись j. Номер из текста берётся в своём подзапросе: сравнение t.id сразу с переводом object_id в uuid
+ * из-за правила строк не попадает в указатель, и на каждую запись читались бы все заявки (та же причина, что у journalOf).
+ */
+const TASK_OF = `(select case when j.object_type = 'task' and j.object_id ~ '^[0-9a-f-]{36}$' then j.object_id::uuid end as id offset 0) n join core.tasks t on t.id = n.id`;
 
 function where(q: JournalQuery, values: unknown[]): string {
   const add = (v: unknown) => `$${values.push(v)}`;
@@ -54,7 +58,7 @@ function where(q: JournalQuery, values: unknown[]): string {
   if (q.to) w.push(`j.created_at < ${add(q.to)}`);
   if (q.serviceIds) {
     const s = add(q.serviceIds);
-    w.push(`(exists (select 1 from core.tasks t where t.id = ${TASK_OF} and t.service_id = any(${s}::uuid[]))
+    w.push(`(exists (select 1 from ${TASK_OF} where t.service_id = any(${s}::uuid[]))
       or exists (select 1 from core.service_members m where m.person_id = j.actor_id and m.service_id = any(${s}::uuid[])))`);
   }
   const c = decode(q.cursor);
@@ -71,7 +75,7 @@ export async function journalPage(db: Queryable, q: JournalQuery): Promise<{ ite
     `select j.id, j.created_at as at, to_char(j.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "atRaw",
        j.actor_id as "actorId", (select p.name from core.people p where p.id = j.actor_id) as "actorName",
        j.action, j.object_type as "objectType", j.object_id as "objectId",
-       (select t.number::int from core.tasks t where t.id = ${TASK_OF}) as "taskNumber", j.details
+       (select t.number::int from ${TASK_OF}) as "taskNumber", j.details
      from audit.journal j ${filter} order by j.created_at desc, j.id desc limit $${values.length}`,
     values,
   );
