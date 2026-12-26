@@ -2,8 +2,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { runPushFor, type Sender } from '../../push/index.ts';
-import { Kit } from '../../signals/tests/kit.ts';
-import { runWaits } from '../index.ts';
+import { Kit } from './kit.ts';
+import { runWaits } from '../../tasks/index.ts';
 
 let k: Kit;
 const day = (n: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Yekaterinburg' }).format(new Date(Date.now() + n * 86_400_000));
