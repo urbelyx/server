@@ -55,9 +55,9 @@ export async function insertShift(
   return rows[0]!;
 }
 
-export async function deleteShift(db: Queryable, serviceId: string, id: string): Promise<boolean> {
-  const { rowCount } = await db.query(`delete from core.duty_shifts where id = $1 and service_id = $2`, [id, serviceId]);
-  return (rowCount ?? 0) > 0;
+export async function deleteShift(db: Queryable, serviceId: string, id: string): Promise<DutyShift | null> {
+  const { rows } = await db.query<DutyShift>(`delete from core.duty_shifts where id = $1 and service_id = $2 returning ${COLS}`, [id, serviceId]);
+  return rows[0] ?? null;
 }
 
 export interface Span {
