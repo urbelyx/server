@@ -3,13 +3,14 @@
 // node dist/cli/houses-merge.js apply <orgId> [--with-disputed] [--key "улица номер" ...]  — склейка одной транзакцией
 // node dist/cli/houses-merge.js undo <orgId> <batchId>                     — откат пакета склеек
 // node dist/cli/houses-merge.js retokenize <orgId> [--write]               — пересчитать слова адресов копии
-// node dist/cli/houses-merge.js scope <orgId> [--section "Район 1" ...] [--clear] — свои разделы: какие дома бот предлагает жителю
+// node dist/cli/houses-merge.js scope <orgId> [--section "Район 1" ...] [--ignore "Район 3" ...] [--foreign-to-dispatcher on|off] [--clear]
+//   — свои разделы, разделы без смысла для принадлежности, запрет отдавать обычные заявки чужих домов в участки (по умолчанию off)
 // Запускать учёткой программы (DATABASE_URL). Вывод — номера домов, слова адреса и числа, без данных жителей.
 import { parseArgs } from 'node:util';
 import type pg from 'pg';
 import { readConfig } from '../config.ts';
 import { createPool, withOrg } from '../db/pool.ts';
-import { applyMerges, ownSections, previewMerges, setOwnSections, undoMerges, type MergeGroup } from '../modules/houses/index.ts';
+import { applyMerges, houseScope, previewMerges, setOwnSections, setScopeRules, undoMerges, type MergeGroup } from '../modules/houses/index.ts';
 import { retokenizeHouses } from '../modules/integration/index.ts';
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -18,6 +19,7 @@ const { positionals, values } = parseArgs({
   options: {
     'with-disputed': { type: 'boolean' }, key: { type: 'string', multiple: true }, write: { type: 'boolean' },
     section: { type: 'string', multiple: true }, clear: { type: 'boolean' },
+    ignore: { type: 'string', multiple: true }, 'foreign-to-dispatcher': { type: 'string' },
   },
 });
 const [command, orgId, batchId] = positionals;
@@ -25,7 +27,7 @@ const ok = orgId && UUID.test(orgId) && ['preview', 'apply', 'undo', 'retokenize
 if (!ok || (command === 'undo' && !(batchId && UUID.test(batchId)))) {
   process.stderr.write('Использование: houses-merge preview|apply|retokenize <orgId> [--with-disputed] [--key ...] [--write]\n'
     + '               houses-merge undo <orgId> <batchId>\n'
-    + '               houses-merge scope <orgId> [--section "Район 1" ...] [--clear]\n');
+    + '               houses-merge scope <orgId> [--section "Район 1" ...] [--ignore "Район 3" ...] [--foreign-to-dispatcher on|off] [--clear]\n');
   process.exit(2);
 }
 const out = (s: string) => process.stdout.write(`${s}\n`);
@@ -62,8 +64,15 @@ try {
       const sections = values.clear ? null : values.section!.map((x) => x.trim()).filter(Boolean);
       await withOrg(pool, orgId!, (db) => setOwnSections(db, orgId!, sections));
     }
-    const now = await readOnly(pool, (db) => ownSections(db));
-    out(now ? `Свои разделы: ${now.join('; ')}` : 'Свои разделы не заданы: бот предлагает все дома');
+    const block = values['foreign-to-dispatcher'];
+    if (block !== undefined && block !== 'on' && block !== 'off') throw new Error('--foreign-to-dispatcher: on или off');
+    if (!values.clear && (values.ignore || block)) {
+      const rules = { ignored: values.ignore?.map((x) => x.trim()).filter(Boolean), foreignToDispatcher: block ? block === 'on' : undefined };
+      if (!(await withOrg(pool, orgId!, (db) => setScopeRules(db, orgId!, rules)))) throw new Error('Сначала задайте свои разделы: --section');
+    }
+    const now = await readOnly(pool, (db) => houseScope(db));
+    out(now ? `Свои разделы: ${now.own.join('; ')}\nНе учитываются: ${now.ignored.join('; ') || 'нет'}\n`
+      + `Обычные заявки чужих домов диспетчеру: ${now.foreignToDispatcher ? 'включено' : 'выключено'}` : 'Свои разделы не заданы: бот предлагает все дома');
   } else if (command === 'retokenize') {
     const r = values.write
       ? await withOrg(pool, orgId!, (db) => retokenizeHouses(db, orgId!, true))
