@@ -26,7 +26,7 @@ export async function settleWait(db: PoolClient, task: Task, after: After, by: s
   if (how) await endWait(db, task.id, how, by);
 }
 
-/** Запись в историю о том, что ожидание кончилось само. В PROGRESS сигналов её нет: вызовы от неё не затихают. */
+/** Запись в историю о том, что ожидание кончилось само. В PROGRESS сигналов её нет: на вызовы влияет само ожидание, а не запись о нём. */
 export const noteEnd = async (db: PoolClient, t: { orgId: string; taskId: string; actorId: string | null }, details: Record<string, unknown>): Promise<void> => {
   await record(db, { orgId: t.orgId, actorId: t.actorId, action: 'tasks.wait_ended', objectType: 'task', objectId: t.taskId, details });
 };

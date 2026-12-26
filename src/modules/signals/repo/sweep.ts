@@ -11,6 +11,15 @@ const { LIVE, URGENT } = EMERGENCY;
 /** Исполнителя отключили, а открытая заявка осталась за ним: сама она никому не перейдёт, назначить другого должен человек. */
 const ORPHANED = `(${OPEN} and exists (select 1 from core.people p where p.id = t.assignee_id and not p.active))`;
 
+/**
+ * Заявку отложили (core.task_waits, владелец 26.12): «просрочено» и «не взяли» молчат до дня возврата, просрочка в списках и сводке остаётся.
+ * Ожидание кончилось — ещё столько, сколько служба даёт взять новую заявку: сначала возвращается исполнитель, не пошло — обычный порядок
+ * одним новым сигналом. Опасность и остальные сигналы об ожидании не спрашивают. День давно прошёл, а отметка осталась (сбой) — зовём.
+ */
+const ON_HOLD = `exists (select 1 from core.task_waits w where w.task_id = t.id and case when w.ended_at is null
+    then w.until >= ($1::timestamptz)::date - 1
+    else w.ended_at > $1::timestamptz - make_interval(mins => coalesce((select v.not_taken_minutes from core.services v where v.id = t.service_id), 30)) end)`;
+
 interface Cause {
   /** Причина держится: пока верно, сигнал живёт. */
   holds: string;
@@ -19,9 +28,9 @@ interface Cause {
 }
 
 export const CAUSES = {
-  overdue: { holds: `${OPEN} and t.due_at <= $1 and not ${CALLED}`, opens: `t.due_at >= o.signals_since` },
+  overdue: { holds: `${OPEN} and t.due_at <= $1 and not ${CALLED} and not ${ON_HOLD}`, opens: `t.due_at >= o.signals_since` },
   not_taken: {
-    holds: `${OPEN} and t.escalation_level = 1 and t.status <> 'in_progress' and t.due_at > $1 and not ${CALLED}
+    holds: `${OPEN} and t.escalation_level = 1 and t.status <> 'in_progress' and t.due_at > $1 and not ${CALLED} and not ${ON_HOLD}
       and coalesce(t.attention_reason, '') not in ('unknown_topic', 'no_area', 'foreign_house', 'house_unclear', 'work_conflict', 'outage_check', 'outage_overdue')`,
     opens: `t.escalated_at >= o.signals_since`,
   },

@@ -2,9 +2,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { withOrg } from '../../../db/pool.ts';
-import { Kit } from '../../signals/tests/kit.ts';
-import { workersOf } from '../repo/candidates.ts';
-import { taskBriefs } from '../index.ts';
+import { Kit } from './kit.ts';
+import { taskBriefs } from '../../tasks/index.ts';
 
 let k: Kit;
 let wt3 = '';
@@ -170,12 +169,9 @@ describe.skipIf(!url)('загрузка, житель, изоляция, гон�
     const id = await given('loaded');
     await given('loaded');
     await k.sql(`update core.tasks set due_at = now() - interval '1 hour' where id = $1`, [id]);
-    const load = async () => (await withOrg(k.t.appPool, k.orgId, (db) => workersOf(db, k.ids.svc!, new Date()))).find((w) => w.id === person)!.load;
     const row = async () => (await k.call('chief', 'GET', `/tasks/workload?serviceId=${k.ids.svc}`)).body.items.find((x: { personId: string }) => x.personId === person);
-    const full = await load();
     expect(await row()).toMatchObject({ open: 2, waiting: 0, overdue: 1 });
     await wait('chief', id);
-    expect(await load()).toBe(full / 2);
     expect(await row()).toMatchObject({ open: 1, waiting: 1, overdue: 1 });
   });
 

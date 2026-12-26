@@ -65,6 +65,13 @@ async function noteDelivery(db: PoolClient, task: PushBrief, authorId: string | 
   return { kind: 'task_note', to: to.length ? to : (await dispatchersAt(db)).personIds };
 }
 
+/** Пришёл день возврата: исполнителю, а его нет — руководителям службы, иначе о заявке не вспомнит никто. */
+async function waitDelivery(db: PoolClient, task: PushBrief, away: boolean): Promise<Delivery> {
+  if (!away && task.assigneeId) return { kind: 'wait_over', to: [task.assigneeId] };
+  const heads = await leads(db, task.serviceId, 'tasks.assign');
+  return { kind: 'wait_over_away', to: heads.length ? heads : (await dispatchersAt(db)).personIds };
+}
+
 export async function deliveryFor(db: PoolClient, e: RecentEntry, task: PushBrief): Promise<Delivery | null> {
   const d = e.details;
   if (e.action.startsWith('tasks.handover_')) return handoverDelivery(db, e);
@@ -85,8 +92,8 @@ export async function deliveryFor(db: PoolClient, e: RecentEntry, task: PushBrie
     case 'tasks.note':
       return noteDelivery(db, task, e.actorId);
     case 'tasks.wait_ended':
-      // Снял человек или началась авария — о первом он знает сам, о второй зовёт сигнал. Исполнителя нет — заявка просит человека.
-      return d.endReason === 'expired' && !d.away && task.assigneeId ? { kind: 'wait_over', to: [task.assigneeId] } : null;
+      // Снял человек или началась авария — о первом он знает сам, о второй зовёт сигнал.
+      return d.endReason === 'expired' ? waitDelivery(db, task, d.away === true) : null;
     case 'tasks.offered':
       return task.status === 'new' ? { kind: 'offer', to: await stillOffered(db, task.id, idsIn(d.personIds)) } : null;
     case 'tasks.offers_closed':

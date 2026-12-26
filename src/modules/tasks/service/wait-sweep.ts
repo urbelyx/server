@@ -40,7 +40,7 @@ async function finishOne(db: PoolClient, orgId: string, id: string, day: string 
   }
   if (!day || task.wait.until > day || !(await endWait(db, id, 'expired', null))) return 0;
   const back = await isBack(db, task, now);
-  // Уведомление исполнителю уходит по этой записи (push/service/audience.ts); без него заявка просит человека.
+  // По этой записи уходит уведомление исполнителю, а нет его — руководителям (push/service/audience.ts); заявка ещё и просит человека.
   if (!back) await markWaitOver(db, id);
   await noteEnd(db, { orgId, taskId: id, actorId: null }, { endReason: 'expired', away: !back });
   return 1;

@@ -3,8 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { withOrg } from '../../../db/pool.ts';
 import { runPushFor, type Sender } from '../../push/index.ts';
-import { Kit } from '../../signals/tests/kit.ts';
-import { runWaits } from '../index.ts';
+import { Kit } from './kit.ts';
+import { runWaits } from '../../tasks/index.ts';
 
 let k: Kit;
 const zone = 'Asia/Yekaterinburg';
@@ -29,7 +29,7 @@ async function pushes(): Promise<string[]> {
   const out: string[] = [];
   const sender: Sender = { send: async (m) => { out.push(`${m.token.split('-token-')[0]!.split('.')[1]!}:${m.data.type}:${m.data.taskId}`); return { ok: true }; } };
   await runPushFor(k.t.appPool, k.orgId, sender, { warn: () => undefined });
-  return out.filter((x) => x.includes(':wait_over:'));
+  return out.filter((x) => x.includes(':wait_over'));
 }
 
 beforeAll(async () => {
@@ -65,13 +65,13 @@ describe.skipIf(!url)('день возврата', () => {
     await pushes();
   });
 
-  it('болеет, отключён, ушёл из службы: уведомления нет, заявка просит человека; отдали другому — пометка снята', async () => {
+  it('болеет, отключён, ушёл из службы: уведомление руководителю, заявка просит человека; отдали другому — пометка снята', async () => {
     const tasks = [await put('sick'), await put('left'), await put('off')];
     await k.absent('sick');
     await k.sql('update core.service_members set service_id = $2 where person_id = $1', [k.ids.left, k.ids.other]);
     await k.sql('update core.people set active = false where id = $1', [k.ids.off]);
     expect(await sweep(at(2, '08:30'))).toBe(3);
-    expect(await pushes()).toEqual([]);
+    expect((await pushes()).sort()).toEqual(tasks.map((id) => `chief:wait_over_away:${id}`).sort());
     for (const id of tasks) expect(await k.task(id)).toMatchObject({ wait: null, needsAttention: true, attentionReason: 'wait_over', assigneeId: expect.any(String) });
     await k.call('chief', 'POST', `/tasks/${tasks[0]}/assign`, { assigneeId: k.ids.worker });
     expect(await k.task(tasks[0]!)).toMatchObject({ needsAttention: false, attentionReason: null, assigneeId: k.ids.worker });

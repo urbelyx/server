@@ -4,7 +4,7 @@ import { briefLine, type PushBrief } from '../../tasks/index.ts';
 
 export type PushKind = 'assigned' | 'unassigned' | 'returned' | 'login_request' | 'device_pending' | 'resident_reply' | 'task_note' | 'offer' | 'offer_closed'
   | 'handover_emergency' | 'handover_moved' | 'handover_kept'
-  | 'wait_over' | 'report_arrived' | 'report_accepted' | 'report_rejected' | 'report_closed';
+  | 'wait_over' | 'wait_over_away' | 'report_arrived' | 'report_accepted' | 'report_rejected' | 'report_closed';
 
 interface Spec {
   title: string;
@@ -30,6 +30,8 @@ export const KINDS: Record<PushKind, Spec> = {
   offer_closed: { title: 'Заявку взял другой', lockText: '', highPriority: false, ttlSeconds: HOUR },
   // День возврата отложенной заявки: исполнителю, что к ней пора вернуться.
   wait_over: { title: 'Сегодня вернуться к заявке', lockText: 'Вернуться к заявке', highPriority: true, ttlSeconds: 12 * HOUR },
+  // Исполнителя в этот день нет — руководителям службы.
+  wait_over_away: { title: 'Пора вернуться, исполнителя нет. Заявка', lockText: 'Заявке нужен исполнитель', highPriority: true, ttlSeconds: 12 * HOUR },
   // Отчёт, пришедший после восстановления сети: заявку успели изменить, передать или закрыть.
   report_arrived: { title: 'Прислан отчёт прежнего исполнителя', lockText: 'Есть отчёт по заявке', highPriority: true, ttlSeconds: 24 * HOUR },
   report_accepted: { title: 'Ваш отчёт принят', lockText: 'Отчёт принят', highPriority: false, ttlSeconds: 24 * HOUR },
