@@ -1,5 +1,6 @@
 // Открытые заявки по адресу — для показа рядом с новой: ничего не объединяется и на аварии не влияет.
 import type { Queryable } from '../../../db/pool.ts';
+import { EMERGENCY_NOW } from '../../dangers/index.ts';
 import { BRIEF_DETAIL } from './brief.ts';
 
 export interface TaskAtHouse {
@@ -23,7 +24,7 @@ export interface TaskAtHouse {
 }
 
 const OPEN = `t.status in ('new', 'assigned', 'in_progress', 'done') and not t.quiet`;
-const DANGER = '(t.emergency_group is not null or t.hazard is not null)';
+const DANGER = EMERGENCY_NOW();
 
 /** Аварии первыми, дальше новые сверху. services: null — всех служб, иначе только этих и назначенные самому человеку. */
 export async function openTasksAt(
@@ -37,11 +38,12 @@ export async function openTasksAt(
        nullif(btrim(t.address->>'premise'), '') as premise, nullif(btrim(t.address->>'entrance'), '') as entrance,
        t.service_id as "serviceId", s.title as "serviceName", t.status, t.assignee_id as "assigneeId", p.name as "assigneeName",
        case when t.status in ('in_progress', 'done') then t.started_at end as "startedAt", t.received_at as "receivedAt",
-       ${DANGER} as emergency, ${DANGER} and exists (select 1 from core.signals g where g.kind = 'emergency' and g.ended_at is null
+       x.now as emergency, x.now and exists (select 1 from core.signals g where g.kind = 'emergency' and g.ended_at is null
          and g.confirmed_at is not null and g.subject_id = coalesce(t.emergency_group, t.id)) as "emergencyConfirmed"
      from found t join core.services s on s.id = t.service_id left join core.work_types w on w.id = t.work_type_id
        left join core.people p on p.id = t.assignee_id
-     order by ${DANGER} desc, t.received_at desc, t.id limit $4`,
+       cross join lateral (select ${DANGER} as now) x
+     order by emergency desc, t.received_at desc, t.id limit $4`,
     [houseIds, only?.services ?? null, only?.personId ?? null, limit]);
   return { total: rows[0]?.total ?? 0, rows };
 }

@@ -81,7 +81,7 @@ export async function callTextChanged(
   await saveMerged(db, task, now);
   // Ждёт проверки связи с отключением: по новым словам связь проверяется заново.
   const waiting = needsRematch(task, task.address, description);
-  if (waiting) await rematch(db, { orgId: w.orgId, userId: w.actorId }, { ...task, hazard: danger?.hazard ?? task.hazard }, task.address, description);
+  if (waiting) await rematch(db, { orgId: w.orgId, userId: w.actorId }, { ...task, hazard: danger?.hazard ?? task.hazard, emergency: danger !== null || task.emergency }, task.address, description);
   await log({ changes: CHANGED, ...(danger ?? {}) });
   if (danger && !waiting) await joinKnownAlarm(db, w, task, text, heard);
   return true;

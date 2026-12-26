@@ -77,6 +77,7 @@ export interface Task {
   complexityManual: boolean;
   /** Признак опасности в тексте обращения. */
   hazard: HazardKind | null;
+  emergency: boolean; // авария идёт сейчас; hazard и emergencyGroup остаются и после того, как её устранили
   emergencyConfirmed: boolean;
   originalText: string | null;
   originalTopic: string | null;
@@ -118,7 +119,7 @@ export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
   | 'emergencyGroup' | 'quiet' | 'residentWaiting' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'outage' | 'cancelReason'
-  | 'returnReason' | 'transferReason' | 'fieldWork' | 'handover' | 'referral' | 'externalRoute' | 'dispatch' | 'complexity' | 'complexityManual' | 'hazard' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
+  | 'returnReason' | 'transferReason' | 'fieldWork' | 'handover' | 'referral' | 'externalRoute' | 'dispatch' | 'complexity' | 'complexityManual' | 'hazard' | 'emergency' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
 > & {
   createdAt: string;
   aiCreated?: boolean;

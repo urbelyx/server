@@ -1,5 +1,6 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { badRequest } from '../../../http/errors.ts';
+import { EMERGENCY_NOW } from '../../dangers/index.ts';
 import type { TaskAddress } from './tasks.ts';
 import type { TaskStatus } from '../service/rules.ts';
 
@@ -44,7 +45,7 @@ const SELECT = `select h.id, h.task_id as "taskId", h.state, h.cause, h.reason,
   h.decided_service_id as "decidedServiceId", ${service('decided_service_id')} as "decidedServiceName",
   h.decision_reason as "decisionReason", ${person('decided_by')} as "decidedByName", h.decided_at as "decidedAt",
   json_build_object('id', t.id, 'number', t.number::int, 'version', t.version, 'title', t.title, 'description', t.description,
-    'address', t.address, 'status', t.status, 'dueAt', t.due_at, 'emergency', t.emergency_group is not null or t.hazard is not null) as task
+    'address', t.address, 'status', t.status, 'dueAt', t.due_at, 'emergency', ${EMERGENCY_NOW()}) as task
   from core.task_handovers h join core.tasks t on t.id = h.task_id`;
 
 const OPEN = `h.state in ('waiting', 'dispute')`;
@@ -181,7 +182,7 @@ export interface DueHandover {
 export async function lockDue(db: Queryable, now: Date): Promise<DueHandover[]> {
   const { rows } = await db.query<DueHandover>(
     `select h.task_id as "taskId", h.respond_by <= $1 as late from core.task_handovers h join core.tasks t on t.id = h.task_id
-     where h.state = 'waiting' and (h.respond_by <= $1 or ((t.emergency_group is not null or t.hazard is not null) and not h.emergency_told))
+     where h.state = 'waiting' and (h.respond_by <= $1 or (not h.emergency_told and ${EMERGENCY_NOW()}))
      order by h.respond_by limit 200 for no key update of t skip locked`, [now.toISOString()]);
   return rows;
 }

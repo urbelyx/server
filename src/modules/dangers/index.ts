@@ -1,4 +1,4 @@
-export { HELD, IN_DANGER, LIVE_HELD, SUBJECT, UNDER_ALARM } from './repo/sql.ts';
+export { EMERGENCY_NOW, HELD, IN_DANGER, LIVE_HELD, SUBJECT, UNDER_ALARM } from './repo/sql.ts';
 export { dangersRoutes } from './routes/dangers.ts';
 export { basesOf, historyOf, type PastDanger } from './repo/history.ts';
 export {

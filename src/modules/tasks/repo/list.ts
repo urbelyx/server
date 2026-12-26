@@ -1,5 +1,6 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { badRequest } from '../../../http/errors.ts';
+import { EMERGENCY_NOW } from '../../dangers/index.ts';
 import type { TaskStatus } from '../service/rules.ts';
 import { SELECT, type ResolutionKind, type Task } from './tasks.ts';
 
@@ -47,6 +48,8 @@ export interface TaskListQuery extends TaskFilters {
 }
 
 const OPEN = `status in ('new', 'assigned', 'in_progress')`;
+/** Открытая, и авария по ней идёт. Сначала собираем их список (их единицы): проверять условие на каждой строке всей таблицы дорого. */
+export const OPEN_EMERGENCY = `(id in (select nt.id from core.tasks nt where nt.${OPEN} and ${EMERGENCY_NOW('nt')}))`;
 
 /** Сборщик условий: значения только параметрами. */
 class Where {
@@ -120,7 +123,7 @@ export function filters(w: Where, f: TaskFilters): void {
     where d.task_id = core.tasks.id and d.state in ('queued', 'waiting_shift', 'offering'))`);
   if (f.overdue !== undefined) w.add(() => `${f.overdue ? '' : 'not '}(${OPEN} and due_at < now())`);
   if (f.escalated !== undefined) w.add(() => `${f.escalated ? '' : 'not '}(escalation_level > 0 and ${OPEN})`);
-  if (f.emergency !== undefined) w.add(() => `${f.emergency ? '' : 'not '}(emergency_group is not null and not quiet and ${OPEN})`);
+  if (f.emergency !== undefined) w.add(() => `${f.emergency ? '' : 'not '}${OPEN_EMERGENCY}`);
 }
 
 type Cursor = [string, string, number?];
@@ -139,18 +142,22 @@ function decodeCursor(cursor: string | undefined): Cursor | null {
 const iso = (v: string) => new Date(v).toISOString();
 const encode = (c: Cursor) => Buffer.from(JSON.stringify(c)).toString('base64url');
 
-/** Порядок: новые сверху, либо срочные сверху (сначала «возможная авария», потом по сроку). */
+/** Идущая авария — первой. В поиске это посчитано заранее (found.rank): строки заявки там уже нет. Нужно только порядку по сроку. */
+const RANK = `(case when ${OPEN_EMERGENCY} then 0 else 1 end)`;
+/** Порядок: новые сверху, либо срочные сверху (сначала идущие аварии, потом по сроку). */
 const ORDER = {
   created: {
-    by: 'created_at desc, id desc',
+    rank: '0',
+    by: () => 'created_at desc, id desc',
     after: (n: (v: unknown) => string, c: Cursor) => `(created_at, id) < (${n(c[0])}::timestamptz, ${n(c[1])}::uuid)`,
     cursor: (t: Task): Cursor => [iso(t.createdAt), t.id],
   },
   due: {
-    by: `(case when emergency_group is not null and ${OPEN} then 0 else 1 end), due_at, id`,
-    after: (n: (v: unknown) => string, c: Cursor) =>
-      `((case when emergency_group is not null and ${OPEN} then 0 else 1 end), due_at, id) > (${n(c[2] ?? 1)}::int, ${n(c[0])}::timestamptz, ${n(c[1])}::uuid)`,
-    cursor: (t: Task): Cursor => [iso(t.dueAt), t.id, t.emergencyGroup && ['new', 'assigned', 'in_progress'].includes(t.status) ? 0 : 1],
+    rank: RANK,
+    by: (rank: string) => `${rank}, due_at, id`,
+    after: (n: (v: unknown) => string, c: Cursor, rank: string) =>
+      `(${rank}, due_at, id) > (${n(c[2] ?? 1)}::int, ${n(c[0])}::timestamptz, ${n(c[1])}::uuid)`,
+    cursor: (t: Task): Cursor => [iso(t.dueAt), t.id, t.emergency && ['new', 'assigned', 'in_progress'].includes(t.status) ? 0 : 1],
   },
 };
 
@@ -160,19 +167,19 @@ interface Page { total: number; rows: Task[] }
 /** Без поиска: общее число, потом строки страницы. */
 async function listed(db: Queryable, w: Where, order: Order, after: Cursor | null, count: number): Promise<Page> {
   const { rows: total } = await db.query<{ n: number }>(`select count(*)::int as n from core.tasks ${w.sql}`, w.values);
-  if (after) w.add((n) => order.after(n, after));
-  const { rows } = await db.query<Task>(`${SELECT} ${w.sql} order by ${order.by} limit ${count}`, w.values);
+  if (after) w.add((n) => order.after(n, after, order.rank));
+  const { rows } = await db.query<Task>(`${SELECT} ${w.sql} order by ${order.by(order.rank)} limit ${count}`, w.values);
   return { total: total[0]!.n, rows };
 }
 
 /** Поиск читает тексты всех заявок, поэтому общее число и номера страницы берёт за один проход, а строки — уже по номерам. */
 async function searched(db: Queryable, w: Where, order: Order, after: Cursor | null, count: number): Promise<Page> {
-  const found = `select id, created_at, due_at, emergency_group, status from core.tasks ${w.sql}`;
-  const next = after ? `where ${order.after((v) => `$${w.values.push(v)}`, after)}` : '';
+  const found = `select id, created_at, due_at, ${order.rank} as rank from core.tasks ${w.sql}`;
+  const next = after ? `where ${order.after((v) => `$${w.values.push(v)}`, after, 'rank')}` : '';
   const { rows: page } = await db.query<{ total: number; ids: string[] }>(
     `with found as materialized (${found}) select (select count(*)::int from found) as total,
-       array(select id from found ${next} order by ${order.by} limit ${count}) as ids`, w.values);
-  const { rows } = await db.query<Task>(`${SELECT} where id = any($1::uuid[]) order by ${order.by}`, [page[0]!.ids]);
+       array(select id from found ${next} order by ${order.by('rank')} limit ${count}) as ids`, w.values);
+  const { rows } = await db.query<Task>(`${SELECT} where id = any($1::uuid[]) order by ${order.by(order.rank)}`, [page[0]!.ids]);
   return { total: page[0]!.total, rows };
 }
 

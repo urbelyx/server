@@ -105,7 +105,7 @@ export async function applyEdit(
   let service = place?.service;
   const waiting = needsRematch(task, address, description);
   if (waiting) {
-    ({ service, assigneeId } = await rematch(db, by, { ...task, hazard: danger?.hazard ?? task.hazard }, address, description));
+    ({ service, assigneeId } = await rematch(db, by, { ...task, hazard: danger?.hazard ?? task.hazard, emergency: danger !== null || task.emergency }, address, description));
   } else if (place) {
     if (place.service.id !== task.serviceId) await closeOpen(db, by, id);
     const d = await deliveryOf(db, place.service, place.attention);

@@ -146,7 +146,7 @@ export async function noticeDanger(db: PoolClient, task: Task, next: Words, keep
   await closeDispatch(db, task.orgId, null, task.id, 'emergency');
   // Ждала проверки связи с отключением — это уже самостоятельная заявка. Счёт обращений по дому не меняется. При правке текста
   // и вида работ связь проверяет сам вызывающий: новых слов в задаче ещё нет.
-  if (next.said && waitsCheck(task)) await rematch(db, { orgId: task.orgId, userId: null }, { ...task, hazard: mark }, task.address, task.description, false);
+  if (next.said && waitsCheck(task)) await rematch(db, { orgId: task.orgId, userId: null }, { ...task, hazard: mark, emergency: true }, task.address, task.description, false);
   return dangerOf(reported);
 }
 

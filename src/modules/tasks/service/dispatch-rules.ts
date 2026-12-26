@@ -8,10 +8,10 @@ const RUNNING: string[] = ['queued', 'waiting_shift', 'offering'];
 export const isRunning = (d: { state: string } | null | undefined): boolean => Boolean(d && RUNNING.includes(d.state));
 
 /** Авария или опасность: свой порядок, без подбора. */
-export const isUrgent = (t: { emergencyGroup: string | null; hazard: string | null }) => t.emergencyGroup !== null || t.hazard !== null;
+export const isUrgent = (t: { emergency: boolean }) => t.emergency;
 
 /** Подбора у заявки нет (служба не раздаёт предложениями, раздачу выключили, авария): её берут из очереди службы. */
-export function outsideDispatch(t: { dispatch: { state: string; reason: string | null } | null; emergencyGroup: string | null; hazard: string | null }) {
+export function outsideDispatch(t: { dispatch: { state: string; reason: string | null } | null; emergency: boolean }) {
   return !t.dispatch || t.dispatch.state === 'closed' || t.dispatch.reason === 'switched_off' || isUrgent(t);
 }
 

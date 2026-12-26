@@ -50,7 +50,8 @@ async function apply(
     assigneeId: d.assigneeId, quiet: extra?.quiet ?? false, ...(dispatch ? { dispatch } : {}),
   };
   await record(db, { orgId, actorId, action: 'tasks.classify', objectType: 'task', objectId: task.id, details });
-  await restartDispatch(db, orgId, actorId, task.id, dispatch && !isUrgent(task));
+  // Заявка могла только что перестать быть «тихой»: идёт ли по ней авария, видно по новому состоянию.
+  await restartDispatch(db, orgId, actorId, task.id, dispatch && !isUrgent((await repo.getTask(db, task.id))!));
 }
 
 /**
