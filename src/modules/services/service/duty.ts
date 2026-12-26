@@ -37,6 +37,9 @@ export interface ShiftInput {
   endsAt: string;
 }
 
+/** В журнал: чья смена и когда. Убранной смены в базе уже нет, узнать это больше негде. */
+const about = (s: repo.DutyShift) => ({ serviceId: s.serviceId, personId: s.personId, startsAt: new Date(s.startsAt).toISOString(), endsAt: new Date(s.endsAt).toISOString() });
+
 export async function create(db: PoolClient, me: Principal, serviceId: string, s: ShiftInput) {
   await getVisible(db, me, serviceId);
   if (!allowsService(me, 'duty.manage', serviceId)) throw forbidden();
@@ -47,15 +50,16 @@ export async function create(db: PoolClient, me: Principal, serviceId: string, s
   const same = await repo.sameShift(db, { serviceId, ...s });
   if (same) return same;
   const shift = await repo.insertShift(db, me.orgId, { serviceId, ...s }).catch((e) => Promise.reject(fromDbError(e) ?? e));
-  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'duty.created', objectType: 'duty_shift', objectId: shift.id, details: { serviceId } });
+  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'duty.created', objectType: 'duty_shift', objectId: shift.id, details: about(shift) });
   return shift;
 }
 
 export async function remove(db: PoolClient, me: Principal, serviceId: string, id: string): Promise<void> {
   await getVisible(db, me, serviceId);
   if (!allowsService(me, 'duty.manage', serviceId)) throw forbidden();
-  if (!(await repo.deleteShift(db, serviceId, id))) throw notFound();
-  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'duty.deleted', objectType: 'duty_shift', objectId: id, details: { serviceId } });
+  const gone = await repo.deleteShift(db, serviceId, id);
+  if (!gone) throw notFound();
+  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'duty.deleted', objectType: 'duty_shift', objectId: id, details: about(gone) });
 }
 
 /** Для доставки задач: кто дежурит в службе сейчас, без проверки прав (решает ядро). */

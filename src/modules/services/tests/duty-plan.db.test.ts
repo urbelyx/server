@@ -86,4 +86,14 @@ describe.skipIf(!url)('убрать будущие смены', () => {
     expect(log).toHaveLength(1);
     expect(log[0].details).toMatchObject({ count: 3 });
   });
+
+  it('журнал помнит, чью смену и на какое время поставили и убрали: в базе её уже нет', async () => {
+    const shift = { personId: ids.p4, startsAt: at(30), endsAt: at(30, 8) };
+    const { id } = (await call('pc', 'POST', `/services/${ids.a}/duty`, shift)).body;
+    expect((await call('pc', 'DELETE', `/services/${ids.a}/duty/${id}`)).status).toBe(204);
+    const said = { serviceId: ids.a, personId: ids.p4, startsAt: new Date(shift.startsAt).toISOString(), endsAt: new Date(shift.endsAt).toISOString() };
+    for (const action of ['duty.created', 'duty.deleted']) {
+      expect((await call('admin', 'GET', `/journal?action=${action}&objectId=${id}`)).body.items[0].details, action).toEqual(said);
+    }
+  });
 });
