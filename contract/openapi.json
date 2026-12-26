@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.48.0",
+    "version": "0.49.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -65,7 +65,7 @@
     },
     {
       "name": "integration",
-      "description": "Приём данных от агента подключений (учётная система организации и другие).\nАгент говорит общим языком ядра: подразделения, дома, лицевые счета, долги, обращения.\nАгент входит не по паролю, а ключом организации из ядра (роль `agent`, ключ можно отозвать).\nПовтор пачки после обрыва безопасен: записи узнаются по `externalId`.\n"
+      "description": "Приём данных от агента подключений (учётная система организации и другие).\nАгент говорит общим языком ядра: подразделения, дома, лицевые счета, долги, обращения.\nАгент входит не по паролю, а ключом организации из ядра (роль `agent`, ключ можно отозвать). Повтор пачки после обрыва безопасен: записи узнаются по `externalId`.\n"
     },
     {
       "name": "channel",
@@ -10173,6 +10173,54 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HouseStanding"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/houses/{houseId}/now": {
+      "get": {
+        "operationId": "getHouseNow",
+        "summary": "Что сейчас происходит по адресу: открытые заявки всех служб и отключения",
+        "description": "Только показ: обращения не объединяются, на аварийные вызовы ответ не влияет. Адрес берётся целиком: если дом записан\nв учётной системе несколько раз, видны заявки всех его записей.\n\nЗаявки, которые человек видит по `tasks.view`, приходят с квартирой и заголовком. О заявке другой службы — только номер,\nвид работ, служба и состояние (`visible: false`): ни квартиры, ни слов жителя, ни имени исполнителя. Кому они показываются:\nслужбе, за которой закреплён дом, и службе, у которой в этом доме есть открытая заявка. Остальным — только свои, `complete: false`.\n",
+        "tags": [
+          "houses"
+        ],
+        "x-permission": "tasks.view",
+        "parameters": [
+          {
+            "name": "houseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Что происходит по адресу",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseNow"
                 }
               }
             }
@@ -23141,6 +23189,253 @@
             "items": {
               "$ref": "#/components/schemas/HouseOwnerRecord"
             }
+          }
+        }
+      },
+      "HouseNowOutage": {
+        "type": "object",
+        "required": [
+          "id",
+          "resource",
+          "kind",
+          "state",
+          "startsAt",
+          "endsAt",
+          "overdue",
+          "places"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/OutageResource"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OutageKind"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "planned",
+              "unconfirmed"
+            ],
+            "description": "active — идёт; planned — подтверждено и ещё не началось; unconfirmed — отключение или этот дом в нём ещё не подтвердили"
+          },
+          "startsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда обещали восстановить. Пусто — неизвестно"
+          },
+          "overdue": {
+            "type": "boolean",
+            "description": "Обещанный срок прошёл, восстановление не отмечено"
+          },
+          "places": {
+            "type": "array",
+            "description": "Какая часть дома («подъезд 2»), где ещё не восстановили. Пусто — весь дом",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "HouseNowTask": {
+        "type": "object",
+        "description": "Открытая заявка по адресу, в том числе сданная и ждущая приёмки",
+        "required": [
+          "id",
+          "number",
+          "visible",
+          "title",
+          "premise",
+          "entrance",
+          "serviceId",
+          "serviceName",
+          "status",
+          "assigned",
+          "assigneeName",
+          "away",
+          "startedAt",
+          "receivedAt",
+          "emergency",
+          "emergencyConfirmed"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "visible": {
+            "type": "boolean",
+            "description": "Заявку можно открыть. Иначе квартиры, слов жителя и имени исполнителя в ответе нет"
+          },
+          "title": {
+            "type": "string",
+            "description": "Заголовок заявки; у чужой — вид работ из справочника"
+          },
+          "premise": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Квартира, как она записана в заявке. Пусто — не указана или заявка чужая"
+          },
+          "entrance": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "serviceName": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus"
+          },
+          "assigned": {
+            "type": "boolean",
+            "description": "Исполнитель назначен"
+          },
+          "assigneeName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Пусто, если не назначен или заявка чужая. Не спутать помогает `assigned`"
+          },
+          "away": {
+            "type": "boolean",
+            "description": "Исполнитель назначен или начал, но сейчас отсутствует. Причина не сообщается. У сданной работы всегда false"
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Когда исполнитель начал. Пусто — работа не начата"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "emergency": {
+            "type": "boolean",
+            "description": "Авария или подозрение на неё"
+          },
+          "emergencyConfirmed": {
+            "type": "boolean",
+            "description": "Аварию подтвердил человек"
+          }
+        }
+      },
+      "HouseNow": {
+        "type": "object",
+        "required": [
+          "complete",
+          "owner",
+          "outages",
+          "tasks",
+          "total",
+          "today"
+        ],
+        "properties": {
+          "complete": {
+            "type": "boolean",
+            "description": "Показаны заявки всех служб. false — только те, что видны человеку: по остальным вывод «ничего нет» делать нельзя"
+          },
+          "owner": {
+            "type": "object",
+            "description": "Чей дом. Подробно — `GET /houses/{houseId}/standing`",
+            "required": [
+              "kind",
+              "partnerTitle"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "foreign",
+                  "unclear"
+                ]
+              },
+              "partnerTitle": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Управляющая организация чужого дома, если известна"
+              }
+            }
+          },
+          "outages": {
+            "description": "Незаконченные отключения этого адреса, которые человек видит по `outages.view`. null — такого права нет",
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/HouseNowOutage"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tasks": {
+            "type": "array",
+            "maxItems": 200,
+            "description": "Аварии первыми, дальше новые сверху",
+            "items": {
+              "$ref": "#/components/schemas/HouseNowTask"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Сколько открытых заявок всего; больше длины `tasks` — показаны не все"
+          },
+          "today": {
+            "description": "Обращения по адресу за сегодня, вместе с уже закрытыми, без отменённых. null при `complete` = false",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "requests",
+                  "premises"
+                ],
+                "properties": {
+                  "requests": {
+                    "type": "integer",
+                    "description": "Обращений"
+                  },
+                  "premises": {
+                    "type": "integer",
+                    "description": "Из скольких квартир. Заявки без квартиры не считаются, телефон квартиру не определяет"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

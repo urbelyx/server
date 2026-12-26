@@ -63,6 +63,15 @@ export async function listOutages(db: Queryable, services: string[] | null, q: O
   return { items: await withPlaces(db, page), nextCursor };
 }
 
+/** Незаконченные отключения, где у этих домов ещё есть невосстановленное место. */
+export async function openOutagesAt(db: Queryable, services: string[] | null, houseIds: string[]): Promise<OutageFull[]> {
+  const { rows } = await db.query<OutageRow>(
+    `${SELECT} where o.state in ('draft', 'confirmed') and ${scopeSql(services, 1)}
+       and exists (select 1 from core.outage_places q where q.outage_id = o.id and q.restored_at is null and q.house_id = any($2::uuid[]))
+     order by coalesce(o.actual_start_at, o.planned_start_at, o.registered_at), o.id limit 20`, [services, houseIds]);
+  return withPlaces(db, rows);
+}
+
 export async function countOutages(db: Queryable, services: string[] | null) {
   const { rows } = await db.query<{ active: number; pending: number; planned: number; overdue: number }>(
     `select count(*) filter (where ${VIEW.active})::int as active, count(*) filter (where ${VIEW.pending})::int as pending,

@@ -4,7 +4,7 @@ import type { Queryable } from '../../../db/pool.ts';
 import { bySpecific, contactReady, covers, getPartner, isDisputed, listAgreements, listPartners, type Agreement, type Partner } from '../../partners/index.ts';
 import { ownersAtAddress, type OwnerRecord } from '../repo/owners.ts';
 import { houseScope, type HouseScope } from '../repo/scope.ts';
-import { recordsAtAddress, type AddressRecord } from '../repo/standing.ts';
+import { recordsAtAddress, sameAddress, type AddressRecord } from '../repo/standing.ts';
 import { serviceOfHouse } from '../repo/services.ts';
 import { inSections, sectionPatterns, settlementOf } from './address.ts';
 import { isLive, isService, partnerOf, standingOf, type RecordStanding } from './standing-rules.ts';
@@ -16,11 +16,16 @@ export interface HouseStanding extends RecordStanding {
   scope: HouseScope | null;
 }
 
-const samePlace = (a: AddressRecord | OwnerRecord) => settlementOf(a.address) === settlementOf(a.houseAddress);
+const samePlace = (a: Pick<AddressRecord | OwnerRecord, 'address' | 'houseAddress'>) => settlementOf(a.address) === settlementOf(a.houseAddress);
 
 /** Решения по этому адресу в том же населённом пункте, новые сверху. */
 export async function decisionsFor(db: Queryable, houseId: string): Promise<OwnerRecord[]> {
   return (await ownersAtAddress(db, houseId)).filter(samePlace);
+}
+
+/** Все дома этого адреса: заявка могла попасть на соседнюю запись того же дома. Улица и номер те же, а село другое — другой дом. */
+export async function housesAtAddress(db: Queryable, houseId: string): Promise<{ id: string; serviceId: string | null }[]> {
+  return (await sameAddress(db, houseId)).filter((h) => h.id === houseId || h.self || samePlace(h)).map(({ id, serviceId }) => ({ id, serviceId }));
 }
 
 /** Чей дом. Своих разделов нет и никто не решал — дом свой, как раньше. */

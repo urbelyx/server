@@ -22,8 +22,10 @@ export interface Hidden { serviceId: string; workTypeId: string | null; specialt
  * Заголовок задачи отдавать нельзя: там бывает тема, введённая оператором. Уточнение берём, только если заголовок —
  * это «вид работ: метка» и метка дословно есть в словаре уточнений.
  */
+export const BRIEF_DETAIL = `(select h.label from integration.topic_hints h where t.title = w.title || ': ' || h.label limit 1)`;
+
 const BRIEF = `t.id as "taskId", t.number::int as number, coalesce(w.title, 'Вид работ уточняется') as title,
-  (select h.label from integration.topic_hints h where t.title = w.title || ': ' || h.label limit 1) as detail,
+  ${BRIEF_DETAIL} as detail,
   case when t.emergency_group is not null or t.hazard is not null then 'emergency'
        when t.escalation_level > 0 then 'raised' else 'normal' end as urgency,
   s.title as "serviceName", h.address->>'text' as address, t.due_at as "dueAt", coalesce(t.complexity, w.complexity, 2)::int as complexity,

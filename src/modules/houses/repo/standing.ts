@@ -41,3 +41,13 @@ export async function recordsAtAddress(db: Queryable, houseId: string): Promise<
   );
   return rows;
 }
+
+export type SameAddress = Pick<AddressRecord, 'self' | 'address' | 'houseAddress' | 'serviceId'> & { id: string };
+
+/** Дома Urbelyx с тем же адресом, склеенные с ним тоже. Населённый пункт сверяет вызывающий. */
+export async function sameAddress(db: Queryable, houseId: string): Promise<SameAddress[]> {
+  const { rows } = await db.query<SameAddress>(
+    `${SAME_ADDRESS} select o.id, o.id = me.id or o.merged_into is not distinct from me.id as self, o.address, me.address as "houseAddress",
+       o.service_id as "serviceId" from me cross join o`, [houseId]);
+  return rows;
+}

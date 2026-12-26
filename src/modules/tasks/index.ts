@@ -43,3 +43,5 @@ export { acting, opts as taskOpts } from './routes/common.ts';
 export { releaseTriage, takeTriage } from './service/triage.ts';
 export { importLegacy, type LegacyRequest, type LegacyResult } from './service/from-legacy.ts';
 export { moveTasksHouse, restoreTasksHouse } from './repo/house-move.ts';
+export { openTasksAt, todayAt, type TaskAtHouse } from './repo/at-house.ts';
+export { canView } from './service/access.ts';
