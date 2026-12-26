@@ -1232,6 +1232,20 @@
       "public": false
     },
     {
+      "operationId": "planDutyShifts",
+      "method": "POST",
+      "path": "/services/{serviceId}/duty/plan",
+      "permission": "duty.manage",
+      "public": false
+    },
+    {
+      "operationId": "removeDutyShifts",
+      "method": "POST",
+      "path": "/services/{serviceId}/duty/plan/remove",
+      "permission": "duty.manage",
+      "public": false
+    },
+    {
       "operationId": "deleteDutyShift",
       "method": "DELETE",
       "path": "/services/{serviceId}/duty/{shiftId}",

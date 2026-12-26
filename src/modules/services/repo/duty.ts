@@ -59,3 +59,45 @@ export async function deleteShift(db: Queryable, serviceId: string, id: string):
   const { rowCount } = await db.query(`delete from core.duty_shifts where id = $1 and service_id = $2`, [id, serviceId]);
   return (rowCount ?? 0) > 0;
 }
+
+export interface Span {
+  startsAt: string;
+  endsAt: string;
+}
+export type Fate = 'free' | 'same' | 'busy' | 'away';
+
+/** Что будет с каждой сменой: стоит такая же, время занято другой сменой в любой службе, сотрудник отсутствует или свободно. */
+export async function fates(db: Queryable, serviceId: string, personId: string, spans: Span[]): Promise<Fate[]> {
+  const { rows } = await db.query<{ fate: Fate }>(
+    `select case
+       when exists (select 1 from core.duty_shifts d where d.person_id = $2 and d.service_id = $1 and d.starts_at = x.s and d.ends_at = x.e) then 'same'
+       when exists (select 1 from core.absences a where a.person_id = $2 and a.starts_at < x.e and a.ends_at > x.s) then 'away'
+       when exists (select 1 from core.duty_shifts d where d.person_id = $2 and d.starts_at < x.e and d.ends_at > x.s) then 'busy'
+       else 'free' end as fate
+     from unnest($3::timestamptz[], $4::timestamptz[]) with ordinality x(s, e, n) order by x.n`,
+    [serviceId, personId, spans.map((x) => x.startsAt), spans.map((x) => x.endsAt)],
+  );
+  return rows.map((r) => r.fate);
+}
+
+export async function insertShifts(db: Queryable, orgId: string, serviceId: string, personId: string, spans: Span[]): Promise<void> {
+  await db.query(
+    `insert into core.duty_shifts (org_id, service_id, person_id, starts_at, ends_at)
+     select $1, $2, $3, x.s, x.e from unnest($4::timestamptz[], $5::timestamptz[]) x(s, e)`,
+    [orgId, serviceId, personId, spans.map((x) => x.startsAt), spans.map((x) => x.endsAt)],
+  );
+}
+
+/** Убрать перечисленные смены человека, которые ещё не начались. Начавшиеся остаются в истории. */
+export async function deleteAhead(db: Queryable, serviceId: string, personId: string, ids: string[], now: string): Promise<{ gone: Span[]; started: number }> {
+  const { rows: gone } = await db.query<Span>(
+    `delete from core.duty_shifts where service_id = $1 and person_id = $2 and id = any($3::uuid[]) and starts_at > $4
+     returning starts_at as "startsAt", ends_at as "endsAt"`,
+    [serviceId, personId, ids, now],
+  );
+  const { rows } = await db.query<{ n: number }>(
+    `select count(*)::int as n from core.duty_shifts where service_id = $1 and person_id = $2 and id = any($3::uuid[])`,
+    [serviceId, personId, ids],
+  );
+  return { gone, started: rows[0]!.n };
+}
