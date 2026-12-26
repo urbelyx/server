@@ -1,4 +1,5 @@
 // Тексты и кнопки бота. Без телефонов и адресов организации: их бот берёт только из справки организации.
+import { flatText } from '../../hazard/index.ts';
 import type { Button, Draft, HazardAnswer, MyRequest, PartnerContacts, Reply } from './types.ts';
 
 export const btn = (text: string, action: string): Button => ({ text, kind: 'action', action });
@@ -66,7 +67,7 @@ const HAZARD_TEXT: Record<HazardAnswer, string> = { yes: 'есть', no: 'нет
 
 export function addressLine(d: Draft): string {
   if (!d.house) return 'не указан';
-  return `${d.house.text}${d.flat ? `, кв. ${d.flat}` : d.common ? ' (подъезд, подвал или двор)' : ''}`;
+  return `${d.house.text}${d.flat ? `, ${flatText(d.flat)}` : d.common ? ' (подъезд, подвал или двор)' : ''}`;
 }
 
 export function confirmCard(d: Draft): Reply {

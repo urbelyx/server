@@ -1,6 +1,7 @@
 // Уточнения жителя по заявке об опасности, которая уже у диспетчера: адрес, квартира и телефон — в поля заявки, остальные слова и фото —
 // сообщением в неё же. Новой заявки и второй тревоги из этого не получается.
 import type { PoolClient } from 'pg';
+import { flatText } from '../../hazard/index.ts';
 import { clarifyByResident, saysDanger, withMaybe } from '../../tasks/index.ts';
 import { recentTasks } from '../repo/links.ts';
 import { ownTask } from '../repo/messages.ts';
@@ -22,7 +23,7 @@ function describe(now: string | null, c: Clarification): string | null {
 
 /** Адрес, который житель назвал, а в заявку он не попал: диспетчер уже указал свой. Решает человек. */
 const said = (c: Clarification) => {
-  const place = [c.house?.text, c.flat && `кв. ${c.flat}`].filter(Boolean).join(', ');
+  const place = [c.house?.text, flatText(c.flat)].filter(Boolean).join(', ');
   return [c.said, place && `Адрес: ${place}`].filter(Boolean).join('. ');
 };
 
