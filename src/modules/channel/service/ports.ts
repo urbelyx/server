@@ -1,5 +1,6 @@
 // Порты движка на настоящей базе организации.
 import type { PoolClient } from 'pg';
+import { flatText } from '../../hazard/index.ts';
 import { contactsForHouse, foreignHousesInText, housesInText } from '../../houses/index.ts';
 import { workTypeForTopic } from '../../integration/index.ts';
 import { getOrgSettings, intakeAt } from '../../settings/index.ts';
@@ -164,7 +165,7 @@ export function dbPorts(db: PoolClient, ref: DialogRef): Ports {
     report: (d, seq) => report(db, ref, d, seq),
     myRequests: () => myRequests(db, ref.residentId),
     readingMeters: async () => (await residentMeters(db, ref.residentId)).map((m) => ({
-      id: m.id, label: [m.service, m.serialNumber ? `№${m.serialNumber}` : null, m.premise ? `кв. ${m.premise}` : null].filter(Boolean).join(', '),
+      id: m.id, label: [m.service, m.serialNumber ? `№${m.serialNumber}` : null, flatText(m.premise)].filter(Boolean).join(', '),
     })),
     readingSubmit: (meterId, text) => submitReading(db, { orgId: ref.orgId, residentId: ref.residentId }, meterId, text),
     intake: async () => intakeAt((await getOrgSettings(db)).botHours, new Date()),

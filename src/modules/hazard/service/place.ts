@@ -244,11 +244,17 @@ const TITLE: Record<Spot, string> = {
   neighbours: 'у соседей', flat: 'в квартире', house: 'по всему дому',
 };
 
+/** Квартира для показа. Приходит и голый номер («7»), и «кв. 7», и «офис 2»: своё «кв.» — только к номеру. Так же в панели и приложении. */
+export function flatText(premise: string | null | undefined): string {
+  const p = premise?.trim() ?? '';
+  return /^\d/.test(p) ? `кв. ${p}` : p;
+}
+
 /** «Подъезд 3, этаж 5» — для карточки сигнала. */
 export function placeText(p: DangerPlace | null): string | null {
   if (!p) return null;
   const parts = [
-    p.spot && !(p.spot === 'stairs' && p.entrance) ? TITLE[p.spot] : null, p.entrance && `подъезд ${p.entrance}`, p.floor && `этаж ${p.floor}`, p.premise && `кв. ${p.premise}`,
+    p.spot && !(p.spot === 'stairs' && p.entrance) ? TITLE[p.spot] : null, p.entrance && `подъезд ${p.entrance}`, p.floor && `этаж ${p.floor}`, flatText(p.premise),
   ];
   return parts.filter(Boolean).join(', ') || null;
 }
