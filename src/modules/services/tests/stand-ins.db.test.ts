@@ -56,7 +56,7 @@ describe.skipIf(!url)('кто принимает работу', () => {
     expect((await standIn('hr', { personId: ids.senior, kind: 'acceptance' })).body.code).toBe('not_master');
     const given = await standIn('hr', { personId: ids.master, kind: 'acceptance' });
     expect(given).toMatchObject({ status: 201, body: { state: 'active', endsAt: null, reason } });
-    expect((await call('master', 'GET', '/me')).body.grants).toContainEqual({ permission: 'tasks.confirm', scope: 'service' });
+    expect((await call('master', 'GET', '/me')).body.grants).toContainEqual({ permission: 'tasks.confirm', scope: 'service', serviceIds: [ids.svc] });
     expect(await confirm('master', id)).toBe(200);
     expect((await stop('hr', given.body.id)).body).toMatchObject({ state: 'ended', endReason: reason });
     expect(await confirm('master', await done())).toBe(403);
@@ -64,7 +64,8 @@ describe.skipIf(!url)('кто принимает работу', () => {
   });
 
   it('начальник принимает только там, где он начальник', async () => {
-    expect(await confirm('chief', await done(ids.svc2))).toBe(403);
+    // В другой службе он работник: чужой заявки там и не видит.
+    expect(await confirm('chief', await done(ids.svc2))).toBe(404);
     expect(await confirm('chief', await done())).toBe(200);
   });
 });

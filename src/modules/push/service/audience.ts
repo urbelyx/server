@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 import type { RecentEntry } from '../../journal/index.ts';
 import { staffOfService, type StaffRef } from '../../people/index.ts';
-import { hasPermission } from '../../rights/index.ts';
+import { leadsAt } from '../../rights/index.ts';
 import { dispatchersAt, dutyChain } from '../../services/index.ts';
 import { stillOffered, type PushBrief } from '../../tasks/index.ts';
 import type { PushKind } from './kinds.ts';
@@ -24,7 +24,7 @@ const ids = (list: StaffRef[]) => list.map((p) => p.id);
 /** Мастера, начальники и заместители службы с правом (назначать, принимать работу). */
 async function leads(db: PoolClient, serviceId: string, permission: string): Promise<string[]> {
   const staff = await staffOfService(db, serviceId);
-  const own = ids(staff.filter((p) => (p.position === 'master' || p.position === 'chief') && hasPermission(p.roles, permission)));
+  const own = ids(staff.filter((p) => (p.position === 'master' || p.position === 'chief') && leadsAt(p, permission)));
   const deputies = (await dutyChain(db, serviceId)).deputies.filter((p) => p.available).map((p) => p.personId);
   return [...new Set([...own, ...deputies])];
 }
