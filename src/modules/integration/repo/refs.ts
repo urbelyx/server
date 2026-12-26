@@ -42,7 +42,7 @@ export async function upsertRef(
        read_at = excluded.read_at,
        full_mark = coalesce(excluded.full_mark, cur.full_mark),
        updated_at = case when ${row('cur.')} is distinct from ${row('excluded.')} then now() else cur.updated_at end
-     where excluded.read_at >= cur.read_at
+     where excluded.read_at >= cur.read_at or cur.read_at > now()
      returning (xmax = 0) as created, (select d from old) is distinct from ${row('')} as changed`,
     [key.orgId, key.connector, key.externalId, ...values, meta.readAt, meta.fullMark],
   );
@@ -59,7 +59,7 @@ export async function deactivateMissing(
 ): Promise<number> {
   const { rowCount } = await db.query(
     `update integration.${table} set active = false, updated_at = now()
-     where org_id = $1 and connector = $2 and active and full_mark is distinct from $3 and read_at <= $4`,
+     where org_id = $1 and connector = $2 and active and full_mark is distinct from $3 and (read_at <= $4 or read_at > now())`,
     [m.orgId, m.connector, m.mark, m.readAt],
   );
   return rowCount ?? 0;

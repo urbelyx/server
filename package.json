@@ -21,6 +21,7 @@
     "rules": "npm run size && npm run imports && npm run migrations",
     "test": "vitest run --exclude '**/*.db.test.ts'",
     "test:db": "vitest run db.test --no-file-parallelism",
+    "danger:check": "node scripts/danger-check/run.mjs",
     "contract:sync": "node scripts/sync-contract.mjs",
     "check": "npm run rules && npm run lint && npm run typecheck && npm test",
     "org": "node dist/cli/org.js",

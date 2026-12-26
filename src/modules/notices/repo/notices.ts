@@ -12,17 +12,25 @@ export interface HouseNotice {
   receivedAt: string;
   untilAt: string | null;
   externalState: string | null;
+  /** Отключение, зарегистрированное по этому черновику. */
+  outageId: string | null;
   createdAt: string;
 }
 
 const SELECT = `select id, house_id as "houseId", address_text as "addressText", title, text, status,
   json_build_object('kind', source_kind, 'externalId', source_external_id) as source,
-  received_at as "receivedAt", until_at as "untilAt", external_state as "externalState", created_at as "createdAt"
+  received_at as "receivedAt", until_at as "untilAt", external_state as "externalState", created_at as "createdAt",
+  (select o.id from core.outages o where o.notice_id = core.house_notices.id and o.state <> 'cancelled') as "outageId"
   from core.house_notices`;
 
 export async function listNotices(db: Queryable, limit = 200): Promise<HouseNotice[]> {
   const { rows } = await db.query<HouseNotice>(`${SELECT} order by created_at desc, id desc limit $1`, [limit]);
   return rows;
+}
+
+export async function noticeExists(db: Queryable, id: string): Promise<boolean> {
+  const { rowCount } = await db.query(`select 1 from core.house_notices where id = $1`, [id]);
+  return (rowCount ?? 0) > 0;
 }
 
 export interface NoticeFromSource {

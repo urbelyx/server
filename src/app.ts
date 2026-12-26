@@ -3,6 +3,8 @@ import type pg from 'pg';
 import { findOperation } from './contract/index.ts';
 import type { ModuleContext } from './http/context.ts';
 import { HttpError } from './http/errors.ts';
+import { whyFailed } from './http/failure.ts';
+import { addJsonParser } from './http/json.ts';
 import { contractSchema } from './http/schema.ts';
 import { createAuthenticator } from './http/authenticate.ts';
 import { addRateLimit, limitsFromEnv, type RateLimits } from './http/ratelimit.ts';
@@ -14,18 +16,26 @@ import {
 } from './modules/auth/index.ts';
 import { appVersionRoutes, policyFromEnv, updateRequired, type AppVersion } from './modules/appversion/index.ts';
 import { channelRoutes } from './modules/channel/index.ts';
+import { dangersRoutes } from './modules/dangers/index.ts';
 import { integrationRoutes } from './modules/integration/index.ts';
 import { journalRoutes } from './modules/journal/index.ts';
 import { debtsRoutes } from './modules/debts/index.ts';
 import { healthRoutes } from './modules/health/index.ts';
 import { peopleRoutes } from './modules/people/index.ts';
 import { pushRoutes } from './modules/push/index.ts';
-import { authorize, rightsRoutes, type Principal } from './modules/rights/index.ts';
+import { authorize, rightsRoutes, runAs, type Principal } from './modules/rights/index.ts';
 import { getOrgSettings, settingsRoutes } from './modules/settings/index.ts';
 import { housesRoutes } from './modules/houses/index.ts';
+import { houseNowRoutes } from './modules/housenow/index.ts';
+import { partnersRoutes } from './modules/partners/index.ts';
 import { referenceRoutes } from './modules/reference/index.ts';
 import { noticesRoutes } from './modules/notices/index.ts';
+import { outagesRoutes } from './modules/outages/index.ts';
 import { servicesRoutes } from './modules/services/index.ts';
+import { signalsRoutes } from './modules/signals/index.ts';
+import { connectOfferWithdrawal } from './jobs/leaving.ts';
+import { connectOfferSwitches } from './jobs/offers-off.ts';
+import { connectReportSignals } from './jobs/report-signals.ts';
 import { tasksRoutes } from './modules/tasks/index.ts';
 import { workTypesRoutes } from './modules/worktypes/index.ts';
 import { accountsRoutes } from './modules/accounts/index.ts';
@@ -69,6 +79,8 @@ function addAccessHooks(app: FastifyInstance, authenticate: (r: FastifyRequest) 
     const decision = authorize(request.principal, operationId ? findOperation(operationId) : undefined);
     if (!decision.ok) return reply.code(decision.status).send(errorBody(decision.code, decision.message, request.id));
   });
+  // Дальше запрос идёт от имени этого человека: журнал сам отметит действия заместителя.
+  app.addHook('preHandler', (request, _reply, done) => (request.principal ? runAs(request.principal.userId, done) : done()));
 }
 
 /** Устаревшая сборка приложения (заголовок X-App-Build ниже минимальной) — 426 до входа и проверки прав. */
@@ -90,7 +102,7 @@ function addErrorHandlers(app: FastifyInstance) {
   app.setErrorHandler((err: { statusCode?: number }, request, reply) => {
     if (err instanceof HttpError) return reply.code(err.status).send(errorBody(err.code, err.message, request.id));
     const status = err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
-    if (status === 500) request.log.error({ err }, 'ошибка сервера');
+    if (status === 500) process.stderr.write(`Ошибка сервера: ${request.method} ${request.routeOptions.url ?? ''} (${request.id}): ${whyFailed(err)}\n`);
     const [code, message] = status === 500 ? ['internal', 'Ошибка сервера'] : (CLIENT_CODES[status] ?? ['bad_request', 'Неверный запрос']);
     return reply.code(status).send(errorBody(code, message, request.id));
   });
@@ -100,6 +112,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   const app = Fastify({ logger: false, ajv: { customOptions: { strict: false } }, trustProxy: opts.trustProxy ?? false });
   const ctx: ModuleContext = { pool: opts.pool ?? null };
   app.addSchema(contractSchema());
+  addJsonParser(app);
   const policy = opts.appVersion ?? policyFromEnv();
   addVersionHook(app, policy);
   addRateLimit(app, opts.rateLimits ?? limitsFromEnv());
@@ -121,10 +134,18 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(servicesRoutes, ctx);
   app.register(workTypesRoutes, ctx);
   app.register(tasksRoutes, ctx);
+  connectReportSignals();
+  connectOfferWithdrawal();
+  connectOfferSwitches();
+  app.register(signalsRoutes, ctx);
+  app.register(dangersRoutes, ctx);
   app.register(integrationRoutes, ctx);
   app.register(settingsRoutes, ctx);
   app.register(noticesRoutes, ctx);
+  app.register(outagesRoutes, ctx);
   app.register(housesRoutes, ctx);
+  app.register(houseNowRoutes, ctx);
+  app.register(partnersRoutes, ctx);
   app.register(channelRoutes, ctx);
   app.register(referenceRoutes, ctx);
   app.register(accountsRoutes, ctx);

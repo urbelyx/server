@@ -29,7 +29,7 @@ describe.skipIf(!url)('отчёты по задаче', () => {
   it('промежуточный отчёт без смены статуса и версии; чужой и не в работе — нельзя', async () => {
     const task = (await call('dispatcher', 'POST', '/tasks', { workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Первая, 1' } })).body;
     const path = `/tasks/${task.id}/notes`;
-    expect((await call('worker', 'POST', path, { text: 'рано' })).status).toBe(403);
+    expect((await call('worker', 'POST', path, { text: 'рано' })).status).toBe(404);
     await call('chief', 'POST', `/tasks/${task.id}/assign`, { assigneeId: ids.w });
     expect((await call('other', 'POST', path, { text: 'не моя' })).status).toBe(404);
     const v = (await call('worker', 'GET', `/tasks/${task.id}`)).body.version;

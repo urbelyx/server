@@ -28,6 +28,17 @@ export async function residentLinks(db: Queryable, residentId: string, limit: nu
   return rows;
 }
 
+/** Заявки жителя, о которых он может писать «опять»: в работе или завершённые не раньше месяца назад. Сначала последние. */
+export async function recentTasks(db: Queryable, residentId: string): Promise<{ taskId: string; number: number }[]> {
+  const { rows } = await db.query<{ taskId: string; number: number }>(
+    `select l.task_id as "taskId", l.number from channel.task_links l join core.tasks t on t.id = l.task_id
+     where l.resident_id = $1 and (t.status not in ('closed', 'cancelled') or t.updated_at > now() - interval '30 days')
+     order by l.created_at desc limit 5`,
+    [residentId],
+  );
+  return rows;
+}
+
 export interface NewsRow {
   taskId: string;
   channel: string;
@@ -35,21 +46,27 @@ export interface NewsRow {
   number: number;
   title: string;
   status: 'in_progress' | 'closed' | 'cancelled';
-  resolution: 'consultation' | 'solved_by_phone' | null;
+  resolution: 'consultation' | 'solved_by_phone' | 'outage' | 'contacts_given' | 'passed_to_partner' | null;
+  /** Чьи контакты дали или кому передали обращение. */
+  partner: { title: string; phone: string | null; hours: string | null } | null;
 }
 
 /**
  * Заявки, о которых жителю есть что сказать: сейчас в работе, закрыты или отменены, а он этого ещё не знает.
  * Сколько бы ни было других открытых заявок и как давно ни подана эта — она в выборке; сначала давние новости.
  * notified_status — последнее, о чём сказано: после возврата на доработку «взята в работу» не повторяется.
+ * outage — о связи с отключением сказано; если обращение потом направят на ремонт, новости о нём пойдут как обычно.
  * «Тихие» (перенесённые, только учёт) — никогда. Занятые другим запросом пропускаются.
  */
 export async function linksWithNews(db: Queryable, limit: number): Promise<NewsRow[]> {
   const { rows } = await db.query<NewsRow>(
-    `select l.task_id as "taskId", l.channel, l.chat_id as "chatId", l.number, t.title, t.status, t.resolution_kind as resolution
+    `select l.task_id as "taskId", l.channel, l.chat_id as "chatId", l.number, t.title, t.status, t.resolution_kind as resolution,
+       (select json_build_object('title', p.title, 'phone', h.phone, 'hours', h.hours)
+        from core.partner_referrals h join core.partner_orgs p on p.id = h.partner_id where h.task_id = t.id) as partner
      from channel.task_links l join core.tasks t on t.id = l.task_id
      where l.notified_status not in ('closed', 'cancelled') and not t.quiet
        and t.status in ('in_progress', 'closed', 'cancelled') and t.status <> l.notified_status
+       and not (l.notified_status = 'outage' and coalesce(t.resolution_kind, '') = 'outage')
      order by t.updated_at, l.task_id limit $1 for update of l skip locked`,
     [limit],
   );
