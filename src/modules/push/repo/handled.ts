@@ -15,6 +15,11 @@ export async function claim(db: Queryable, orgId: string, journalId: string): Pr
   return rowCount === 1;
 }
 
+/** Снять отметку: уведомление не ушло из-за сбоя связи, запись разберут ещё раз. */
+export async function release(db: Queryable, journalId: string): Promise<void> {
+  await db.query(`delete from core.push_handled where journal_id = $1`, [journalId]);
+}
+
 export async function setResult(db: Queryable, journalId: string, recipients: number, sent: number): Promise<void> {
   await db.query(`update core.push_handled set recipients = $2, sent = $3 where journal_id = $1`, [journalId, recipients, sent]);
 }
@@ -22,4 +27,10 @@ export async function setResult(db: Queryable, journalId: string, recipients: nu
 /** Отметки старше трёх суток не нужны: журнал разбирается только за последние полчаса. */
 export async function forgetOld(db: Queryable): Promise<void> {
   await db.query(`delete from core.push_handled where handled_at < now() - interval '3 days'`);
+}
+
+/** Что уже разобрано с этого времени. Запись разбирается не раньше, чем появилась, поэтому список полный. */
+export async function handledSince(db: Queryable, since: string): Promise<string[]> {
+  const { rows } = await db.query<{ id: string }>(`select journal_id as id from core.push_handled where handled_at >= $1`, [since]);
+  return rows.map((r) => r.id);
 }

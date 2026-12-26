@@ -2,6 +2,7 @@
 // закончить темы вслед за задачами, удалить сообщения и старые темы.
 import type pg from 'pg';
 import type { PoolClient } from 'pg';
+import { apart } from '../../../../db/apart.ts';
 import { withOrg } from '../../../../db/pool.ts';
 import { getOrgSettings } from '../../../settings/index.ts';
 import { organizationIds } from '../../../tasks/index.ts';
@@ -29,7 +30,7 @@ export async function houseChatStep(db: PoolClient, orgId: string): Promise<void
     await expireBatches(db);
     await followTasks(db, null);
     await closeMuted(db);
-    for (const id of await queue.abandonedChats(db, ABANDONED)) await byRules(db, orgId, id);
+    for (const id of await queue.abandonedChats(db, ABANDONED)) await apart(db, `домовой чат ${id}`, () => byRules(db, orgId, id));
     await queue.purgeQueue(db, cfg.houseChatWindowMinutes);
   } else {
     await queue.dropQueue(db, null);

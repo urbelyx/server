@@ -31,17 +31,13 @@ describe.skipIf(!url)('сотрудники, службы и дежурства 
     expect((await call('admin', 'POST', '/people', { name: 'Тест', roles: ['king'] })).status).toBe(400);
   });
 
-  it('начальник добавляет людей только в свою службу', async () => {
-    const own = await call('chief', 'POST', '/people', {
-      name: 'Тест Исп', roles: ['worker'], memberships: [{ serviceId: ids.s1, position: 'worker' }],
-    });
+  it('сотрудника оформляет администратор, начальник — только его вход', async () => {
+    const input = { name: 'Тест Исп', roles: ['worker'], memberships: [{ serviceId: ids.s1, position: 'worker' }] };
+    expect((await call('chief', 'POST', '/people', input)).status).toBe(403);
+    const own = await call('admin', 'POST', '/people', input);
     expect(own.status).toBe(201);
     ids.w1 = own.body.id;
     await t.api.enroll('chief', ids.w1, 'w1');
-    const other = await call('chief', 'POST', '/people', {
-      name: 'Тест Чужой', roles: ['worker'], memberships: [{ serviceId: ids.s2, position: 'worker' }],
-    });
-    expect(other.status).toBe(403);
   });
 
   it('смены: только сотрудник службы, не длиннее 7 суток, исполнитель ставить не может', async () => {
@@ -61,9 +57,9 @@ describe.skipIf(!url)('сотрудники, службы и дежурства 
 
 describe.skipIf(!url)('сотрудники: смены, служба по умолчанию, журнал', () => {
   it('из службы со сменами убрать нельзя, после удаления смены — можно', async () => {
-    expect((await call('chief', 'PATCH', `/people/${ids.w1}`, { memberships: [] })).status).toBe(409);
+    expect((await call('admin', 'PATCH', `/people/${ids.w1}`, { memberships: [], reason: 'Проверка' })).status).toBe(409);
     expect((await call('chief', 'DELETE', `/services/${ids.s1}/duty/${ids.shift}`)).status).toBe(204);
-    const res = await call('chief', 'PATCH', `/people/${ids.w1}`, { memberships: [], active: false });
+    const res = await call('admin', 'PATCH', `/people/${ids.w1}`, { memberships: [], active: false, reason: 'Проверка' });
     expect(res.body).toMatchObject({ memberships: [], active: false });
   });
 
@@ -74,7 +70,7 @@ describe.skipIf(!url)('сотрудники: смены, служба по ум�
     expect(list.filter((s: { isDefault: boolean }) => s.isDefault).map((s: { id: string }) => s.id)).toEqual([ids.s2]);
   });
 
-  it('действия пишутся в журнал без значений полей', async () => {
+  it('действия пишутся в журнал без имени и телефона', async () => {
     const { rows } = await t.admin.query(`select action, details from audit.journal where org_id = $1 and action = 'people.updated'`, [ids.org]);
     expect(rows.length).toBeGreaterThan(0);
     expect(JSON.stringify(rows)).not.toContain('Тест');

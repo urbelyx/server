@@ -1,7 +1,7 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { housesInsideText, housesWithin, searchHouses, streetWordsAmong } from '../repo/houses.ts';
-import { ownSections } from '../repo/scope.ts';
-import { addressTokens, normalizeAddress, sectionPatterns } from './address.ts';
+import { houseScope, ownSections } from '../repo/scope.ts';
+import { addressTokens, inSections, isUnusedMark, normalizeAddress, SERVICE_SECTION, sectionOf, sectionPatterns, settlementOf } from './address.ts';
 
 export function search(db: Queryable, q: string | undefined, limit: number) {
   const words = q ? normalizeAddress(q).split(' ').filter(Boolean).slice(0, 10) : [];
@@ -48,6 +48,26 @@ async function housesFor(db: Queryable, text: string): Promise<HouseInText[]> {
   const found = await housesInsideText(db, tokens, sections ? sectionPatterns(sections) : null);
   const top = found[0]?.tokens.length ?? 0;
   return found.filter((h) => h.tokens.length === top);
+}
+
+/**
+ * Чужие дома в тексте жителя — когда своих не нашлось: по одной записи на адрес, без «не исп.» и служебных разделов.
+ * Нужны, чтобы дать контакты нужной организации. При выключенном запрете бот работает как раньше — пусто.
+ */
+export async function foreignHousesInText(db: Queryable, text: string): Promise<HouseInText[]> {
+  const scope = await houseScope(db);
+  const tokens = addressTokens(text);
+  if (!scope?.foreignToDispatcher || tokens.length === 0) return [];
+  const skip = sectionPatterns(scope.ignored);
+  const found = (await housesInsideText(db, tokens, null, 20)).filter((h) =>
+    !isUnusedMark(h.addressText) && !SERVICE_SECTION.test(sectionOf(h.addressText)) && !(skip.length > 0 && inSections(h.addressText, skip)));
+  const top = found[0]?.tokens.length ?? 0;
+  const byAddress = new Map<string, HouseInText>();
+  for (const h of found.filter((x) => x.tokens.length === top)) {
+    const key = `${settlementOf({ text: h.addressText, settlement: h.settlement })}|${[...h.tokens].sort().join(' ')}`;
+    if (!byAddress.has(key)) byAddress.set(key, { id: h.id, addressText: h.addressText, tokens: h.tokens });
+  }
+  return [...byAddress.values()].slice(0, 5);
 }
 
 /** Названия улиц организации, которые встречаются в свободном тексте (любой регистр). */
