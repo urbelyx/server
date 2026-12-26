@@ -35,7 +35,7 @@ describe.skipIf(!url)('работы на карточке сигнала', () =>
     const id = await (await home()).call('Пахнет газом');
     await k.run();
     expect(await works(id)).toEqual([{ taskId: id, taskNumber: expect.any(Number), serviceId: k.ids.svc, serviceName: 'ЖЭУ сигналы', status: 'new',
-      assigned: false, assignee: null, startedAt: null, lastActionAt: null }]);
+      assigned: false, assignee: null, away: false, startedAt: null, lastActionAt: null }]);
     await ok('duty', `/tasks/${id}/assign`, { assigneeId: k.ids.worker });
     const [given] = await works(id);
     expect(given).toMatchObject({ status: 'assigned', assigned: true, assignee: { id: k.ids.worker, name: 'Тест worker' }, startedAt: null });
@@ -63,7 +63,47 @@ describe.skipIf(!url)('работы на карточке сигнала', () =>
     await k.sql(`insert into audit.journal (org_id, actor_id, action, object_type, object_id, details) values ($1, null, 'tasks.assign', 'task', $2, '{}')`, [k.orgId, id]);
     expect((await works(id))[0].lastActionAt).toBe(at);
   });
+});
 
+describe.skipIf(!url)('исполнителя сейчас нет', () => {
+  const HOUR = 3600 * 1000;
+  const absent = async (key: string, from: number, to: number) => (await k.call('admin', 'POST', '/absences', { personId: k.ids[key], kind: 'sick',
+    startsAt: new Date(Date.now() + from * HOUR).toISOString(), endsAt: new Date(Date.now() + to * HOUR).toISOString() })).body.id as string;
+
+  it('заболел после начала работы: видно всем, причину не сообщаем никому', async () => {
+    const id = await (await home()).call('Пахнет газом');
+    await k.run();
+    await ok('duty', `/tasks/${id}/assign`, { assigneeId: k.ids.worker });
+    await ok('worker', `/tasks/${id}/start`);
+    const later = await absent('worker', 24, 48);
+    expect((await works(id))[0]).toMatchObject({ status: 'in_progress', away: false });
+    const now = await absent('worker', -1, 5);
+    const [w] = await works(id);
+    expect(w).toMatchObject({ status: 'in_progress', away: true, assignee: { name: 'Тест worker' } });
+    expect(JSON.stringify(w)).not.toContain('sick');
+    await k.call('admin', 'DELETE', `/absences/${now}`);
+    expect((await works(id))[0].away).toBe(false);
+    await k.call('admin', 'DELETE', `/absences/${later}`);
+    await k.end(id);
+  });
+
+  it('«не на связи» и отключён — тоже; сданная работа его уже не ждёт', async () => {
+    const id = await (await home()).call('Пахнет газом');
+    await k.run();
+    await ok('duty', `/tasks/${id}/assign`, { assigneeId: k.ids.second });
+    const mark = (set: string) => k.sql(`update core.people set ${set} where id = $1`, [k.ids.second]);
+    await mark(`availability = 'offline'`);
+    expect((await works(id))[0]).toMatchObject({ status: 'assigned', away: true });
+    await mark(`availability = 'available', active = false`);
+    expect((await works(id))[0].away).toBe(true);
+    await mark('active = true');
+    await ok('second', `/tasks/${id}/start`);
+    await ok('second', `/tasks/${id}/complete`, { resultNote: 'Перекрыли кран' });
+    await mark(`availability = 'offline'`);
+    expect((await works(id))[0]).toMatchObject({ status: 'done', away: false });
+    await mark(`availability = 'available'`);
+    await k.end(id);
+  });
 });
 
 describe.skipIf(!url)('какие заявки в списке и чьи имена видны', () => {
@@ -81,9 +121,11 @@ describe.skipIf(!url)('какие заявки в списке и чьи име�
     const all = await works(a);
     expect(all).toHaveLength(2);
     expect(of(all, b)).toMatchObject({ serviceName: 'Электрослужба', assignee: { name: 'Тест workerb' } });
+    await k.sql(`update core.people set availability = 'offline' where id = $1`, [k.ids.workerb]);
     const mine = await works(a, 'chief');
     expect(of(mine, a)).toMatchObject({ assigned: true, assignee: { name: 'Тест worker' } });
-    expect(of(mine, b)).toMatchObject({ assigned: true, assignee: null, status: 'assigned' });
+    expect(of(mine, b)).toMatchObject({ assigned: true, assignee: null, away: true, status: 'assigned' });
+    await k.sql(`update core.people set availability = 'available' where id = $1`, [k.ids.workerb]);
   });
 
   it('заявка, присоединённая молча, видна; снятая со своей опасности — нет', async () => {
