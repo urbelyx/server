@@ -8,9 +8,9 @@ import { statusNotice } from './replies.ts';
 export async function notifyStatuses(db: PoolClient, orgId: string, limit = 200): Promise<number> {
   const news = await linksWithNews(db, limit);
   for (const n of news) {
-    const notice = statusNotice(n.number, n.title, n.status, n.resolution);
+    const notice = statusNotice(n.number, n.title, n.status, n.resolution, n.partner);
     if (notice) await enqueue(db, orgId, n.channel, n.chatId, [notice], n.taskId);
-    await markNotified(db, n.taskId, n.status);
+    await markNotified(db, n.taskId, n.resolution === 'outage' ? 'outage' : n.status);
   }
   return news.length;
 }

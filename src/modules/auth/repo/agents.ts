@@ -31,3 +31,10 @@ export async function revokeAgentKey(db: Queryable, id: string): Promise<boolean
   const { rowCount } = await db.query(`update auth.agent_keys set revoked_at = now() where id = $1 and revoked_at is null`, [id]);
   return (rowCount ?? 0) > 0;
 }
+
+/** Учётка бота мессенджера (действующая — раньше отозванных). null — бота у организации не было. */
+export async function messengerId(db: Queryable): Promise<string | null> {
+  const { rows } = await db.query<{ id: string }>(
+    `select id from auth.agent_keys where role = 'messenger' order by revoked_at is null desc, created_at desc limit 1`);
+  return rows[0]?.id ?? null;
+}

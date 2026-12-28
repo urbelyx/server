@@ -34,7 +34,7 @@ describe('переходы задачи', () => {
 describe('подъём задачи к начальству', () => {
   const cfg = { notTakenMinutes: 30, directorAfterMinutes: 1440 };
   const task = (status: 'new' | 'in_progress' | 'done') => ({
-    status, createdAt: '2026-01-01T00:00:00Z', dueAt: '2026-01-01T02:00:00Z',
+    status, waitingSince: '2026-01-01T00:00:00Z', dueAt: '2026-01-01T02:00:00Z',
   });
   const at = (iso: string) => new Date(iso);
 

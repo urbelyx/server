@@ -16,8 +16,8 @@ describe('ограничение частоты по адресу', () => {
   });
 
   it('пределы из окружения; неверные значения — по умолчанию', () => {
-    expect(limitsFromEnv({})).toEqual({ perMinute: 1200, loginPerMinute: 10, loginPerAddressMinute: 60 });
-    expect(limitsFromEnv({ RATE_LIMIT_PER_MINUTE: '0', RATE_LIMIT_LOGIN_PER_MINUTE: 'x' })).toEqual({ perMinute: 0, loginPerMinute: 10, loginPerAddressMinute: 60 });
+    expect(limitsFromEnv({})).toEqual({ perMinute: 1200, loginPerMinute: 10, loginPerAddressMinute: 60, connectorPerMinute: 6000 });
+    expect(limitsFromEnv({ RATE_LIMIT_PER_MINUTE: '0', RATE_LIMIT_LOGIN_PER_MINUTE: 'x' })).toEqual({ perMinute: 0, loginPerMinute: 10, loginPerAddressMinute: 60, connectorPerMinute: 6000 });
   });
 
   it('вход: сверх предела — 429 с Retry-After; проверка здоровья не ограничена', async () => {
@@ -59,6 +59,43 @@ describe('ограничение частоты: вход и прокси', () =
     expect((await from('203.0.113.1')).statusCode).toBe(401);
     expect((await from('203.0.113.2')).statusCode).toBe(401);
     expect((await from('203.0.113.1')).statusCode).toBe(429);
+    await app.close();
+  });
+});
+
+describe('ограничение частоты: программы-подключения', () => {
+  const bot = { userId: 'b', orgId: 'o', name: 'Бот', roles: ['messenger'], memberships: [], sessionId: null, mustChangePassword: false };
+  const setup = () => {
+    const live = new Set(['agt_bot']);
+    const app = buildApp({
+      rateLimits: { perMinute: 3, loginPerMinute: 2, connectorPerMinute: 5 },
+      authenticate: async (r) => (live.has(r.headers.authorization?.slice(7) ?? '') ? bot : null),
+    });
+    const ask = async (key?: string) => (await app.inject({ url: '/me', headers: key ? { authorization: `Bearer ${key}` } : {} })).statusCode;
+    return { app, ask, live };
+  };
+  const times = async (n: number, ask: () => Promise<number>) => {
+    const out: number[] = [];
+    for (let i = 0; i < n; i++) out.push(await ask());
+    return out;
+  };
+
+  it('у проверенного ключа свой счёт: поток бота не мешает людям с того же адреса, но и ему есть предел', async () => {
+    const { app, ask } = setup();
+    // Первый запрос считается по адресу (ключ ещё не проверен), следующие пять — по ключу.
+    const codes = await times(7, () => ask('agt_bot'));
+    expect(codes.map((c) => c === 429)).toEqual([false, false, false, false, false, false, true]);
+    expect(await times(3, () => ask())).toEqual([401, 401, 429]);
+    await app.close();
+  });
+
+  it('выдуманные ключи своего счёта не получают, отозванный его теряет', async () => {
+    const { app, ask, live } = setup();
+    await ask('agt_bot');
+    live.delete('agt_bot');
+    expect(await ask('agt_bot')).toBe(401);
+    expect([await ask('agt_x1'), await ask('agt_x2'), await ask('agt_x3')]).toEqual([401, 401, 429]);
+    expect(await ask('agt_bot')).toBe(429);
     await app.close();
   });
 });

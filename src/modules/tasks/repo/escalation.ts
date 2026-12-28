@@ -1,4 +1,6 @@
 import type { Queryable } from '../../../db/pool.ts';
+import { EMERGENCY } from '../../hazard/index.ts';
+import { onHold } from '../../signals/index.ts';
 import type { EscalationSettings, TaskStatus } from '../service/rules.ts';
 
 export interface OpenTask extends EscalationSettings {
@@ -10,17 +12,22 @@ export interface OpenTask extends EscalationSettings {
   emergency: boolean;
 }
 
-/** Открытые задачи организации с настройками их службы. Занятые другой проверкой пропускаются. */
-export async function lockOpenTasks(db: Queryable, limit: number): Promise<OpenTask[]> {
+/**
+ * Открытые задачи организации с настройками их службы, порциями по номеру записи (after — последняя прошлой порции).
+ * Занятые другой проверкой или действием пропускаются до следующего запуска.
+ * Отложенную заявку «не взяли» не поднимает ровно столько же, сколько молчит её сигнал; просрочка — как у всех.
+ */
+export async function lockOpenTasks(db: Queryable, limit: number, after: string | null, now: Date): Promise<OpenTask[]> {
   const { rows } = await db.query<OpenTask>(
     `select t.id, t.status, t.created_at as "createdAt", t.due_at as "dueAt", t.escalation_level as level,
-       t.emergency_group is not null as emergency,
-       s.not_taken_minutes as "notTakenMinutes", s.director_after_minutes as "directorAfterMinutes"
+       (${EMERGENCY.URGENT} and not ${EMERGENCY.RESOLVED()}) as emergency,
+       case when not ${onHold('$3')} then s.not_taken_minutes end as "notTakenMinutes", s.director_after_minutes as "directorAfterMinutes"
      from core.tasks t join core.services s on s.id = t.service_id
      where t.status in ('new', 'assigned', 'in_progress') and not t.quiet
-     order by t.due_at limit $1
-     for update of t skip locked`,
-    [limit],
+       and ($2::uuid is null or t.id > $2)
+     order by t.id limit $1
+     for no key update of t skip locked`,
+    [limit, after, now.toISOString()],
   );
   return rows;
 }

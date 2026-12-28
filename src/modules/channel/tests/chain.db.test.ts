@@ -79,7 +79,7 @@ describe.skipIf(!url)('цепочка заявки', () => {
     await send({ kind: 'button', button: 'hz:no' });
     await toResident();
     await send({ kind: 'button', button: 'send' });
-    const number = /Заявка №(\d+) принята/.exec((await toResident()).join('\n'))![1];
+    const number = /Заявка №(\d+) зарегистрирована/.exec((await toResident()).join('\n'))![1];
     const found = (await call('cd', 'GET', `/tasks?q=${encodeURIComponent(`№${number}`)}`)).body.items;
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { PoolClient } from 'pg';
 import { loadContract } from '../../../contract/index.ts';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
-import { grantsForRoles } from '../service/grants.ts';
+import { grantsOf } from '../service/scope.ts';
 
 export interface Features {
   messengerLogin: boolean; aiSuggestions: boolean; residentReplies: boolean;
@@ -22,7 +22,7 @@ export async function rightsRoutes(app: FastifyInstance, opts: RightsOptions): P
     const memberships = p.memberships.map((m) => ({ serviceId: m.serviceId, serviceName: m.serviceName ?? '', position: m.position }));
     const load = opts.features;
     const features = load && opts.pool ? await inOrg(opts, request, (db) => load(db)) : OFF;
-    return { userId: p.userId, orgId: p.orgId, name: p.name, login: p.login ?? null, roles: p.roles, grants: grantsForRoles(p.roles), memberships, features };
+    return { userId: p.userId, orgId: p.orgId, name: p.name, login: p.login ?? null, roles: p.roles, grants: grantsOf(p), memberships, features };
   });
 
   app.get('/rights/catalog', { config: { operationId: 'getRightsCatalog' } }, async () => {

@@ -1,5 +1,6 @@
 // «Мой лицевой счёт» в боте: проверка личности и сводка. Работает только с галочкой организации residentAccounts.
 // Номер телефона — только кнопкой мессенджера (набранный руками не годится для проверки личности).
+import { flatText } from '../../hazard/index.ts';
 import type { AccountSummary } from '../repo/account-summary.ts';
 import { onReadingButton, onReadingText, RD } from './account-readings.ts';
 import { parseAccountNumber, parseAmount } from './account-check.ts';
@@ -41,7 +42,7 @@ export function askAmount(field: 'toPay' | 'charged', period: string | null): Re
 }
 
 function summaryText(s: AccountSummary): string {
-  const lines = [`Лицевой счёт ${s.number}: ${s.address}${s.premise ? `, кв. ${s.premise}` : ''}`];
+  const lines = [`Лицевой счёт ${s.number}: ${s.address}${s.premise ? `, ${flatText(s.premise)}` : ''}`];
   if (s.receipt) lines.push(`Квитанция за ${monthName(s.receipt.period)}: к оплате ${rub(s.receipt.toPay)}.`);
   if (s.debt && Number(s.debt.amount) > 0 && s.debt.months >= 1) lines.push(`Задолженность: ${rub(s.debt.amount)}, не оплачено месяцев: ${s.debt.months}.`);
   if (s.debt?.powerOff) lines.push('Электроэнергия отключена за долг.');

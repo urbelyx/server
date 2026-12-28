@@ -63,9 +63,11 @@ export async function photosOfTask(db: Queryable, taskId: string): Promise<Photo
   return rows;
 }
 
-/** Фото, которые так и не попали в заявку: строки удаляются, номера возвращаются для удаления файлов. */
+/** Фото, которые так и не попали в заявку: строки удаляются, номера возвращаются для удаления файлов. Снимки неразобранных сообщений ждут человека. */
 export async function takeLoosePhotos(db: Queryable, olderDays: number): Promise<string[]> {
   const { rows } = await db.query<{ id: string }>(
-    `delete from channel.photos where message_id is null and created_at < now() - make_interval(days => $1) returning id`, [olderDays]);
+    `delete from channel.photos p where message_id is null and created_at < now() - make_interval(days => $1)
+       and not exists (select 1 from channel.events e where e.channel = p.channel and e.event_id = p.event_id and e.state in ('new', 'held', 'stuck'))
+     returning id`, [olderDays]);
   return rows.map((r) => r.id);
 }

@@ -5,6 +5,7 @@ import pg from 'pg';
 import { buildApp } from '../app.ts';
 import { grantApp } from '../db/grants.ts';
 import { migrate } from '../db/migrate.ts';
+import type { Queryable } from '../db/pool.ts';
 import { hashPassword } from '../modules/auth/index.ts';
 
 export const url = process.env.DATABASE_URL;
@@ -14,10 +15,10 @@ const APP_ROLE = 'urbelyx_app_test';
 const APP_PASSWORD = 'test-only-not-secret';
 export const PASSWORD = 'test-password-1';
 
-/** Учётка программы без прав суперпользователя и не владелец таблиц: так правило строк действует и в проверках. */
+/** Учётка одна на весь сервер базы: её могут заводить сразу два прогона. Учётка программы без прав суперпользователя и не владелец таблиц: так правило строк действует и в проверках. */
 async function ensureAppRole(admin: pg.Pool): Promise<void> {
   await admin.query(`do $$ begin create role ${APP_ROLE} login password '${APP_PASSWORD}';
-    exception when duplicate_object then null; end $$`);
+    exception when duplicate_object or unique_violation then null; end $$`);
   await grantApp(admin, APP_ROLE);
 }
 
@@ -106,4 +107,11 @@ export async function seedOrg(t: TestDb, name: string, adminName = 'admin'): Pro
     [person.rows[0]!.id, orgId, t.api.login(adminName), await hashPassword(PASSWORD)],
   );
   return orgId;
+}
+
+/** Сколько строк таблицы core база прочла в этой транзакции: подряд и по указателям. */
+export async function rowsRead(db: Queryable, table: string): Promise<number> {
+  const { rows } = await db.query<{ n: string }>(
+    `select seq_tup_read + coalesce(idx_tup_fetch, 0) as n from pg_stat_xact_user_tables where schemaname = 'core' and relname = $1`, [table]);
+  return Number(rows[0]?.n ?? 0);
 }

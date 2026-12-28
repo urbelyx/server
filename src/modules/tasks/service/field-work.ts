@@ -35,7 +35,7 @@ export async function createPowerTask(db: PoolClient, me: Principal, p: PowerTas
   const id = await insertPlanned(db, me.orgId, me.userId, {
     workTypeId: wt, service, title: topic.title, description: p.description, address: { text: p.address, houseId: p.houseId },
     applicantPhone: null, source: { kind: 'manual', externalId: null }, receivedAt: now.toISOString(), externalDueAt: null,
-    dueAt: new Date(now.getTime() + DUE_DAYS[p.kind] * 86_400_000).toISOString(),
+    dueAt: new Date(now.getTime() + DUE_DAYS[p.kind] * 86_400_000).toISOString(), ownWork: true,
   });
   await insertFieldWork(db, { taskId: id, orgId: me.orgId, ...p });
   return (await repo.getTask(db, id))!;

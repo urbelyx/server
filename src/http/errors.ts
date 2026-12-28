@@ -2,6 +2,8 @@
 export class HttpError extends Error {
   status: number;
   code: string;
+  /** Отказано, но опасность из слов к действию услышана: слова сохранены, людей зовут. */
+  dangerHeard?: true;
   constructor(status: number, code: string, message: string) {
     super(message);
     this.status = status;

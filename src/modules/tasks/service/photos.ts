@@ -16,7 +16,7 @@ export const PHOTO_MAX_BYTES = 8 * 1024 * 1024;
 /** Снимать и убирать фото можно, пока работа идёт. */
 const OPEN_FOR_PHOTOS = ['assigned', 'in_progress'];
 
-async function visibleTask(db: PoolClient, me: Principal, taskId: string, lock: boolean): Promise<Task> {
+export async function visibleTask(db: PoolClient, me: Principal, taskId: string, lock: boolean): Promise<Task> {
   const task = lock ? await getTaskForUpdate(db, taskId) : await getTask(db, taskId);
   if (!task || !canView(me, task)) throw await notVisible(db, me, task);
   return task;
@@ -71,13 +71,14 @@ export async function remove(db: PoolClient, me: Principal, taskId: string, phot
   const photo = await repo.getPhoto(db, taskId, photoId);
   if (!photo) throw notFound();
   if (photo.authorId !== me.userId) throw forbidden();
+  if (await repo.isReportPhoto(db, photoId)) throw conflict('Фото уже в отчёте: пришлите исправленный отчёт', 'photo_in_report');
   await repo.markDeleted(db, photoId);
   await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.photo_removed', objectType: 'task', objectId: taskId, details: { photoId } });
   return photoPath(me.orgId, taskId, photoId, photo.contentType);
 }
 
 /** Ширина и высота с учётом поворота снимка; не разобрать — null. */
-async function dimensions(bytes: Buffer): Promise<{ width: number | null; height: number | null }> {
+export async function dimensions(bytes: Buffer): Promise<{ width: number | null; height: number | null }> {
   try {
     const m = await sharp(bytes).metadata();
     const turned = (m.orientation ?? 1) >= 5;

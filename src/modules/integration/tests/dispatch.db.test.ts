@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { issueAgentKey } from '../../auth/index.ts';
 import { runEscalation } from '../../tasks/index.ts';
-import { pushCalls } from '../service/calls.ts';
+import { recordPart } from '../service/calls.ts';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 
 // Распределение задач из звонков, расшифровка темы оператора и «тихие» старые задачи (решения владельца 18.12).
@@ -238,19 +238,19 @@ describe.skipIf(!url)('приём звонков и переразбор вме�
     const first = { address: { text: 'ул. Выдуманная, 6', houseExternalId: 'h6' }, topicCode: topic };
     const old = [call('b1', { ...first, receivedAt: at(50) }), call('b2', { ...first, address: { text: 'ул. Выдуманная, 7', houseExternalId: 'h7' }, receivedAt: at(49) })];
     await push(old);
-    const meta = { connector: 'accounting', readAt: at(-60) }; // новее всех прошлых пачек теста
     const { rows: [actor] } = await t.admin.query(`select id from core.people where org_id = $1 limit 1`, [orgId]);
+    const who = { orgId, actorId: actor.id, connector: 'accounting', readAt: at(-60), since: 0, hints: new Map() }; // новее всех прошлых пачек теста
     const batch = await t.appPool.connect();
     try {
       await batch.query('begin');
       await batch.query(`select set_config('app.org_id', $1, true)`, [orgId]);
       // Пачка уже обновила задачу второго дома и держит её строку…
-      await pushCalls(batch, orgId, actor.id, { ...meta, items: [{ ...old[1], state: 'dispatcher_closed' }] });
+      await recordPart(batch, who, [{ ...old[1], state: 'dispatcher_closed' }], 0);
       const items = [...(await admin('GET', '/integration/topic-codes')).body.items, { connector: 'accounting', topicCode: topic, workTypeId: ids.heat }];
       const apply = admin('PUT', '/integration/topic-codes?applyToOpen=true', { items });
       await new Promise((r) => setTimeout(r, 300));
       // …и теперь проверяет аварию по первому дому, который переразбор занял бы раньше.
-      await pushCalls(batch, orgId, actor.id, { ...meta, items: [call('b3', { ...first, receivedAt: at(1) })] });
+      await recordPart(batch, who, [call('b3', { ...first, receivedAt: at(1) })], 0);
       await batch.query('commit');
       expect((await apply).status).toBe(200);
     } finally {

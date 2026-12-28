@@ -1,15 +1,24 @@
 // Приём обращений из журнала звонков внешней системы: каждое обращение — своя задача ядра или оповещение по дому; склейки нет.
+import type pg from 'pg';
 import type { PoolClient } from 'pg';
+import { withOrgRetry } from '../../../db/pool.ts';
+import { conflict } from '../../../http/errors.ts';
 import { houseByExternal, resolveHouse } from '../../houses/index.ts';
-import { noticeFromSource } from '../../notices/index.ts';
-import { taskFromCall, type CallState } from '../../tasks/index.ts';
-import { getWorkType, type WorkType } from '../../worktypes/index.ts';
+import { record } from '../../journal/index.ts';
+import { getDefaultService } from '../../services/index.ts';
+import { firstCallAt, taskFromCall, type CallState } from '../../tasks/index.ts';
+import type { WorkType } from '../../worktypes/index.ts';
 import { findCall, lockDispatch, saveCall } from '../repo/calls.ts';
 import { workTypeForTopic } from '../repo/mappings.ts';
 import { saveStream } from '../repo/state.ts';
-import { eachItem, type BatchMeta, type BatchResult, type Outcome } from './batch.ts';
+import { eachItem, isNewer, type BatchMeta, type BatchResult, type Outcome } from './batch.ts';
+import { goesToNotice, knownTopic, outageFor, toNotice, type Target } from './call-kind.ts';
 import { hintsFor, loadRules } from './hints.ts';
+import { refusedCall } from './refused.ts';
 import { serviceFor } from './route.ts';
+
+/** Записи последних суток перед подключением — ещё не история: по ним может идти авария. */
+const DAY = 24 * 60 * 60_000;
 
 interface Call {
   externalId: string;
@@ -25,11 +34,13 @@ interface Call {
   externalStateCode?: string | null;
 }
 
-interface Who {
+export interface Who {
   orgId: string;
   actorId: string;
   connector: string;
   readAt: string;
+  /** Обращения раньше этого времени — история, загруженная при подключении. Всё, что позже, поступило при нас, даже если пришло через неделю простоя. */
+  since: number;
   /**
    * Уточнения темы оператора на всю пачку (считаются заранее в отдельном потоке) — по самой записи пачки,
    * а не по номеру обращения: одно обращение может прийти в пачке дважды с разным текстом.
@@ -37,41 +48,30 @@ interface Who {
   hints: Map<object, string | null>;
 }
 
-type Target = { taskId: string | null; noticeId: string | null; result: Outcome };
-
-/** Плановые работы и отключения (вид работ-оповещение) — черновик оповещения по дому, не задача. */
-async function toNotice(db: PoolClient, w: Who, c: Call, title: string, houseId: string | null): Promise<Target> {
-  const n = await noticeFromSource(db, w.actorId, {
-    orgId: w.orgId, houseId, addressText: c.address.text, title, text: c.text ?? null, sourceKind: 'call',
-    sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, untilAt: c.externalDueAt ?? null, externalState: c.state,
-  });
-  return { taskId: null, noticeId: n.noticeId, result: n.result };
-}
-
 async function toTask(db: PoolClient, w: Who, c: Call, wt: WorkType | null, houseId: string | null, taskId: string | null): Promise<Target> {
   // Дом нужен до выбора службы: участок дома — одно из правил распределения.
   const house = houseId ?? (taskId ? null : await resolveHouse(db, c.address.text));
+  const outage = taskId ? null : await outageFor(db, c, w.hints.get(c) ?? null, wt, house);
+  const route = taskId ? null : await serviceFor(db, w.connector, c.routedTo, house, wt);
   const t = await taskFromCall(db, w.orgId, w.actorId, {
     sourceId: `${w.connector}:${c.externalId}`, receivedAt: c.receivedAt, workTypeId: wt?.id ?? null,
-    serviceId: taskId ? null : await serviceFor(db, w.connector, c.routedTo, house, wt),
+    serviceId: route?.serviceId ?? null, houseAttention: route?.attention,
     topicLabel: c.topicText ?? c.topicCode, hint: w.hints.get(c) ?? null, text: c.text ?? null,
     address: { houseId: house, text: c.address.text, premise: c.address.premise ?? null, entrance: c.address.entrance ?? null },
-    applicantPhone: c.applicantPhone ?? null, externalDueAt: c.externalDueAt ?? null, state: c.state,
+    applicantPhone: c.applicantPhone ?? null, externalDueAt: c.externalDueAt ?? null, state: c.state, outage,
+    history: Date.parse(c.receivedAt) < w.since,
   }, taskId);
   return { taskId: t.taskId, noticeId: null, result: t.result };
 }
 
 async function acceptCall(db: PoolClient, w: Who, c: Call): Promise<Outcome> {
   const existing = await findCall(db, w.connector, c.externalId);
-  if (existing && Date.parse(existing.readAt) > Date.parse(w.readAt)) return 'unchanged';
+  if (existing && isNewer(existing.readAt, w.readAt)) return 'unchanged';
   const houseId = c.address.houseExternalId ? await houseByExternal(db, w.connector, c.address.houseExternalId) : null;
-  const wtId = await workTypeForTopic(db, w.connector, c.topicCode);
-  const wt = wtId ? await getWorkType(db, wtId) : null;
-  // Обращение, уже ставшее задачей или оповещением, своим видом не меняется.
-  const asNotice = existing ? existing.noticeId !== null : Boolean(wt?.notification);
-  const target = asNotice
+  const wt = await knownTopic(db, w.connector, c.topicCode);
+  const target = goesToNotice(existing, wt, c)
     ? await toNotice(db, w, c, wt?.title ?? c.topicText ?? c.topicCode, houseId)
-    : await toTask(db, w, c, wt, houseId, existing?.taskId ?? null);
+    : await toTask(db, w, c, wt?.notification ? null : wt, houseId, existing?.taskId ?? null);
   const changed = await saveCall(db, {
     orgId: w.orgId, connector: w.connector, externalId: c.externalId, receivedAt: c.receivedAt, topicCode: c.topicCode,
     state: c.state, externalStateCode: c.externalStateCode ?? null, routedTo: c.routedTo ?? null,
@@ -92,20 +92,52 @@ async function batchHints(db: PoolClient, orgId: string, connector: string, item
 }
 
 /**
- * Правила (README модуля): вид работ — по словарю тем; служба — передача с приоритетом, иначе участок дома,
+ * Столько звонков ядро записывает одним действием базы. Пока оно идёт, сигналы об авариях этих домов заняты, и новую тревогу проверка
+ * (signals/service/run.ts) завести не может: пачка в 500 звонков одним действием держала бы её больше минуты. И каждый звонок дома
+ * переписывает ту же опасность, а прежние строки база убирает только после конца действия: чем оно длиннее, тем дороже каждый звонок.
+ */
+const PORTION = 25;
+
+/** Одна часть пачки, начиная с места from, — в транзакции вызывающего. */
+export async function recordPart(db: PoolClient, who: Who, items: unknown[], from: number): Promise<BatchResult> {
+  await lockDispatch(db, who.orgId);
+  // Класть звонки некуда: пусть подождут у агента, пока службу укажут. Отказать каждому по отдельности — значит потерять их.
+  if (!(await getDefaultService(db))) throw conflict('Нет службы по умолчанию: звонки ждут у агента', 'no_default_service');
+  return eachItem<Call>(db, items, 'Call', (c) => c.externalId, (c) => acceptCall(db, who, c), from, (raw) => refusedCall(db, who, raw));
+}
+
+async function inPortions(pool: pg.Pool, who: Who, items: unknown[]): Promise<BatchResult> {
+  const sum: BatchResult = { received: items.length, created: 0, updated: 0, unchanged: 0, rejected: [] };
+  for (let from = 0; from < items.length; from += PORTION) {
+    const part = await withOrgRetry(pool, who.orgId, (db) => recordPart(db, who, items.slice(from, from + PORTION), from));
+    for (const k of ['created', 'updated', 'unchanged'] as const) sum[k] += part[k];
+    sum.rejected.push(...part.rejected);
+  }
+  return sum;
+}
+
+/**
+ * Правила (README модуля): вид работ — по словарю тем; служба — передача с приоритетом, дом не свой — диспетчер, иначе участок дома,
  * иначе передача внешней системы, иначе служба вида работ или по умолчанию; тема неизвестна — задача в очереди
  * с пометкой unknown_topic. Уточнение темы оператора — в заголовке, текст оператора не меняется.
+ * Место чтения записывается последним: оборвалось посередине — агент пришлёт пачку снова, а принятое ядро узнает по номеру обращения.
  */
-export async function pushCalls(
-  db: PoolClient,
-  orgId: string,
-  actorId: string,
-  batch: BatchMeta & { items: unknown[] },
-): Promise<BatchResult> {
-  await lockDispatch(db, orgId);
-  const hints = await batchHints(db, orgId, batch.connector, batch.items);
-  const who = { orgId, actorId, connector: batch.connector, readAt: batch.readAt, hints };
-  const result = await eachItem<Call>(db, batch.items, 'Call', (c) => c.externalId, (c) => acceptCall(db, who, c));
-  await saveStream(db, { orgId, connector: batch.connector, stream: 'calls', cursor: batch.cursor ?? null, readAt: batch.readAt, full: false });
+export async function pushCalls(pool: pg.Pool, me: { orgId: string; userId: string }, batch: BatchMeta & { items: unknown[] }): Promise<BatchResult> {
+  const { orgId, userId: actorId } = me;
+  const { connector, readAt } = batch;
+  const who = await withOrgRetry(pool, orgId, async (db): Promise<Who> => ({
+    orgId, actorId, connector, readAt, hints: await batchHints(db, orgId, connector, batch.items),
+    since: (await firstCallAt(db, connector) ?? new Date()).getTime() - DAY,
+  }));
+  const result = await inPortions(pool, who, batch.items);
+  await withOrgRetry(pool, orgId, async (db) => {
+    if (result.rejected.length > 0) {
+      // Отвергнутую запись агент второй раз не пришлёт: след остаётся в журнале, чтобы человек нашёл звонок во внешней системе.
+      const externalIds = result.rejected.slice(0, 50).map((r) => r.externalId);
+      const details = { connector, items: result.rejected.length, externalIds };
+      await record(db, { orgId, actorId, action: 'integration.calls_rejected', objectType: 'dictionary', objectId: null, details });
+    }
+    await saveStream(db, { orgId, connector, stream: 'calls', cursor: batch.cursor ?? null, readAt, full: false });
+  });
   return result;
 }

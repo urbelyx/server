@@ -39,8 +39,9 @@ async function applyToOpen(db: PoolClient, me: Principal, quietBefore?: string):
   const groups: string[] = [];
   let applied = 0;
   for (const [i, t] of list.entries()) {
-    const serviceId = await serviceFor(db, t.connector, t.routedTo, t.houseId, await getWorkType(db, t.workTypeId));
-    const r = await classifyByDictionary(db, me.orgId, me.userId, t.taskId, t.workTypeId, serviceId, { hint: hints[i], quiet: t.quiet });
+    const route = await serviceFor(db, t.connector, t.routedTo, t.houseId, await getWorkType(db, t.workTypeId));
+    const r = await classifyByDictionary(db, me.orgId, me.userId, t.taskId, t.workTypeId, route.serviceId,
+      { hint: hints[i], quiet: t.quiet, attention: route.attention });
     if (r.applied) applied++;
     if (r.leftGroup) groups.push(r.leftGroup);
   }

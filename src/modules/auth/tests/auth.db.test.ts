@@ -64,7 +64,7 @@ describe.skipIf(!url)('вход: выход, смена пароля, отклю
 
   it('отключённый сотрудник теряет все входы и не может войти', async () => {
     const token = (await signIn('w', PASSWORD)).body.token;
-    await t.api.call('admin', 'PATCH', `/people/${ids.w}`, { active: false });
+    await t.api.call('admin', 'PATCH', `/people/${ids.w}`, { active: false, reason: 'Проверка' });
     expect((await t.api.raw('GET', '/me', undefined, token)).status).toBe(401);
     expect((await signIn('w', PASSWORD)).status).toBe(401);
   });

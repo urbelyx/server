@@ -24,7 +24,7 @@ beforeAll(async () => {
     { externalId: 'h1', address: { text: 'ул. Выдуманная, 1' }, active: true },
     { externalId: 'h2', address: { text: 'ул. Придуманная, 2' }, active: true },
   ] });
-  const acc = (id: string, house: string) => ({ externalId: id, number: `00${id}`, houseExternalId: house, premise: '1', active: true });
+  const acc = (id: string, house: string) => ({ externalId: id, number: `ЛС-${id}`, houseExternalId: house, premise: '1', active: true });
   await push('/integration/accounts', { items: [acc('a1', 'h1'), acc('a2', 'h1'), acc('a3', 'h1'), acc('a4', 'h2'), acc('a5', 'h2'), acc('a6', 'h9')] });
   const { rows } = await t.admin.query(`select external_id, house_id from core.house_links where org_id = $1 order by 1`, [orgId]);
   ids.h1 = rows[0].house_id;
@@ -72,7 +72,7 @@ describe.skipIf(!url)('долги по домам', () => {
       houseId: ids.h1, address: 'ул. Выдуманная, 1', serviceId: ids.zheu, serviceName: 'ЖЭУ-1',
       debtors: 1, amount: 1000.5, maxMonths: 14, longDebtors: 1,
     });
-    expect(JSON.stringify(r.body)).not.toContain('00a1');
+    expect(JSON.stringify(r.body)).not.toContain('ЛС-a1');
     expect((await dir(`/debts/houses?serviceId=${ids.zheu}`)).body.items.map((x: { houseId: string }) => x.houseId)).toEqual([ids.h1]);
     expect((await dir('/debts/houses?noService=true')).body.items.map((x: { houseId: string }) => x.houseId)).toEqual([ids.h2]);
     expect((await dir('/debts/houses?q=придуман')).body.items).toHaveLength(1);
@@ -89,7 +89,7 @@ describe.skipIf(!url)('должники по квартирам', () => {
       amount: 1000.5, months: 14, powerOffSince: null, firstSeenAt: '2026-12-10T08:00:00.000Z',
     });
     expect(r.body.items).toContainEqual(expect.objectContaining({ houseId: null, address: '', amount: 70 }));
-    expect(JSON.stringify(r.body)).not.toMatch(/00a\d/);
+    expect(JSON.stringify(r.body)).not.toMatch(/ЛС-/);
     expect((await dir(`/debts/premises?houseId=${ids.h2}`)).body.total).toBe(2);
     expect((await dir('/debts/premises?minMonths=3')).body.total).toBe(2);
     expect((await dir('/debts/premises?q=придуманная кв 1')).body.total).toBe(2);
@@ -101,7 +101,7 @@ describe.skipIf(!url)('должники по квартирам', () => {
 describe.skipIf(!url)('должники как в старом приложении', () => {
   it('свет отключён, новые за неделю, карточка помещения по постоянному номеру', async () => {
     const before = (await dir('/debts/premises?q=выдуманная кв 1')).body.items[0];
-    await push('/integration/accounts', { items: [{ externalId: 'a7', number: '00a7', houseExternalId: 'h2', premise: '7', entrance: '2', floor: '3', active: true }] });
+    await push('/integration/accounts', { items: [{ externalId: 'a7', number: 'ЛС-a7', houseExternalId: 'h2', premise: '7', entrance: '2', floor: '3', active: true }] });
     await t.api.raw('POST', '/integration/debt-snapshots', { connector: 'accounting', readAt: new Date().toISOString(), cursor: 's2', fullEnd: true, period: '2026-12', complete: true, items: [
       { accountExternalId: 'a1', amount: '1100', overdueMonths: 15 },
       { accountExternalId: 'a2', amount: '0', overdueMonths: 0, powerOffSince: '2026-11-01' },
@@ -116,7 +116,7 @@ describe.skipIf(!url)('должники как в старом приложен�
     const a7 = (await dir('/debts/premises?sort=seen&limit=1')).body.items[0];
     const card = (await dir(`/debts/premises/${a7.id}`)).body;
     expect(card).toMatchObject({ premise: '7', entrance: '2', floor: '3', period: '2026-12', amount: 900, months: 3 });
-    expect(JSON.stringify(card)).not.toContain('00a7');
+    expect(JSON.stringify(card)).not.toContain('ЛС-a7');
     expect((await dir('/debts/premises/00000000-0000-4000-8000-000000000000')).status).toBe(404);
     expect((await t.api.call('disp', 'GET', `/debts/premises/${a7.id}`)).status).toBe(403);
   });

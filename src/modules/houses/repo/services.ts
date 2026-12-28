@@ -30,3 +30,9 @@ export async function serviceOfHouse(db: Queryable, houseId: string): Promise<st
      left join core.houses m on m.id = h.merged_into where h.id = $1`, [houseId]);
   return rows[0]?.id ?? null;
 }
+
+/** Участок ли это: за службой закреплён хотя бы один дом. Аварийная и Электрослужба — нет. */
+export async function isAreaService(db: Queryable, serviceId: string): Promise<boolean> {
+  const { rowCount } = await db.query(`select 1 from core.houses where service_id = $1 limit 1`, [serviceId]);
+  return (rowCount ?? 0) > 0;
+}

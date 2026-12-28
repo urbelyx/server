@@ -1,6 +1,7 @@
 // Отправка через Firebase Cloud Messaging HTTP v1 без сторонних библиотек: подпись сервисного ключа — node:crypto.
 // Ключ читается из файла на сервере (PUSH_FCM_KEY_FILE), в репозиторий и журнал не попадает; токены в журнал не пишутся.
 // Формат: https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages (ошибка UNREGISTERED — ключ устройства умер).
+// Что повторять и как скоро: https://firebase.google.com/docs/cloud-messaging/scale-fcm (429 — от минуты, 5xx — от 10 секунд, прочие отказы не повторять).
 import { createSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -8,6 +9,9 @@ const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const TIMEOUT_MS = 10_000;
 const MAX_DATA_BYTES = 3500;
+/** Раньше повторять Google не советует. */
+export const RETRY_SEC = 10;
+const RETRY_BUSY_SEC = 60;
 
 export interface ServiceAccount {
   projectId: string;
@@ -21,6 +25,8 @@ export interface SendResult {
   dead?: boolean;
   status?: number;
   code?: string;
+  /** Повтор поможет, но не раньше чем через столько секунд. Нет — такой отказ повтором не исправить. */
+  wait?: number;
 }
 
 export interface Sender {
@@ -43,12 +49,18 @@ export function parseServiceAccount(text: string): ServiceAccount | null {
 
 const b64 = (v: string) => Buffer.from(v).toString('base64url');
 
-function classify(status: number, body: unknown): SendResult {
+/** 401 — наш вход устарел: следующая попытка войдёт заново. */
+function waitSec(status: number, retryAfter: string | null): number | undefined {
+  if (status !== 401 && status !== 429 && status < 500) return undefined;
+  return Math.max(Number(retryAfter) || 0, status === 429 ? RETRY_BUSY_SEC : RETRY_SEC);
+}
+
+function classify(status: number, body: unknown, retryAfter: string | null): SendResult {
   if (status >= 200 && status < 300) return { ok: true };
   const error = (body as { error?: { status?: string; details?: { errorCode?: string }[] } } | null)?.error;
   const detail = error?.details?.find((d) => d?.errorCode)?.errorCode ?? '';
   const code = detail || error?.status || 'unknown';
-  return { ok: false, dead: status === 404 || detail === 'UNREGISTERED', status, code };
+  return { ok: false, dead: status === 404 || detail === 'UNREGISTERED', status, code, wait: waitSec(status, retryAfter) };
 }
 
 export function createFcmSender(account: ServiceAccount, fetchImpl: typeof fetch = fetch, now = () => Date.now()): Sender {
@@ -72,7 +84,7 @@ export function createFcmSender(account: ServiceAccount, fetchImpl: typeof fetch
   }
   return {
     async send({ token, data, highPriority, ttlSeconds }) {
-      if (Buffer.byteLength(JSON.stringify(data)) > MAX_DATA_BYTES) throw new RangeError('Слишком большое уведомление');
+      if (Buffer.byteLength(JSON.stringify(data)) > MAX_DATA_BYTES) return { ok: false, code: 'too_big' };
       const bearer = await accessToken();
       const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.projectId)}/messages:send`;
       const message = { token, data, android: { priority: highPriority ? 'HIGH' : 'NORMAL', ttl: `${Math.round(ttlSeconds)}s` } };
@@ -83,7 +95,7 @@ export function createFcmSender(account: ServiceAccount, fetchImpl: typeof fetch
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (res.status === 401) cached = null;
-      return classify(res.status, await res.json().catch(() => null));
+      return classify(res.status, await res.json().catch(() => null), res.headers.get('retry-after'));
     },
   };
 }

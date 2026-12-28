@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import { saveHeartbeat, readState, readStatus, type HeartbeatRow } from '../repo/state.ts';
-import type { BatchMeta } from '../service/batch.ts';
+import { received, type BatchMeta } from '../service/batch.ts';
 import { pushContacts, pushPayments, pushReadings, pushReceiptSnapshot, type ReceiptBatch } from '../service/billing.ts';
 import { pushCalls } from '../service/calls.ts';
 import { pushDebtSnapshot, type DebtBatch } from '../service/debts.ts';
@@ -15,7 +15,7 @@ const batchOpts = (operationId: string, batchName: string) => ({
   schema: { body: relaxedBatch(batchName) },
 });
 
-/** Приём от агента подключений. Каждая пачка — одна транзакция; плохие записи — в rejected. */
+/** Приём от агента подключений. Пачка — одна транзакция, звонки — частями (service/calls.ts); плохие записи — в rejected. */
 export async function pushRoutes(app: FastifyInstance, ctx: ModuleContext): Promise<void> {
   const refs = [
     ['/integration/units', 'pushUnits', 'UnitBatch', 'units'],
@@ -25,11 +25,11 @@ export async function pushRoutes(app: FastifyInstance, ctx: ModuleContext): Prom
   ] as const;
   for (const [path, op, schema, table] of refs) {
     app.post<{ Body: Batch }>(path, batchOpts(op, schema), async (req) =>
-      inOrg(ctx, req, (db, me) => pushRefs(db, me.orgId, table, req.body)),
+      inOrg(ctx, req, (db, me) => pushRefs(db, me.orgId, table, received(req.body))),
     );
   }
   app.post<{ Body: DebtBatch }>('/integration/debt-snapshots', batchOpts('pushDebtSnapshot', 'DebtSnapshotBatch'), async (req) =>
-    inOrg(ctx, req, (db, me) => pushDebtSnapshot(db, me.orgId, req.body)),
+    inOrg(ctx, req, (db, me) => pushDebtSnapshot(db, me.orgId, received(req.body))),
   );
   const billing = [
     ['/integration/payments', 'pushPayments', 'PaymentBatch', pushPayments],
@@ -37,14 +37,15 @@ export async function pushRoutes(app: FastifyInstance, ctx: ModuleContext): Prom
     ['/integration/contacts', 'pushContacts', 'ContactBatch', pushContacts],
   ] as const;
   for (const [path, op, schema, push] of billing) {
-    app.post<{ Body: Batch }>(path, batchOpts(op, schema), async (req) => inOrg(ctx, req, (db, me) => push(db, me.orgId, req.body)));
+    app.post<{ Body: Batch }>(path, batchOpts(op, schema), async (req) => inOrg(ctx, req, (db, me) => push(db, me.orgId, received(req.body))));
   }
   app.post<{ Body: ReceiptBatch }>('/integration/receipt-snapshots', batchOpts('pushReceiptSnapshot', 'ReceiptSnapshotBatch'), async (req) =>
-    inOrg(ctx, req, (db, me) => pushReceiptSnapshot(db, me.orgId, req.body)),
+    inOrg(ctx, req, (db, me) => pushReceiptSnapshot(db, me.orgId, received(req.body))),
   );
-  app.post<{ Body: Batch }>('/integration/calls', batchOpts('pushCalls', 'CallBatch'), async (req) =>
-    inOrg(ctx, req, (db, me) => pushCalls(db, me.orgId, me.userId, req.body)),
-  );
+  app.post<{ Body: Batch }>('/integration/calls', batchOpts('pushCalls', 'CallBatch'), async (req) => {
+    if (!ctx.pool) throw new Error('База не подключена');
+    return pushCalls(ctx.pool, req.principal!, received(req.body));
+  });
   type Hb = Omit<HeartbeatRow, 'orgId' | 'queryVersion' | 'lastError'> & Partial<Pick<HeartbeatRow, 'queryVersion' | 'lastError'>>;
   const hbOpts = { config: { operationId: 'pushHeartbeat' }, schema: schemaFor('pushHeartbeat') };
   app.post<{ Body: Hb }>('/integration/heartbeat', hbOpts, async (req, reply) => {

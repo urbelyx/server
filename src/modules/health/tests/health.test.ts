@@ -17,6 +17,11 @@ describe('GET /health', () => {
     expect(res.json().status).toBe('degraded');
   });
 
+  it('[5-26] зависшая база не вешает и проверку: ответ degraded за три секунды', async () => {
+    const res = await buildApp({ pingDb: () => new Promise(() => undefined) }).inject('/health');
+    expect(res.json().status).toBe('degraded');
+  });
+
   it('неизвестный адрес — 404 в общем виде ошибки', async () => {
     const res = await buildApp().inject('/nope');
     expect(res.statusCode).toBe(404);

@@ -28,7 +28,7 @@ export async function upsertPayment(db: Queryable, k: RowKey, p: PaymentRow): Pr
      on conflict (org_id, connector, external_id) do update set
        account_external_id = excluded.account_external_id, paid_on = excluded.paid_on, amount = excluded.amount,
        period = excluded.period, channel = excluded.channel, read_at = excluded.read_at, updated_at = now()
-     where excluded.read_at >= cur.read_at
+     where (excluded.read_at >= cur.read_at or cur.read_at > now())
        and (cur.account_external_id, cur.paid_on, cur.amount, cur.period, cur.channel)
          is distinct from (excluded.account_external_id, excluded.paid_on, excluded.amount, excluded.period, excluded.channel)
      returning (xmax = 0) as created`,
@@ -59,7 +59,7 @@ export async function upsertReading(db: Queryable, k: RowKey, r: ReadingRow): Pr
        read_on = excluded.read_on, period = excluded.period, value = excluded.value,
        consumption = excluded.consumption, input_type = excluded.input_type, tariff = excluded.tariff,
        read_at = excluded.read_at, updated_at = now()
-     where excluded.read_at >= cur.read_at
+     where (excluded.read_at >= cur.read_at or cur.read_at > now())
        and (cur.meter_external_id, cur.account_external_id, cur.read_on, cur.period, cur.value, cur.consumption, cur.input_type,
          cur.tariff) is distinct from (excluded.meter_external_id, excluded.account_external_id, excluded.read_on,
          excluded.period, excluded.value, excluded.consumption, excluded.input_type, excluded.tariff)
@@ -92,7 +92,7 @@ export async function upsertContact(db: Queryable, k: RowKey & { fullMark: strin
        full_mark = coalesce(excluded.full_mark, cur.full_mark), read_at = excluded.read_at,
        updated_at = case when (cur.payer_name, cur.payer_deceased, cur.phones, cur.active) is distinct from
          (excluded.payer_name, excluded.payer_deceased, excluded.phones, true) then now() else cur.updated_at end
-     where excluded.read_at >= cur.read_at
+     where excluded.read_at >= cur.read_at or cur.read_at > now()
      returning (xmax = 0) as created,
        (select d from old) is distinct from row(payer_name, payer_deceased, phones, active)::text as changed`,
     [k.orgId, k.connector, c.accountExternalId, c.payerName, JSON.stringify(c.phones), c.phoneKeys, k.fullMark, k.readAt,
@@ -107,7 +107,7 @@ export async function upsertContact(db: Queryable, k: RowKey & { fullMark: strin
 export async function deactivateContacts(db: Queryable, m: { orgId: string; connector: string; mark: string; readAt: string }): Promise<number> {
   const { rowCount } = await db.query(
     `update integration.contacts set active = false, payer_name = null, payer_deceased = false, phones = '[]'::jsonb, phone_keys = '{}', updated_at = now()
-     where org_id = $1 and connector = $2 and active and full_mark is distinct from $3 and read_at <= $4`,
+     where org_id = $1 and connector = $2 and active and full_mark is distinct from $3 and (read_at <= $4 or read_at > now())`,
     [m.orgId, m.connector, m.mark, m.readAt],
   );
   return rowCount ?? 0;

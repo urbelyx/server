@@ -1,7 +1,16 @@
 import type { Operation } from '../../../contract/index.ts';
-import { hasPermission } from './grants.ts';
+import { scopeOf } from './scope.ts';
 
 export type Position = 'worker' | 'master' | 'chief';
+export type StandInKind = 'deputy' | 'acceptance';
+
+/** Именное полномочие: вид из rights/stand-ins.yaml договора и где действует (null — вся организация). */
+export interface HeldPower {
+  serviceId: string | null;
+  kind: string;
+  /** Действует как заместитель начальника: само замещение и переданные вместе с ним полномочия. */
+  asDeputy?: boolean;
+}
 
 /** Кто делает запрос: сотрудник организации. Заполняется при входе (src/http/authenticate.ts). */
 export interface Principal {
@@ -10,6 +19,8 @@ export interface Principal {
   name: string;
   roles: string[];
   memberships: { serviceId: string; serviceName?: string; position: Position }[];
+  /** Действующие именные полномочия сверх ролей. serviceId null — вся организация. */
+  standIns?: HeldPower[];
   /** Логин входа по паролю (для «кто я»). */
   login?: string | null;
   /** Номер входа — чтобы выход закрывал именно его. */
@@ -46,7 +57,7 @@ export function authorize(principal: Principal | null, operation: Operation | un
   if (principal.unverifiedLogin && !WHILE_UNVERIFIED.has(operation.operationId)) {
     return { ok: false, status: 403, code: 'second_factor_required', message: 'Войдите заново с подтверждением на телефоне' };
   }
-  if (!operation.permission || !hasPermission(principal.roles, operation.permission)) {
+  if (!operation.permission || !scopeOf(principal, operation.permission)) {
     return { ok: false, status: 403, code: 'forbidden', message: 'Нет права на действие' };
   }
   return { ok: true };

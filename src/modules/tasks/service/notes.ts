@@ -1,19 +1,26 @@
 import type { PoolClient } from 'pg';
-import { attachToNote } from '../repo/photos.ts';
+import { attachReportPhotos, attachToNote } from '../repo/photos.ts';
 import { conflict, forbidden } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { namesOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
-import { insertNote, notesOf, type NoteRow } from '../repo/notes.ts';
+import { isFormerAssignee } from '../repo/handovers.ts';
+import { insertNote, notesOf, type NoteRow, type NoteSource } from '../repo/notes.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, canView } from './access.ts';
+import { dangersAbout, noticeDanger } from './danger.ts';
 import { notVisible } from './moved.ts';
+import { isOver, lockHouseIfOver, reportDanger } from './report-danger.ts';
 
 const iso = (v: string | Date) => new Date(v).toISOString();
+const isoOrNull = (v: string | null) => (v ? iso(v) : null);
 
 async function named(db: PoolClient, rows: NoteRow[]) {
   const names = await namesOf(db, [...new Set(rows.map((r) => r.authorId).filter((v): v is string => !!v))]);
-  return rows.map((r) => ({ ...r, createdAt: iso(r.createdAt), authorName: r.authorId ? (names.get(r.authorId) ?? null) : null }));
+  return rows.map((r) => ({
+    ...r, createdAt: iso(r.createdAt), performedAt: isoOrNull(r.performedAt), composedAt: isoOrNull(r.composedAt), sentAt: isoOrNull(r.sentAt),
+    authorName: r.authorId ? (names.get(r.authorId) ?? null) : null,
+  }));
 }
 
 export async function listNotes(db: PoolClient, me: Principal, taskId: string) {
@@ -22,17 +29,33 @@ export async function listNotes(db: PoolClient, me: Principal, taskId: string) {
   return { items: await named(db, await notesOf(db, taskId)) };
 }
 
-/** Промежуточный отчёт: статус и версия задачи не меняются, в журнал — только номер записи. */
+/**
+ * Промежуточный отчёт: статус и версия задачи не меняются, в журнал — только номер записи. Пишут, пока задача в работе; об опасности —
+ * и к сданной, закрытой, отменённой: исполнитель там был и видел её, а другого места сказать об этом у него нет.
+ */
 export async function addProgress(db: PoolClient, me: Principal, taskId: string, text: string) {
+  await lockHouseIfOver(db, taskId);
   const task = await repo.getTaskForUpdate(db, taskId);
+  const danger = task !== null && !task.quiet && (await dangersAbout(db, taskId, text, { resident: false })).length > 0;
+  // Задачу передали другой службе, пока работа шла: прежний исполнитель может дописать, что успел сделать.
+  if (task && !allows(me, 'tasks.complete', task) && (task.status !== 'cancelled' || danger) && (await isFormerAssignee(db, taskId, me.userId))) {
+    return keepProgress(db, me, task, text);
+  }
   if (!task || !canView(me, task)) throw await notVisible(db, me, task);
   // Пишет исполнитель (tasks.complete) или проверяющий — мастер, начальник участка (tasks.confirm).
   if (!allows(me, 'tasks.complete', task) && !allows(me, 'tasks.confirm', task)) throw forbidden();
-  if (!['assigned', 'in_progress'].includes(task.status)) {
+  if (!['assigned', 'in_progress'].includes(task.status) && !danger) {
     throw conflict('Отчёт можно добавить только к задаче в работе', 'wrong_status');
   }
+  return keepProgress(db, me, task, text);
+}
+
+async function keepProgress(db: PoolClient, me: Principal, task: repo.Task, text: string) {
+  const taskId = task.id;
   const note = await insertNote(db, { orgId: me.orgId, taskId, authorId: me.userId, kind: 'progress', text });
-  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.note', objectType: 'task', objectId: taskId, details: { noteId: note.id } });
+  // Закрытую заявку никто не увидит: опасность из неё уходит в новую.
+  const danger = isOver(task) ? await reportDanger(db, { orgId: me.orgId, actorId: me.userId }, task, text) : await noticeDanger(db, task, { said: text, source: 'report' }, true);
+  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'tasks.note', objectType: 'task', objectId: taskId, details: { noteId: note.id, ...(danger ?? {}) } });
   return (await named(db, [note]))[0]!;
 }
 
@@ -40,5 +63,19 @@ export async function addProgress(db: PoolClient, me: Principal, taskId: string,
 export async function keepNote(db: PoolClient, me: Principal, taskId: string, kind: 'complete' | 'return', text: string | null | undefined) {
   if (!text || !text.trim()) return;
   const note = await insertNote(db, { orgId: me.orgId, taskId, authorId: me.userId, kind, text });
-  if (kind === 'complete') await attachToNote(db, taskId, note.id);
+  if (kind === 'complete') await attachToNote(db, taskId, note.id, me.userId);
+}
+
+export interface ReportNote extends NoteSource {
+  authorId: string;
+  text: string | null;
+  photoIds: string[];
+}
+
+/** Запись о выполнении из отчёта с телефона: автор — тот, кто делал работу, времена и фото — из отчёта. */
+export async function keepReportNote(db: PoolClient, orgId: string, taskId: string, r: ReportNote): Promise<void> {
+  const text = r.text?.trim() || 'Работа выполнена';
+  const note = await insertNote(db, { orgId, taskId, authorId: r.authorId, kind: 'complete', text, from: r });
+  await attachReportPhotos(db, r.photoIds, note.id);
+  await attachToNote(db, taskId, note.id, r.authorId);
 }

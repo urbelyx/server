@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import type pg from 'pg';
-import { withOrg } from '../db/pool.ts';
+import { withOrgRetry } from '../db/pool.ts';
 import type { Principal } from '../modules/rights/index.ts';
 
 /** Что получают модули с запросами: подключение к базе. Без базы запросы с данными отвечают ошибкой. */
@@ -8,7 +8,10 @@ export interface ModuleContext {
   pool: pg.Pool | null;
 }
 
-/** Выполнить работу от имени организации вошедшего: база видит только её строки. */
+/**
+ * Выполнить работу от имени организации вошедшего: база видит только её строки. Прерванная базой работа повторяется с начала,
+ * поэтому снаружи базы в ней ничего не менять, кроме файла с тем же именем.
+ */
 export async function inOrg<T>(
   ctx: ModuleContext,
   request: FastifyRequest,
@@ -16,5 +19,5 @@ export async function inOrg<T>(
 ): Promise<T> {
   if (!ctx.pool) throw new Error('База не подключена');
   const me = request.principal!;
-  return withOrg(ctx.pool, me.orgId, (db) => fn(db, me));
+  return withOrgRetry(ctx.pool, me.orgId, (db) => fn(db, me));
 }

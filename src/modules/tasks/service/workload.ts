@@ -3,13 +3,15 @@ import { badRequest, forbidden } from '../../../http/errors.ts';
 import { allowsService, type Principal } from '../../rights/index.ts';
 import { absentNow, getService, onDutyNow } from '../../services/index.ts';
 import { workloadOf } from '../repo/workload.ts';
+import { performersOf } from './performers.ts';
 
-/** Кому назначить: сотрудники службы, дежурные первыми, затем меньше открытых задач, затем по имени. */
+/** Кому назначить: исполнители службы, дежурные первыми, затем меньше открытых задач, затем по имени. */
 export async function workload(db: PoolClient, me: Principal, serviceId: string) {
   if (!allowsService(me, 'tasks.assign', serviceId)) throw forbidden();
   if (!(await getService(db, serviceId))) throw badRequest('Служба не найдена');
   const duty = new Set(await onDutyNow(db, serviceId));
-  const rows = await workloadOf(db, serviceId);
+  const performers = await performersOf(db, serviceId);
+  const rows = (await workloadOf(db, serviceId)).filter((r) => performers.has(r.personId));
   const absent = await absentNow(db, rows.map((r) => r.personId));
   const items = rows.map((r) => {
     const kind = absent.get(r.personId);

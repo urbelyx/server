@@ -50,6 +50,11 @@ export async function getPerson(db: Queryable, id: string): Promise<Person | nul
   return rows[0] ?? null;
 }
 
+/** Замок на сотрудника: два изменения ролей идут по очереди. */
+export async function lockPerson(db: Queryable, id: string): Promise<void> {
+  await db.query(`select id from core.people where id = $1 for update`, [id]);
+}
+
 export interface PersonFields {
   name?: string;
   phone?: string | null;
@@ -107,6 +112,21 @@ export async function namesOf(db: Queryable, ids: string[]): Promise<Map<string,
   if (ids.length === 0) return new Map();
   const { rows } = await db.query<{ id: string; name: string }>(`select id, name from core.people where id = any($1::uuid[])`, [ids]);
   return new Map(rows.map((r) => [r.id, r.name]));
+}
+
+/** Запись журнала об отключении: по ней видно и то отключение, после которого человека уже включили снова. */
+export const TURNED_OFF = `j.object_type = 'person' and j.action = 'people.updated'
+  and j.details->'before'->>'active' = 'true' and j.details->'after'->>'active' = 'false'`;
+
+/**
+ * Работает ли человек сейчас и не отключали ли его с начала этой транзакции. Строка придерживается до её конца.
+ * Два запроса: после ожидания база перечитывает только саму строку, журнал остался бы прежним.
+ */
+export async function lockPresence(db: Queryable, id: string): Promise<'working' | 'off'> {
+  const { rows } = await db.query<{ active: boolean }>(`select active from core.people where id = $1 for share`, [id]);
+  if (rows[0] && !rows[0].active) return 'off';
+  const { rowCount } = await db.query(`select 1 from audit.journal j where j.object_id = $1 and ${TURNED_OFF} and j.created_at >= now() limit 1`, [id]);
+  return rowCount ? 'off' : 'working';
 }
 
 export interface StaffRef {

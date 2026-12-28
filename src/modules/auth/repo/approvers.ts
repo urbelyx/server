@@ -19,7 +19,7 @@ export async function approverCandidates(db: Queryable, personId: string): Promi
      where mine.person_id = $1 and p.id <> $1
      union all
      select p.id, p.name, p.roles, null from core.people p
-     where p.active and p.id <> $1 and p.roles && array['admin', 'director']::text[]`,
+     where p.active and p.id <> $1 and p.roles && array['admin', 'personnel']::text[]`,
     [personId],
   );
   return rows;

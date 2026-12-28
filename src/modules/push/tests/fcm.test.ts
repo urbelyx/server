@@ -35,4 +35,19 @@ describe('отправка через FCM', () => {
     expect(msg).toEqual({ token: 'ok-token', data: { type: 'assigned' }, android: { priority: 'HIGH', ttl: '60s' } });
     expect(calls[1]!.url).toBe('https://fcm.googleapis.com/v1/projects/urbelyx-test/messages:send');
   });
+
+  it('что повторять и как скоро — по справке Google; неверное сообщение, чужой проект и лишний размер повтором не исправить', async () => {
+    const wait = async (status: number, headers: Record<string, string> = {}) => {
+      const fake = (async (url: string) => (url.includes('oauth2')
+        ? new Response(JSON.stringify({ access_token: 'at', expires_in: 3600 }))
+        : new Response('{}', { status, headers }))) as unknown as typeof fetch;
+      const r = await createFcmSender(parseServiceAccount(JSON.stringify(key))!, fake).send({ token: 't', data: {}, highPriority: true, ttlSeconds: 60 });
+      return r.wait;
+    };
+    expect(await Promise.all([401, 429, 500, 503].map((s) => wait(s)))).toEqual([10, 60, 10, 10]);
+    expect(await Promise.all([200, 400, 403, 404].map((s) => wait(s)))).toEqual([undefined, undefined, undefined, undefined]);
+    expect(await wait(503, { 'retry-after': '90' })).toBe(90);
+    const big = await createFcmSender(parseServiceAccount(JSON.stringify(key))!).send({ token: 't', data: { body: 'а'.repeat(4000) }, highPriority: true, ttlSeconds: 60 });
+    expect(big).toEqual({ ok: false, code: 'too_big' });
+  });
 });

@@ -7,6 +7,30 @@ export async function ownSections(db: Queryable): Promise<string[] | null> {
   return rows[0]?.s ?? null;
 }
 
+export interface HouseScope {
+  own: string[];
+  /** Разделы, которые о принадлежности дома не говорят («Район 3» — дополнительные квитанции). */
+  ignored: string[];
+  /** Обычные заявки чужих домов — диспетчеру, а не в участок. Выключено, пока владелец не решил. */
+  foreignToDispatcher: boolean;
+}
+
+export async function houseScope(db: Queryable): Promise<HouseScope | null> {
+  const { rows } = await db.query<HouseScope>(
+    `select own_sections as own, ignored_sections as ignored, foreign_to_dispatcher as "foreignToDispatcher" from core.house_scope`);
+  return rows[0] ?? null;
+}
+
+/** Поменять у уже заданных своих разделов: какие не учитывать и включён ли запрет. Нет строки — false. */
+export async function setScopeRules(db: Queryable, orgId: string, r: { ignored?: string[]; foreignToDispatcher?: boolean }): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `update core.house_scope set ignored_sections = coalesce($2, ignored_sections),
+       foreign_to_dispatcher = coalesce($3, foreign_to_dispatcher), updated_at = now() where org_id = $1`,
+    [orgId, r.ignored ?? null, r.foreignToDispatcher ?? null],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
 export async function setOwnSections(db: Queryable, orgId: string, sections: string[] | null): Promise<void> {
   if (!sections) {
     await db.query(`delete from core.house_scope where org_id = $1`, [orgId]);
