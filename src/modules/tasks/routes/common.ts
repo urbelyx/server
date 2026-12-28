@@ -38,7 +38,7 @@ export async function acting<T>(
     const refusal = e instanceof HttpError ? e : fromDbError(e);
     // Отказ откатил транзакцию вместе со словами, поэтому тревога по ним — отдельной.
     if (!words || !refusal || !(await inOrg(ctx, req, (db, me) => keepRefused(db, me, words)))) throw e;
-    throw new HttpError(refusal.status, refusal.code, `${refusal.message}. ${HEARD}`);
+    throw Object.assign(new HttpError(refusal.status, refusal.code, `${refusal.message}. ${HEARD}`), { dangerHeard: true as const });
   }
 }
 

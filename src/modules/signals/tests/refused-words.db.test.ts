@@ -30,9 +30,10 @@ const day = (d: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ye
 const texts = async (id: string) => (await k.sql('select text from core.task_notes where task_id = $1', [id])).rows.map((r) => r.text);
 const called = async (id: string) => { await k.run(); return k.sent.filter((s) => s.data.taskId === id && s.data.signalKind === 'emergency').length; };
 
-async function kept(id: string, r: { status: number; body: { message?: string } }, status: number) {
+async function kept(id: string, r: { status: number; body: { message?: string; dangerHeard?: boolean } }, status: number) {
   expect(r.status).toBe(status);
   expect(r.body.message).toContain(HEARD);
+  expect(r.body.dangerHeard).toBe(true);
   expect((await k.task(id)).emergency).toBe(true);
   expect((await texts(id)).filter((t) => t === GAS)).toHaveLength(1);
 }
@@ -105,6 +106,7 @@ describe.skipIf(!url)('слова из отказа: повтор, закрыт�
     const plain = await post('worker', id, 'wait', { reason: 'material', until: day(31), note: 'Едет дверь' });
     expect(plain).toMatchObject({ status: 403, body: { code: 'wait_too_long' } });
     expect(plain.body.message).not.toContain(HEARD);
+    expect(plain.body).not.toHaveProperty('dangerHeard');
     const alien = await post('stranger', id, 'complete', { note: GAS });
     expect(alien.status).toBe(404);
     expect(alien.body.message).not.toContain(HEARD);

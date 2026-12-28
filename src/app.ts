@@ -100,7 +100,7 @@ const CLIENT_CODES: Record<number, [string, string]> = {
 function addErrorHandlers(app: FastifyInstance) {
   app.setNotFoundHandler((request, reply) => reply.code(404).send(errorBody('not_found', 'Не найдено', request.id)));
   app.setErrorHandler((err: { statusCode?: number }, request, reply) => {
-    if (err instanceof HttpError) return reply.code(err.status).send(errorBody(err.code, err.message, request.id));
+    if (err instanceof HttpError) return reply.code(err.status).send({ ...errorBody(err.code, err.message, request.id), ...(err.dangerHeard && { dangerHeard: true }) });
     const status = err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
     if (status === 500) process.stderr.write(`Ошибка сервера: ${request.method} ${request.routeOptions.url ?? ''} (${request.id}): ${whyFailed(err)}\n`);
     const [code, message] = status === 500 ? ['internal', 'Ошибка сервера'] : (CLIENT_CODES[status] ?? ['bad_request', 'Неверный запрос']);
