@@ -2,6 +2,7 @@
 // начальника или администратора. Подтверждённый телефон получает (один раз) секрет для кодов входа в панель.
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import { brandName } from '../../../brand.ts';
 import type { Queryable } from '../../../db/pool.ts';
 import { conflict, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
@@ -60,7 +61,7 @@ export async function myDevice(db: PoolClient, me: Actor) {
   const d = s?.deviceId ? await repo.deviceById(db, s.deviceId) : null;
   if (!d) {
     const state = required && s?.client === 'android' ? 'none' : 'not_required';
-    return { state, name: null, waitingFor: null, message: state === 'none' ? 'Обновите приложение Urbelyx' : 'Подтверждение телефона не нужно' };
+    return { state, name: null, waitingFor: null, message: state === 'none' ? `Обновите приложение «${brandName()}»` : 'Подтверждение телефона не нужно' };
   }
   if (!d.approvedAt) {
     if (!required) return { state: 'not_required', name: d.name, waitingFor: null, message: 'Подтверждение телефона не нужно' };

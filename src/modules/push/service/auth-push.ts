@@ -1,6 +1,7 @@
 // Уведомления входа: «Вход в панель. Это вы?» — на телефоны самого человека; «Новый телефон ждёт подтверждения» —
 // тем, кто может подтвердить. Тоже из журнала: одна запись — одно уведомление.
 import type pg from 'pg';
+import { brandName } from '../../../brand.ts';
 import { withOrg } from '../../../db/pool.ts';
 import { approversOf } from '../../auth/index.ts';
 import { recentEntries, type RecentEntry } from '../../journal/index.ts';
@@ -23,7 +24,7 @@ function dataFor(e: RecentEntry, sentAt: Date): Record<string, string> {
   }
   if (e.action === 'people.push_test') {
     return { ...base, type: 'push_test', channel: 'device_pending', screen: 'home',
-      title: 'Проверка связи', body: 'Уведомления Urbelyx до вас доходят. Отвечать не нужно', lockText: 'Проверка связи' };
+      title: 'Проверка связи', body: `Уведомления программы «${brandName()}» до вас доходят. Отвечать не нужно`, lockText: 'Проверка связи' };
   }
   return { ...base, type: 'device_pending', channel: 'device_pending', screen: 'devices', deviceId: String(e.details.deviceId ?? ''),
     title: 'Новый телефон ждёт подтверждения', body: 'Откройте, чтобы подтвердить', lockText: 'Подтвердите телефон' };

@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { brandName } from '../../../brand.ts';
 import type { Queryable } from '../../../db/pool.ts';
 import { conflict, HttpError, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
@@ -11,7 +12,6 @@ interface Actor {
   userId: string;
 }
 
-const ISSUER = 'Urbelyx';
 const invalidCode = () => new HttpError(400, 'invalid_code', 'Код не подходит. Проверьте время на телефоне и введите новый код');
 
 /** Обязателен ли второй шаг для этих ролей по настройке организации. */
@@ -32,7 +32,7 @@ export async function startSetup(db: PoolClient, me: Actor) {
   const { rows } = await db.query<{ login: string }>(`select login from auth.credentials where person_id = $1`, [me.userId]);
   const secret = newSecret();
   await repo.setPendingSecret(db, me.userId, sealSecret(secret));
-  return { secret, uri: otpauthUri(secret, rows[0]!.login, ISSUER) };
+  return { secret, uri: otpauthUri(secret, rows[0]!.login, brandName()) };
 }
 
 export async function confirmSetup(db: PoolClient, me: Actor, code: string): Promise<void> {
