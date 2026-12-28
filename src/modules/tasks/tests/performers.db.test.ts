@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
-import { runPush, type Sender } from '../../push/index.ts';
+import { runPushFor, type Sender } from '../../push/index.ts';
 
 let t: TestDb;
+let orgId = '';
 const ids: Record<string, string> = {};
 const call = (who: string, method: string, path: string, body?: unknown) => t.api.call(who, method, path, body);
 let sent: { token: string; data: Record<string, string> }[] = [];
@@ -10,7 +11,7 @@ const sender: Sender = { send: async (m) => (sent.push(m), { ok: true }) };
 /** Кому и что пришло по последним событиям. */
 const pushed = async (type: string) => {
   sent = [];
-  await runPush(t.appPool, sender, { warn: () => undefined });
+  await runPushFor(t.appPool, orgId, sender, { warn: () => undefined });
   return sent.filter((s) => s.data.type === type).map((s) => s.token.split('-')[0]).sort();
 };
 
@@ -31,7 +32,7 @@ const shift = (serviceId: string, personId: string) =>
 beforeAll(async () => {
   if (!url) return;
   t = await setupDb();
-  await seedOrg(t, 'Тест исполнители');
+  orgId = await seedOrg(t, 'Тест исполнители');
   ids.svc = await service('ЖЭУ ручная', 'manual');
   ids.duty = await service('ЖЭУ дежурная', 'on_duty');
   ids.empty = await service('ЖЭУ без начальника', 'manual');

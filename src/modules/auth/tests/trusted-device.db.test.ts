@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PASSWORD, seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
-import { runPush, type Sender } from '../../push/index.ts';
+import { runPushFor, type Sender } from '../../push/index.ts';
 import { codeAt, stepAt } from '../service/totp.ts';
 
 let t: TestDb;
+let orgId = '';
 const ids: Record<string, string> = {};
 const s: Record<string, string> = {};
 const DEVICE = 'device-0123456789abcdef';
@@ -14,7 +15,7 @@ const web = (name: string) => t.api.raw('POST', '/auth/login', { login: t.api.lo
 beforeAll(async () => {
   if (!url) return;
   t = await setupDb();
-  await seedOrg(t, 'Тест доверенный телефон');
+  orgId = await seedOrg(t, 'Тест доверенный телефон');
   ids.d = (await t.api.call('admin', 'POST', '/people', { name: 'Тест Диспетчер', roles: ['dispatcher'] })).body.id;
   ids.e = (await t.api.call('admin', 'POST', '/people', { name: 'Тест Второй', roles: ['dispatcher'] })).body.id;
   await t.api.enroll('admin', ids.d, 'd');
@@ -66,11 +67,11 @@ describe.skipIf(!url)('уведомления входа', () => {
     const sender: Sender = { send: async (m) => (sent.push(m), { ok: true }) };
     expect((await t.api.raw('PUT', '/me/device', { provider: 'fcm', token: 'phone-token-aaaaaaaaaaaaaaaa' }, s.phone)).status).toBe(204);
     expect((await t.api.call('admin', 'PUT', '/me/device', { provider: 'fcm', token: 'admin-token-aaaaaaaaaaaaaaaa' })).status).toBe(204);
-    await runPush(t.appPool, sender, { warn: () => undefined });
+    await runPushFor(t.appPool, orgId, sender, { warn: () => undefined });
     sent.length = 0;
     await web('d');
     await phone('e', 'device-e-0123456789abcdef');
-    await runPush(t.appPool, sender, { warn: () => undefined });
+    await runPushFor(t.appPool, orgId, sender, { warn: () => undefined });
     expect(sent).toContainEqual(expect.objectContaining({ token: 'phone-token-aaaaaaaaaaaaaaaa', data: expect.objectContaining({ type: 'login_request', lockText: 'Вход в панель' }) }));
     expect(sent).toContainEqual(expect.objectContaining({ token: 'admin-token-aaaaaaaaaaaaaaaa', data: expect.objectContaining({ type: 'device_pending' }) }));
     expect(JSON.stringify(sent)).not.toMatch(/127\.0\.0\.1/);

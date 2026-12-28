@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { runPush } from '../../push/index.ts';
+import { runPushFor } from '../../push/index.ts';
 import { url } from '../../../testing/db.ts';
 import { Kit } from './kit.ts';
 
@@ -149,7 +149,7 @@ describe.skipIf(!url)('одно событие — одно уведомлени
     const types: string[] = [];
     const push = async () => {
       types.length = 0;
-      await runPush(k.t.appPool, { send: async (m) => (types.push(m.data.type!), { ok: true }) }, { warn: () => undefined });
+      await runPushFor(k.t.appPool, k.orgId, { send: async (m) => (types.push(m.data.type!), { ok: true }) }, { warn: () => undefined });
       return types;
     };
     await push();
