@@ -6,13 +6,15 @@ import {
   type Source,
 } from '../../dangers/index.ts';
 import {
-  ABOUT_PEOPLE, detectHazards, HAZARD_ORDER, joinedMentions, newMentions, saidDangers, saidMentions, saysNews, worsens, worseWithoutName, type HazardKind, type Mention,
+  ABOUT_PEOPLE, apart, detectHazards, HAZARD_ORDER, joinedMentions, newMentions, saidDangers, saidMentions, samePlace, saysNews, whereIs, worsens, worseWithoutName,
+  type HazardKind, type Mention,
 } from '../../hazard/index.ts';
 import { allowsService, type Principal } from '../../rights/index.ts';
 import { dangerState, earlierWords, everNamed, lockSubject, lockTasks, markDanger, neighbours, recentWords, setHazard } from '../repo/dangers.ts';
 import { emergencyActive } from '../repo/emergency.ts';
-import { getTaskForUpdate, type Task } from '../repo/tasks.ts';
+import { getTask, getTaskForUpdate, type Task } from '../repo/tasks.ts';
 import { closeDispatch } from './dispatch.ts';
+import { wasHeard } from './heard.ts';
 import { rematch, waitsCheck } from './outage-move.ts';
 import { dropWaits } from './wait-end.ts';
 
@@ -128,7 +130,7 @@ async function knownInAlarm(db: PoolClient, task: Task, fresh: string[]): Promis
  * Версия задачи растёт: по старой карточке её не примут и не закроют (keepVersion — для записи исполнителя, она версию не меняет).
  */
 export async function noticeDanger(db: PoolClient, task: Task, next: Words, keepVersion = false): Promise<Danger | null> {
-  if (task.quiet) return null;
+  if (task.quiet || wasHeard(next.said ?? next.description)) return null;
   const said = next.said?.trim() ? next.said : null;
   const heard = { recent: said ? await recentWords(db, task.id, said, next.source === 'resident') : [], earlier: said ? await earlierWords(db, task.id) : [], open: await openKinds(db, task.id) };
   const saying = sayingOf(task, next, await knownOf(db, task, next.near), heard);
@@ -209,18 +211,42 @@ export async function ensureNoEmergency(db: PoolClient, taskId: string): Promise
 const beside = async (db: PoolClient, task: Task) =>
   (task.emergencyGroup ? await placedOf(db, { subject: task.emergencyGroup }) : []).filter((d) => d.taskId !== task.id && d.open);
 
+/** Что названо в причине закрытия; null — о людях или «стало хуже»: это новость, даже если о такой опасности уже знают. */
+async function closingMentions(db: PoolClient, task: Task, text: string): Promise<Mention[] | null> {
+  const said = [...saidMentions(text, await knownOf(db, task)), ...joinedMentions(await recentWords(db, task.id, text, false), text)];
+  if (!said.length) return said;
+  return worsens(text) || said.some((m) => ABOUT_PEOPLE.includes(m.kind)) ? null : said;
+}
+
 /**
- * Причина или запись, с которой заявку закрывают, сама называет опасность — отказ с объяснением: сигнал о закрытой заявке не откроется,
- * а пометить и закрыть нельзя. Опасность, которую уже несут другие открытые заявки той же аварии («дубль, о газе есть заявка»), не мешает.
+ * Открытая заявка того же дома, которая уже ведёт всё названное при закрытии в точно том же месте: второй раз людей не зовём.
+ * Место неизвестно или другое, любое сомнение — null.
+ */
+export async function heldElsewhere(db: PoolClient, task: Task, text: string): Promise<{ taskId: string } | null> {
+  const { houseId } = task.address;
+  const said = houseId ? await closingMentions(db, task, text) : null;
+  if (!said?.length) return null;
+  const there = (await placedOf(db, { houseId: houseId! })).filter((d) => d.taskId !== task.id && d.open);
+  const found = said.map((m) => there.find((d) => d.kind === m.kind && samePlace(whereIs(m.place, task.address), d.where)));
+  return found.every((d) => d !== undefined) ? found[0]! : null;
+}
+
+/**
+ * Причина или запись, с которой заявку закрывают, сама называет опасность — отказ: сигнал о закрытой заявке не откроется, а пометить
+ * и закрыть нельзя. Опасность, которую уже несут другие открытые заявки той же аварии («дубль, о газе есть заявка»), не мешает, если
+ * не названо другое место. Слова отказ не теряет: людей зовёт refused-words.ts, кроме случая heldElsewhere.
  */
 export async function ensureNoDangerSaid(db: PoolClient, task: Task, text: string | null | undefined): Promise<void> {
   if (task.quiet || !text?.trim()) return;
-  const said = saidDangers(text, await knownOf(db, task));
-  if (!said.length) return;
+  const said = await closingMentions(db, task, text);
+  if (said?.length === 0) return;
   const near = await beside(db, task);
-  if (said.every((k) => near.some((d) => d.kind === k) && !ABOUT_PEOPLE.includes(k))) return;
-  throw conflict('В тексте названа опасность, заявку так не закрыть. Допишите её в описание заявки: уйдёт сигнал об аварии. '
-    + 'Если опасности уже нет, так и напишите', 'emergency_active');
+  if (said?.every((m) => near.some((d) => d.kind === m.kind && !apart(m.place, d.where)))) return;
+  const held = await heldElsewhere(db, task, text);
+  if (!held) throw conflict('В тексте названа опасность, заявку так не закрыть', 'emergency_active');
+  const { number } = (await getTask(db, held.taskId))!;
+  throw conflict(`Об этой опасности уже есть открытая заявка №${number}, второй раз людей не зовём. Чтобы закрыть эту, напишите причину `
+    + `без описания опасности, например «Повтор заявки №${number}»`, 'emergency_active');
 }
 
 /**

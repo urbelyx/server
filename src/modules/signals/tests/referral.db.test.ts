@@ -60,10 +60,12 @@ describe.skipIf(!url)('передача другой организации и �
     expect(await signalEnded(id)).toBe(false);
   });
 
-  it.each(KINDS)('%s: заметка сама называет опасность — отказ, заявка открыта; «газом не пахнет» не мешает', async (kind, extra) => {
+  it.each(KINDS)('%s: заметка сама называет опасность — отказ, заявка открыта, людей зовём; «газом не пахнет» не мешает', async (kind, extra) => {
     const id = await foreign('Капает кран');
     expect(await refer(id, kind, { ...extra, note: 'Жительница говорит, пахнет газом' })).toBe('emergency_active');
-    expect(await task(id)).toMatchObject({ status: 'new', resolution: null, referral: null });
+    expect(await task(id)).toMatchObject({ status: 'new', resolution: null, referral: null, emergency: true });
+    await k.run();
+    expect((await k.end(id, 'dismiss')).status).toBe(200);
     expect(await refer(id, kind, { ...extra, note: 'Газом не пахнет' })).toBe(200);
   });
 

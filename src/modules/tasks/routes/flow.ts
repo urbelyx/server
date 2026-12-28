@@ -7,6 +7,7 @@ import { history } from '../service/history.ts';
 import { reassign, type ReassignInput } from '../service/reassign.ts';
 import { sendToRepair } from '../service/outage-link.ts';
 import { addProgress, listNotes } from '../service/notes.ts';
+import type { ActionWords } from '../service/refused-words.ts';
 import * as tasks from '../service/tasks.ts';
 import { transfer, type TransferInput } from '../service/transfer.ts';
 import { resumeWait, setWait, type WaitInput } from '../service/waits.ts';
@@ -15,6 +16,9 @@ import { acting, opts } from './common.ts';
 
 type Tid = { taskId: string };
 type V = { expectedVersion?: number };
+
+/** Действие, которое закрывает заявку, и слова к нему. */
+const closing = (taskId: string, said: string | undefined): { words: ActionWords } => ({ words: { about: { taskId }, said, closing: true } });
 
 /** Ход задачи: счётчики, история, закрыть без выезда, передать, вернуть, взять себе. */
 export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
@@ -29,10 +33,10 @@ export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   );
   app.post<{ Params: Tid; Body: { kind: Extract<ResolutionKind, 'consultation' | 'solved_by_phone'>; note: string } & V }>('/tasks/:taskId/resolve', opts('resolveTask'), async (req) =>
     acting(ctx, req, `resolve:${req.params.taskId}`, (db, me) =>
-      actions.resolve(db, me, req.params.taskId, req.body.kind, req.body.note, req.body.expectedVersion)),
+      actions.resolve(db, me, req.params.taskId, req.body.kind, req.body.note, req.body.expectedVersion), closing(req.params.taskId, req.body.note)),
   );
   app.post<{ Params: Tid; Body: ReferralInput }>('/tasks/:taskId/referral', opts('referTask'), async (req) =>
-    acting(ctx, req, `referral:${req.params.taskId}`, (db, me) => refer(db, me, req.params.taskId, req.body)),
+    acting(ctx, req, `referral:${req.params.taskId}`, (db, me) => refer(db, me, req.params.taskId, req.body), closing(req.params.taskId, req.body.note)),
   );
   app.post<{ Params: Tid; Body: TransferInput }>('/tasks/:taskId/transfer', opts('transferTask'), async (req) =>
     acting(ctx, req, `transfer:${req.params.taskId}`, (db, me) => transfer(db, me, req.params.taskId, req.body),

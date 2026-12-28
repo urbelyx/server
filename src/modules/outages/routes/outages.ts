@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import type { Principal } from '../../rights/index.ts';
+import { hear, hearRefused } from '../../tasks/index.ts';
 import type { OutageFull } from '../repo/outages.ts';
 import type { OutageQuery } from '../repo/list.ts';
 import * as actions from '../service/actions.ts';
@@ -47,5 +48,20 @@ export async function outagesRoutes(app: FastifyInstance, ctx: ModuleContext): P
   app.get<{ Params: Oid }>('/outages/:outageId/history', opts('getOutageHistory'), async (req) =>
     inOrg(ctx, req, (db, me) => read.history(db, me, req.params.outageId)));
   app.post<{ Params: Oid; Body: { taskIds: string[]; note?: string; expectedVersion?: number } }>('/outages/:outageId/tasks', opts('linkOutageTasks'), async (req) =>
-    inOrg(ctx, req, (db, me) => linkTasks(db, me, req.params.outageId, req.body.taskIds, req.body.note, req.body.expectedVersion)));
+    link(ctx, req, req.params.outageId, req.body));
+}
+
+/** Причину пишут об одном обращении. Не связали — опасность, названная в ней, всё равно услышана, как при любом отказе. */
+async function link(ctx: ModuleContext, req: FastifyRequest, outageId: string, b: { taskIds: string[]; note?: string; expectedVersion?: number }) {
+  const [taskId, ...others] = new Set(b.taskIds);
+  const words = b.note && taskId && !others.length ? { about: { taskId }, said: b.note, closing: true } : null;
+  // Ключа операции у этого запроса в договоре нет. Повтор узнаём по версии заявки: тот же запрос прислан о той же карточке.
+  const key = `outage-link:${outageId}:${b.expectedVersion}`;
+  try {
+    const out = await inOrg(ctx, req, (db, me) => linkTasks(db, me, outageId, b.taskIds, b.note, b.expectedVersion));
+    const heard = words && !out.items[0]!.linked ? await hear(ctx, req, words, key) : null;
+    return heard ? { items: out.items.map((i) => ({ ...i, message: `${i.message}. ${heard.text}` })) } : out;
+  } catch (e) {
+    throw words ? await hearRefused(ctx, req, e, words, key) : e;
+  }
 }

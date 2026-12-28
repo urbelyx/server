@@ -159,7 +159,11 @@ describe.skipIf(!url)('опасность в причине закрытия', (
     for (const close of Object.values(gone)) {
       const id = await call('Капает кран');
       expect((await close(id, 'Жительница говорит, пахнет газом')).body.code).toBe('emergency_active');
-      expect((await get(id)).status).toBe('new');
+      // Слова отказ не теряет: людей зовём (второй повтор ревью Codex, 28.12). Закрыть можно, когда опасность снял человек.
+      expect(await get(id)).toMatchObject({ status: 'new', emergency: true });
+      expect((await close(id, 'Газом не пахнет, кран закрыли сами')).body.code).toBe('emergency_active');
+      await k.run();
+      expect((await k.end(id, 'dismiss')).status).toBe(200);
       expect((await close(id, 'Газом не пахнет, кран закрыли сами')).status).toBe(200);
     }
     const h = await house();

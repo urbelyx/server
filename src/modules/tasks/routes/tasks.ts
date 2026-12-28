@@ -58,7 +58,8 @@ function actionRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   );
   app.post<{ Params: Tid; Body: { reason: string } & V }>('/tasks/:taskId/cancel', opts('cancelTask'), async (req) =>
     acting(ctx, req, op('cancel', req.params.taskId), (db, me) =>
-      actions.cancel(db, me, req.params.taskId, req.body.reason, req.body.expectedVersion)),
+      actions.cancel(db, me, req.params.taskId, req.body.reason, req.body.expectedVersion),
+      { words: { about: { taskId: req.params.taskId }, said: req.body.reason, closing: true } }),
   );
   type Classify = { workTypeId: string; serviceId?: string } & V;
   app.post<{ Params: Tid; Body: Classify }>('/tasks/:taskId/classify', opts('classifyTask'), async (req) =>

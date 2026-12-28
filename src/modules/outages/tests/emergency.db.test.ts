@@ -54,13 +54,15 @@ describe.skipIf(!url)('по дому идёт авария «много обра
 });
 
 describe.skipIf(!url)('причина связи с отключением', () => {
-  it('в ней названа опасность — не закрывается, в истории отключения её нет; сказано, что опасности нет, — закрывается', async () => {
+  it('в ней названа опасность — не закрывается, людей зовём, в истории отключения её нет; сказано, что опасности нет, — закрывается', async () => {
     const { id } = await recorded('слабый напор холодной воды');
-    expect(await linkBecause(id, 'Житель говорит, что пахнет газом')).toMatchObject({ linked: false, code: 'emergency_active' });
-    expect(await k.task(id)).toMatchObject({ status: 'new', resolution: null });
+    const said = await linkBecause(id, 'Житель говорит, что пахнет газом');
+    expect(said).toMatchObject({ linked: false, code: 'emergency_active' });
+    expect(said.message).toContain('сигнал об аварии отправлен');
+    expect(await k.task(id)).toMatchObject({ status: 'new', resolution: null, emergency: true });
     const { items } = await k.ok('lead', 'GET', `/outages/${water.id}/history`);
     expect(JSON.stringify(items)).not.toContain('пахнет');
-    expect(await linkBecause(id, 'Созвонился: воды нет совсем, газом не пахнет')).toMatchObject({ linked: true });
+    expect(await linkBecause((await recorded('слабый напор холодной воды')).id, 'Созвонился: воды нет совсем, газом не пахнет')).toMatchObject({ linked: true });
   });
 });
 

@@ -52,13 +52,13 @@ export async function linkToOutage(
   const { outageId } = to;
   const task = await lockVisible(db, me, id);
   ensure(me, 'tasks.resolve', task);
+  await ensureNoDangerSaid(db, task, to.note);
   if (task.outage?.link === 'linked' && task.outage.id === outageId) return false;
   checkVersion(task, to.version);
   if (task.quiet) throw conflict('Задача из прошлого — только учёт', 'quiet_task');
   if (task.status !== 'new' && task.status !== 'assigned') throw conflict(`Задача ${statusRu(task.status)} — связать нельзя`, 'bad_status');
   const byHand = await verified(task);
   await ensureNoEmergency(db, id);
-  await ensureNoDangerSaid(db, task, to.note);
   await setLinked(db, id, outageId);
   await settleWait(db, task, { status: 'closed' }, me.userId);
   await closeDispatch(db, me.orgId, me.userId, id, 'outage');

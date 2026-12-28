@@ -8,6 +8,7 @@ import { insertNote } from '../repo/notes.ts';
 import * as repo from '../repo/tasks.ts';
 import { dangersAbout, noticeDanger, type Danger } from './danger.ts';
 import { lockHousesForRecheck } from './emergency.ts';
+import { wasHeard } from './heard.ts';
 import { insertPlanned, resolveService } from './insert.ts';
 import { dueAt } from './rules.ts';
 
@@ -64,7 +65,7 @@ export async function reportDanger(
 ): Promise<Danger | { continuedAs: string } | null> {
   if (!said?.trim()) return null;
   if (!isOver(task)) return noticeDanger(db, task, { said, source: 'report' });
-  if (task.quiet) return null;
+  if (task.quiet || wasHeard(said)) return null;
   const kinds = await dangersAbout(db, task.id, said, { resident: false });
   if (!kinds.length) return null;
   const open = await continuation(db, task.id);
