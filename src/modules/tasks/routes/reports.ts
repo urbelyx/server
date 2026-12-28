@@ -22,7 +22,8 @@ export function reportRoutes(app: FastifyInstance, ctx: ModuleContext): void {
     inOrg(ctx, req, (db, me) => view.listOfTask(db, me, req.params.taskId)),
   );
   app.post<{ Params: Tid; Body: ReportInput }>('/tasks/:taskId/reports', opts('createTaskReport'), async (req, reply) =>
-    reply.code(201).send(await acting(ctx, req, `report:${req.params.taskId}`, (db, me) => create(db, me, req.params.taskId, req.body))),
+    reply.code(201).send(await acting(ctx, req, `report:${req.params.taskId}`, (db, me) => create(db, me, req.params.taskId, req.body),
+      { words: { about: { taskId: req.params.taskId }, said: req.body.text } })),
   );
   app.get<{ Querystring: view.WaitingQuery }>('/task-reports', opts('listReports'), async (req) =>
     inOrg(ctx, req, (db, me) => view.listWaiting(db, me, req.query)),
@@ -60,21 +61,25 @@ function photoRoutes(app: FastifyInstance, ctx: ModuleContext): void {
 function decisionRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   const at = (action: string) => `/task-reports/:reportId/${action}`;
   app.post<{ Params: Rid; Body: ConfirmInput }>(at('confirm'), opts('confirmReport'), async (req) =>
-    acting(ctx, req, `report-confirm:${req.params.reportId}`, (db, me) => confirm(db, me, req.params.reportId, req.body)),
+    acting(ctx, req, `report-confirm:${req.params.reportId}`, (db, me) => confirm(db, me, req.params.reportId, req.body),
+      { words: { about: { reportId: req.params.reportId }, said: req.body.otherWork } }),
   );
   app.post<{ Params: Rid }>(at('take-over'), opts('takeOverReport'), async (req) =>
     acting(ctx, req, `report-take:${req.params.reportId}`, (db, me) => review.takeOver(db, me, req.params.reportId)),
   );
   app.post<{ Params: Rid; Body: { text: string } }>(at('opinion'), opts('addReportOpinion'), async (req) =>
-    acting(ctx, req, `report-opinion:${req.params.reportId}`, (db, me) => review.addOpinion(db, me, req.params.reportId, req.body.text)),
+    acting(ctx, req, `report-opinion:${req.params.reportId}`, (db, me) => review.addOpinion(db, me, req.params.reportId, req.body.text),
+      { words: { about: { reportId: req.params.reportId }, said: req.body.text } }),
   );
   app.post<{ Params: Rid; Body?: { currentWork?: review.CurrentWork } }>(at('accept'), opts('acceptReport'), async (req) =>
     acting(ctx, req, `report-accept:${req.params.reportId}`, (db, me) => review.accept(db, me, req.params.reportId, req.body?.currentWork)),
   );
   app.post<{ Params: Rid; Body: RecheckInput }>(at('recheck'), opts('recheckReport'), async (req) =>
-    acting(ctx, req, `report-recheck:${req.params.reportId}`, (db, me) => recheck(db, me, req.params.reportId, req.body)),
+    acting(ctx, req, `report-recheck:${req.params.reportId}`, (db, me) => recheck(db, me, req.params.reportId, req.body),
+      { words: { about: { reportId: req.params.reportId }, said: req.body.note } }),
   );
   app.post<{ Params: Rid; Body: { reason: string } }>(at('reject'), opts('rejectReport'), async (req) =>
-    acting(ctx, req, `report-reject:${req.params.reportId}`, (db, me) => review.reject(db, me, req.params.reportId, req.body.reason)),
+    acting(ctx, req, `report-reject:${req.params.reportId}`, (db, me) => review.reject(db, me, req.params.reportId, req.body.reason),
+      { words: { about: { reportId: req.params.reportId }, said: req.body.reason } }),
   );
 }

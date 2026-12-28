@@ -55,13 +55,13 @@ export async function setWait(db: PoolClient, me: Principal, id: string, i: Wait
   if (task.quiet) throw conflict('Задача из прошлого — только учёт', 'quiet_task');
   if (task.status !== 'assigned' && task.status !== 'in_progress') throw conflict(`Задача ${statusRu(task.status)} — отложить нельзя`, 'bad_status');
   await ensureNoEmergency(db, id);
-  await checkDay(db, me, task, i.until);
   const note = i.note?.trim() || null;
   // Об опасности сказали вместо причины: слова не теряем, людей зовём, а откладывать такую заявку нельзя.
   if (note && (await dangersAbout(db, id, note, { resident: false })).length) {
     await addProgress(db, me, id, note);
     return (await getTask(db, id))!;
   }
+  await checkDay(db, me, task, i.until);
   const was = task.wait;
   if (was && was.reason === i.reason && was.until === i.until && was.note === note) return task;
   if (was) await endWait(db, id, 'extended', me.userId);

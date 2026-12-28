@@ -16,9 +16,10 @@ const ORPHANED = `(${OPEN} and exists (select 1 from core.people p where p.id = 
  * Ожидание кончилось — ещё столько, сколько служба даёт взять новую заявку: сначала возвращается исполнитель, не пошло — обычный порядок
  * одним новым сигналом. Опасность и остальные сигналы об ожидании не спрашивают. День давно прошёл, а отметка осталась (сбой) — зовём.
  */
-const ON_HOLD = `exists (select 1 from core.task_waits w where w.task_id = t.id and case when w.ended_at is null
-    then w.until >= ($1::timestamptz)::date - 1
-    else w.ended_at > $1::timestamptz - make_interval(mins => coalesce((select v.not_taken_minutes from core.services v where v.id = t.service_id), 30)) end)`;
+export const onHold = (at: string) => `exists (select 1 from core.task_waits w where w.task_id = t.id and case when w.ended_at is null
+    then w.until >= (${at}::timestamptz)::date - 1
+    else w.ended_at > ${at}::timestamptz - make_interval(mins => coalesce((select v.not_taken_minutes from core.services v where v.id = t.service_id), 30)) end)`;
+const ON_HOLD = onHold('$1');
 
 interface Cause {
   /** Причина держится: пока верно, сигнал живёт. */

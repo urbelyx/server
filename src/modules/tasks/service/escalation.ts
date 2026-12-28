@@ -48,7 +48,7 @@ async function runForOrg(pool: pg.Pool, orgId: string, now: Date, batch: number)
   let after: string | null = null;
   for (;;) {
     const last: OpenTask[] = await withOrg(pool, orgId, async (db) => {
-      const tasks = await lockOpenTasks(db, batch, after);
+      const tasks = await lockOpenTasks(db, batch, after, now);
       raised += await raiseBatch(db, orgId, tasks, now);
       return tasks;
     });

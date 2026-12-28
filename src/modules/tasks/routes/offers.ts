@@ -23,7 +23,8 @@ export function offerRoutes(app: FastifyInstance, ctx: ModuleContext): void {
     }
   });
   app.post<{ Params: Tid; Body: { offerId: string; reason: DeclineReason; comment?: string } }>('/tasks/:taskId/offer/decline', opts('declineTaskOffer'), async (req) =>
-    acting(ctx, req, `offer-decline:${req.params.taskId}`, (db, me) => offers.decline(db, me, req.params.taskId, req.body)),
+    acting(ctx, req, `offer-decline:${req.params.taskId}`, (db, me) => offers.decline(db, me, req.params.taskId, req.body),
+      { again: { now: mine }, words: { about: { taskId: req.params.taskId, offerId: req.body.offerId }, said: req.body.comment } }),
   );
   app.put<{ Params: Tid; Body: { complexity: number | null } }>('/tasks/:taskId/complexity', opts('setTaskComplexity'), async (req) =>
     acting(ctx, req, `complexity:${req.params.taskId}`, (db, me) => offers.complexity(db, me, req.params.taskId, req.body.complexity)),

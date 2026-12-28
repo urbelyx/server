@@ -21,7 +21,7 @@ export function handoverRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   app.get('/handovers/services', opts('listHandoverServices'), async (req) => inOrg(ctx, req, (db) => targets(db)));
   app.post<{ Params: { taskId: string }; Body: handover.HandoverInput }>('/tasks/:taskId/handovers', opts('requestHandover'), async (req, reply) =>
     reply.code(201).send(await acting(ctx, req, `handover:${req.params.taskId}`, async (db, me) =>
-      one(db, me, await handover.request(db, me, req.params.taskId, req.body)))),
+      one(db, me, await handover.request(db, me, req.params.taskId, req.body)), { words: { about: { taskId: req.params.taskId }, said: req.body.reason } })),
   );
   app.post<{ Params: Hid }>('/handovers/:handoverId/accept', opts('acceptHandover'), async (req) =>
     acting(ctx, req, `handover-accept:${req.params.handoverId}`, then(req.params.handoverId, handover.accept)),
@@ -31,10 +31,10 @@ export function handoverRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   );
   app.post<{ Params: Hid; Body: { reason: string } }>('/handovers/:handoverId/decline', opts('declineHandover'), async (req) =>
     acting(ctx, req, `handover-decline:${req.params.handoverId}`,
-      then(req.params.handoverId, (db, me, id) => handover.decline(db, me, id, req.body.reason))),
+      then(req.params.handoverId, (db, me, id) => handover.decline(db, me, id, req.body.reason)), { words: { about: { handoverId: req.params.handoverId }, said: req.body.reason } }),
   );
   app.post<{ Params: Hid; Body: { serviceId: string; reason: string } }>('/handovers/:handoverId/settle', opts('settleHandover'), async (req) =>
     acting(ctx, req, `handover-settle:${req.params.handoverId}`,
-      then(req.params.handoverId, (db, me, id) => handover.settle(db, me, id, req.body))),
+      then(req.params.handoverId, (db, me, id) => handover.settle(db, me, id, req.body)), { words: { about: { handoverId: req.params.handoverId }, said: req.body.reason } }),
   );
 }

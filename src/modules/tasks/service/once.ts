@@ -5,13 +5,23 @@ import { findOperation, lockOperation, saveOperation } from '../repo/operation-k
 import { fingerprint } from './fingerprint.ts';
 import { forReplay, forStore } from './replay.ts';
 
-export interface Operation {
+/**
+ * Ответ с адресом, текстом или именами, который к повтору мог стать чужим: вместо него запоминается только keep
+ * (по умолчанию ничего), а повтор получает то, что человеку видно сейчас.
+ */
+export interface Again<T> {
+  keep?: (result: T) => unknown;
+  now: (db: PoolClient, me: Principal, kept: unknown) => Promise<T>;
+}
+
+export interface Operation<T> {
   /** Ключ операции из заголовка; нет ключа — просто выполнить. */
   key: string | undefined;
   /** Действие и его предмет, например `complete:<номер задачи>`. */
   name: string;
   /** Тело запроса: повтор обязан прислать то же самое. */
   body: unknown;
+  again?: Again<T>;
 }
 
 /** Между действием и отпечатком содержимого; в самих названиях действий этого знака нет. */
@@ -23,7 +33,7 @@ const MARK = '#';
  * Ключ от другого сотрудника, для другого действия или с другими данными — отказ.
  * Ответ запоминается в той же транзакции, что и само действие; одновременные повторы идут по очереди.
  */
-export async function once<T>(db: PoolClient, me: Principal, op: Operation, fn: () => Promise<T>): Promise<T> {
+export async function once<T>(db: PoolClient, me: Principal, op: Operation<T>, fn: () => Promise<T>): Promise<T> {
   if (!op.key) return fn();
   await lockOperation(db, me.orgId, op.key);
   const operation = `${op.name}${MARK}${fingerprint(op.body)}`;
@@ -37,9 +47,9 @@ export async function once<T>(db: PoolClient, me: Principal, op: Operation, fn: 
     if (content && prior.operation !== operation) {
       throw conflict('Первая отправка уже принята, а сейчас пришли другие данные. Обновите карточку и проверьте', 'idempotency_key_reused');
     }
-    return (await forReplay(db, me, prior.response)) as T;
+    return op.again ? op.again.now(db, me, prior.response) : ((await forReplay(db, me, prior.response)) as T);
   }
   const result = await fn();
-  await saveOperation(db, me.orgId, op.key, { personId: me.userId, operation, response: forStore(result) });
+  await saveOperation(db, me.orgId, op.key, { personId: me.userId, operation, response: op.again ? (op.again.keep?.(result) ?? null) : forStore(result) });
   return result;
 }

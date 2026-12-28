@@ -28,7 +28,8 @@ export async function tasksRoutes(app: FastifyInstance, ctx: ModuleContext): Pro
     inOrg(ctx, req, (db, me) => tasks.get(db, me, req.params.taskId)),
   );
   app.patch<{ Params: Tid; Body: EditInput }>('/tasks/:taskId', opts('updateTask'), async (req) =>
-    acting(ctx, req, `edit:${req.params.taskId}`, (db, me) => edit(db, me, req.params.taskId, req.body)),
+    acting(ctx, req, `edit:${req.params.taskId}`, (db, me) => edit(db, me, req.params.taskId, req.body),
+      { words: { about: { taskId: req.params.taskId }, description: req.body.description } }),
   );
   actionRoutes(app, ctx);
   flowRoutes(app, ctx);
@@ -50,7 +51,7 @@ function actionRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   );
   app.post<{ Params: Tid; Body: { note?: string; fieldResult?: FieldResult } & V }>('/tasks/:taskId/complete', opts('completeTask'), async (req) =>
     acting(ctx, req, op('complete', req.params.taskId), (db, me) =>
-      finish(db, me, req.params.taskId, req.body ?? {})),
+      finish(db, me, req.params.taskId, req.body ?? {}), { words: { about: { taskId: req.params.taskId }, said: req.body?.note } }),
   );
   app.post<{ Params: Tid; Body?: V }>('/tasks/:taskId/confirm', opts('confirmTask'), async (req) =>
     acting(ctx, req, op('confirm', req.params.taskId), (db, me) => actions.confirm(db, me, req.params.taskId, req.body?.expectedVersion)),

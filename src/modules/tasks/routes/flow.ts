@@ -35,11 +35,12 @@ export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
     acting(ctx, req, `referral:${req.params.taskId}`, (db, me) => refer(db, me, req.params.taskId, req.body)),
   );
   app.post<{ Params: Tid; Body: TransferInput }>('/tasks/:taskId/transfer', opts('transferTask'), async (req) =>
-    acting(ctx, req, `transfer:${req.params.taskId}`, (db, me) => transfer(db, me, req.params.taskId, req.body)),
+    acting(ctx, req, `transfer:${req.params.taskId}`, (db, me) => transfer(db, me, req.params.taskId, req.body),
+      { words: { about: { taskId: req.params.taskId }, said: req.body.reason } }),
   );
   app.post<{ Params: Tid; Body: { reason: string } & V }>('/tasks/:taskId/return', opts('returnTask'), async (req) =>
     acting(ctx, req, `return:${req.params.taskId}`, (db, me) =>
-      actions.returnTask(db, me, req.params.taskId, req.body.reason, req.body.expectedVersion)),
+      actions.returnTask(db, me, req.params.taskId, req.body.reason, req.body.expectedVersion), { words: { about: { taskId: req.params.taskId }, said: req.body.reason } }),
   );
   app.post<{ Params: Tid; Body?: V }>('/tasks/:taskId/take', opts('takeTask'), async (req) =>
     acting(ctx, req, `take:${req.params.taskId}`, (db, me) => actions.take(db, me, req.params.taskId, req.body?.expectedVersion)),
@@ -51,10 +52,12 @@ export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
     inOrg(ctx, req, (db, me) => listNotes(db, me, req.params.taskId)),
   );
   app.post<{ Params: Tid; Body: { text: string } }>('/tasks/:taskId/notes', opts('addTaskNote'), async (req, reply) =>
-    reply.code(201).send(await acting(ctx, req, `note:${req.params.taskId}`, (db, me) => addProgress(db, me, req.params.taskId, req.body.text))),
+    reply.code(201).send(await acting(ctx, req, `note:${req.params.taskId}`, (db, me) => addProgress(db, me, req.params.taskId, req.body.text),
+      { words: { about: { taskId: req.params.taskId }, said: req.body.text } })),
   );
   app.post<{ Params: Tid; Body: WaitInput }>('/tasks/:taskId/wait', opts('setTaskWait'), async (req) =>
-    acting(ctx, req, `wait:${req.params.taskId}`, (db, me) => setWait(db, me, req.params.taskId, req.body)),
+    acting(ctx, req, `wait:${req.params.taskId}`, (db, me) => setWait(db, me, req.params.taskId, req.body),
+      { words: { about: { taskId: req.params.taskId }, said: req.body.note } }),
   );
   app.delete<{ Params: Tid; Querystring: V }>('/tasks/:taskId/wait', opts('endTaskWait'), async (req) =>
     acting(ctx, req, `wait-end:${req.params.taskId}`, (db, me) =>
