@@ -52,7 +52,7 @@ export function authorize(principal: Principal | null, operation: Operation | un
     return { ok: false, status: 403, code: 'password_change_required', message: 'Сначала смените временный пароль' };
   }
   if (principal.waitDevice && !WHILE_DEVICE_PENDING.has(operation.operationId)) {
-    return { ok: false, status: 403, code: 'device_approval_required', message: 'Телефон ждёт подтверждения начальника' };
+    return { ok: false, status: 403, code: 'device_approval_required', message: 'Телефон ждёт подтверждения: его даёт начальник или кадровик' };
   }
   if (principal.unverifiedLogin && !WHILE_UNVERIFIED.has(operation.operationId)) {
     return { ok: false, status: 403, code: 'second_factor_required', message: 'Войдите заново с подтверждением на телефоне' };

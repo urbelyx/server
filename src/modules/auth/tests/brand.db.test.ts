@@ -65,6 +65,6 @@ describe.skipIf(!url)('название «Ядро» в текстах сотр�
   it('вход в панель без подтверждённого телефона', async () => {
     await admin('PATCH', '/settings', { secondFactorRoles: ['dispatcher'] });
     const res = await t.api.raw('POST', '/auth/login', { login: t.api.login('d'), password: PASSWORD, client: 'web' });
-    expect(res.body).toMatchObject({ code: 'trusted_device_required', message: 'Сначала войдите в приложение «Ядро» на телефоне — начальник подтвердит телефон' });
+    expect(res.body).toMatchObject({ code: 'trusted_device_required', message: 'Сначала войдите в приложение «Ядро» на телефоне — его подтвердит начальник или кадровик' });
   });
 });
