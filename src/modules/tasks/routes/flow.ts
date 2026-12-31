@@ -5,7 +5,7 @@ import * as actions from '../service/actions.ts';
 import { history } from '../service/history.ts';
 import { reassign, type ReassignInput } from '../service/reassign.ts';
 import { sendToRepair } from '../service/outage-link.ts';
-import { addProgress, listNotes } from '../service/notes.ts';
+import { addProgress, listNotes, phoneTimes, type NoteInput } from '../service/notes.ts';
 import type { ActionWords } from '../service/refused-words.ts';
 import * as tasks from '../service/tasks.ts';
 import { transfer, type TransferInput } from '../service/transfer.ts';
@@ -51,8 +51,8 @@ export function flowRoutes(app: FastifyInstance, ctx: ModuleContext): void {
   app.get<{ Params: Tid }>('/tasks/:taskId/notes', opts('listTaskNotes'), async (req) =>
     inOrg(ctx, req, (db, me) => listNotes(db, me, req.params.taskId)),
   );
-  app.post<{ Params: Tid; Body: { text: string } }>('/tasks/:taskId/notes', opts('addTaskNote'), async (req, reply) =>
-    reply.code(201).send(await acting(ctx, req, `note:${req.params.taskId}`, (db, me) => addProgress(db, me, req.params.taskId, req.body.text),
+  app.post<{ Params: Tid; Body: NoteInput }>('/tasks/:taskId/notes', opts('addTaskNote'), async (req, reply) =>
+    reply.code(201).send(await acting(ctx, req, `note:${req.params.taskId}`, (db, me) => addProgress(db, me, req.params.taskId, req.body.text, phoneTimes(req.body)),
       { words: { about: { taskId: req.params.taskId }, said: req.body.text } })),
   );
   app.post<{ Params: Tid; Body: WaitInput }>('/tasks/:taskId/wait', opts('setTaskWait'), async (req) =>

@@ -28,6 +28,8 @@ export interface HistoryItem {
   until?: string;
   /** День возврата отложенной заявки. */
   waitUntil?: string;
+  /** Когда сделана запись, если она ждала связи в телефоне. */
+  writtenAt?: string;
 }
 
 /** Ход подбора: кому предлагали, кто отказался. Видят те, кто назначает исполнителя. */
@@ -111,6 +113,7 @@ function toItem(r: JournalRow, people: Map<string, string>, services: Map<string
     ...(short === 'edit' && Array.isArray(d.changes) ? { changes: d.changes as HistoryItem['changes'] } : {}),
     ...dispatchPart(short, d, people),
     ...waitPart(short, d),
+    ...(short === 'note' && str(d.writtenAt) ? { writtenAt: str(d.writtenAt)! } : {}),
   };
 }
 
