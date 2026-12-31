@@ -4,7 +4,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { queueKit, type QueueKit } from '../../../testing/queue-kit.ts';
 import type { Resident } from '../../../testing/resident.ts';
-import { DEFAULT_HOURS } from '../../settings/service/bot-hours.ts';
 import { recoverIncoming } from '../service/incoming.ts';
 import { runUnfinished } from '../service/unfinished.ts';
 
@@ -26,7 +25,7 @@ const later = (p: Resident, ago: string) => q.k.sql(`update channel.dialogs set 
 /** По часам организации сейчас день: проверка не зависит от времени запуска. */
 const noon = async () => {
   const zone = new Date().getUTCHours() - 12;
-  await q.k.sql(`update core.org_settings set bot_hours = $2 where org_id = $1`, [q.k.orgId, JSON.stringify({ ...DEFAULT_HOURS, timezone: `Etc/GMT${zone >= 0 ? '+' : ''}${zone}` })]);
+  await q.k.sql(`update core.org_settings set bot_hours = $2 where org_id = $1`, [q.k.orgId, JSON.stringify({ mode: 'always', timezone: `Etc/GMT${zone >= 0 ? '+' : ''}${zone}`, week: {}, closedDates: [], openDates: [] })]);
 };
 
 describe.skipIf(!url)('передать диспетчеру', () => {
