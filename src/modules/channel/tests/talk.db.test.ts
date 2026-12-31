@@ -15,6 +15,7 @@ let orgId: string;
 let png: Buffer;
 let n = 0;
 let task = '';
+let leakId = '';
 const call = (who: string, method: string, path: string, body?: unknown) => t.api.call(who, method, path, body);
 const ev = (who: string, extra: object, eventId = `t${++n}`) => ({
   eventId, channel: 'max', kind: 'message', chat: { id: `chat-${who}`, kind: 'dialog' }, sender: { id: who, name: 'Тест Житель' },
@@ -58,6 +59,7 @@ beforeAll(async () => {
   await person('disp', ['dispatcher']);
   await person('stranger', ['worker'], [{ serviceId: other, position: 'worker' }]);
   const leak = (await call('admin', 'POST', '/work-types', { code: 'leak', title: 'Течь', dueMinutes: 120 })).body.id;
+  leakId = leak;
   await call('admin', 'PUT', '/integration/topic-codes', { items: [{ connector: 'messenger', topicCode: 'pipe_leak', workTypeId: leak }] });
   const house = { externalId: 'h1', address: { text: 'ул. Выдуманная, 15', street: 'Выдуманная', number: '15' }, active: true };
   await t.api.raw('POST', '/integration/houses', { connector: 'accounting', readAt: new Date().toISOString(), items: [house] }, agent);
@@ -154,6 +156,45 @@ describe.skipIf(!url)('переписка по заявке', () => {
     const { rows } = await t.admin.query(`select action, details from audit.journal where org_id = $1 and action like 'tasks.resident%'`, [orgId]);
     expect(rows.map((r) => r.action)).toContain('tasks.resident_rated');
     expect(JSON.stringify(rows)).not.toContain('течёт');
+  });
+});
+
+describe.skipIf(!url)('слова о заявке без кнопок', () => {
+  /** Заявка другого жителя, сразу в базе: как её подают, проверено выше. */
+  async function linked(who: string, status: 'new' | 'closed'): Promise<{ id: string; number: number }> {
+    const made = (await call('disp', 'POST', '/tasks', { workTypeId: leakId, title: 'Течь', address: { text: 'ул. Выдуманная, 15' } })).body;
+    await t.admin.query(
+      `insert into channel.task_links (task_id, org_id, channel, chat_id, resident_id, number, notified_status)
+       select $1, $2, 'max', $3, r.id, $4, $5 from channel.residents r where r.org_id = $2 and r.external_id = $6`,
+      [made.id, orgId, `chat-${who}`, made.number, status, who]);
+    if (status === 'closed') await t.admin.query(`update core.tasks set status = 'closed', closed_at = now() where id = $1`, [made.id]);
+    return made;
+  }
+  const messages = async (id: string) => (await call('disp', 'GET', `/tasks/${id}/resident-messages`)).body;
+
+  it('просьба отменить доходит до диспетчера, отзыв остаётся у выполненной заявки, новых заявок нет', async () => {
+    await send('r7', { text: 'меню' });
+    await replies();
+    const open = await linked('r7', 'new');
+    await send('r7', { text: 'Отмените заявку, уже сделали сами' });
+    expect(await said()).toContain(`Добавил к заявке №${open.number}`);
+    expect(await messages(open.id)).toMatchObject({ waiting: true, items: [{ from: 'resident', text: 'Отмените заявку, уже сделали сами' }] });
+
+    await send('r8', { text: 'меню' });
+    await replies();
+    const done = await linked('r8', 'closed');
+    await send('r8', { text: 'Всё сделали, спасибо' });
+    expect(await said()).toContain('Записал');
+    expect(await messages(done.id)).toMatchObject({ waiting: false, rating: null });
+    await send('r8', { text: 'Но грязь оставили' });
+    await replies();
+    await send('r8', { text: '4' });
+    expect(await said()).toContain('Спасибо за оценку');
+    expect(await messages(done.id)).toMatchObject({ waiting: true, rating: { score: 4 }, items: [{ text: 'Всё сделали, спасибо' }, { text: 'Но грязь оставили' }] });
+    await t.admin.query(`update core.tasks set closed_at = now() - interval '4 days' where id = $1`, [done.id]);
+    await send('r8', { text: 'пришли, но грязь оставили' });
+    expect(await said()).not.toContain('Записал');
+    expect((await messages(done.id)).items).toHaveLength(2);
   });
 });
 

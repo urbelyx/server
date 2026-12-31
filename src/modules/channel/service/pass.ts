@@ -14,10 +14,13 @@ const REMEMBER = 5;
 const STORY_MAX = 2000;
 const HINT = 'Или нажмите «Передать диспетчеру»: он сам прочитает, что вы написали.';
 
+/** «Или выберите: … Или нажмите …» подряд читается как повтор: остаётся одна подсказка, кнопки те же. */
+const OR_CHOOSE = / Или выберите:$/u;
+
 function withOffer(replies: Reply[]): Reply[] {
   const last = replies.at(-1);
   if (!last || replies.some((r) => r.buttons.some((row) => row.some((b) => b.action === 'pass')))) return replies;
-  return [...replies.slice(0, -1), { text: `${last.text}\n\n${HINT}`, buttons: [...last.buttons, [B.pass]] }];
+  return [...replies.slice(0, -1), { text: `${last.text.replace(OR_CHOOSE, '')}\n\n${HINT}`, buttons: [...last.buttons, [B.pass]] }];
 }
 
 /** Считать неудачи подряд. Понял хоть что-то — счёт заново; просьба позвать человека после неудачи — тоже неудача. */
