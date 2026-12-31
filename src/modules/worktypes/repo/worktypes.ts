@@ -39,6 +39,11 @@ export async function listWorkTypes(db: Queryable): Promise<WorkType[]> {
   return rows;
 }
 
+/** Виды работ, которые можно указать заявке: уведомления — не работа. */
+export async function workTypeTitles(db: Queryable): Promise<{ id: string; title: string }[]> {
+  return (await db.query<{ id: string; title: string }>('select id, title from core.work_types where not notification order by title, id')).rows;
+}
+
 export async function getWorkType(db: Queryable, id: string): Promise<WorkType | null> {
   const { rows } = await db.query<WorkType>(`select ${COLS} from core.work_types where id = $1`, [id]);
   return rows[0] ?? null;

@@ -37,6 +37,16 @@ export async function suggestionForUpdate(db: Queryable, id: string): Promise<Su
   return rows[0] ?? null;
 }
 
+/** Новые заявки за сутки без вида работ, о которых помощник ещё ничего не говорил. */
+export async function unclassifiedAfter(db: Queryable, after: number, limit: number): Promise<{ id: string; number: number; text: string }[]> {
+  const { rows } = await db.query<{ id: string; number: number; text: string }>(
+    `select t.id, t.number::int as number, coalesce(nullif(t.description, ''), t.title) as text from core.tasks t
+     where t.status = 'new' and t.work_type_id is null and t.created_at > now() - interval '24 hours' and t.number > $1
+       and not exists (select 1 from core.task_suggestions s where s.task_id = t.id)
+     order by t.number limit $2`, [after, limit]);
+  return rows;
+}
+
 /** Новая подсказка; null — такая уже была (в том числе отклонённая). */
 export async function insertSuggestion(
   db: Queryable, s: { orgId: string; taskId: string; workTypeId: string; fromWorkTypeId: string | null; reason: string | null; by: string },
