@@ -48,15 +48,27 @@ describe.skipIf(!url)('не на связи и специальности', () =
   });
 });
 
+const mine = async (assigneeId = ids.a) => {
+  const id = (await call('dispatcher', 'POST', '/tasks', { workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Первая, 1' } })).body.id;
+  await call('chief', 'POST', `/tasks/${id}/assign`, { assigneeId });
+  return id as string;
+};
+
 describe.skipIf(!url)('передать задачи и проверить уведомления', () => {
+  it('выбранные: уходят только они; чужая — в skipped; остальные на месте', async () => {
+    const [picked, kept, other] = [await mine(), await mine(), await mine(ids.b)];
+    const r = await call('chief', 'POST', `/people/${ids.a}/tasks/reassign`, { targetId: ids.b, taskIds: [picked, other] });
+    expect(r.status).toBe(200);
+    expect(r.body.moved.map((x: { taskId: string }) => x.taskId)).toEqual([picked]);
+    expect(r.body.skipped).toMatchObject([{ taskId: other, reason: 'Задача уже не у этого сотрудника' }]);
+    expect((await call('chief', 'GET', `/tasks/${picked}`)).body.assigneeId).toBe(ids.b);
+    expect((await call('chief', 'GET', `/tasks/${kept}`)).body.assigneeId).toBe(ids.a);
+    await call('chief', 'POST', `/people/${ids.a}/tasks/reassign`, { targetId: ids.b });
+  });
+
   it('все задачи сотрудника уходят другому; в чужую службу — в skipped с причиной', async () => {
-    const task = async () => {
-      const id = (await call('dispatcher', 'POST', '/tasks', { workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Первая, 1' } })).body.id;
-      await call('chief', 'POST', `/tasks/${id}/assign`, { assigneeId: ids.a });
-      return id as string;
-    };
-    const one = await task();
-    const two = await task();
+    const one = await mine();
+    const two = await mine();
     await call('a', 'POST', `/tasks/${two}/start`);
     const bad = await call('chief', 'POST', `/people/${ids.a}/tasks/reassign`, { targetId: ids.c });
     expect(bad.body.moved).toEqual([]);

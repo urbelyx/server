@@ -15,9 +15,9 @@ interface Row { id: string; number: number | null; assigneeId: string | null; st
 async function candidates(db: PoolClient, personId: string, ids: string[] | undefined): Promise<Row[]> {
   const { rows } = await db.query<Row>(
     `select id, number::int as number, assignee_id as "assigneeId", status from core.tasks
-     where ${ids ? 'id = any($2::uuid[])' : `assignee_id = $1 and status in ('assigned', 'in_progress')`}
+     where ${ids ? 'id = any($1::uuid[])' : `assignee_id = $1 and status in ('assigned', 'in_progress')`}
      order by received_at`,
-    ids ? [personId, ids] : [personId],
+    [ids ?? personId],
   );
   return rows;
 }
