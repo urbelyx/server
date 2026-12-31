@@ -67,7 +67,8 @@ export async function photosOfTask(db: Queryable, taskId: string): Promise<Photo
 export async function takeLoosePhotos(db: Queryable, olderDays: number): Promise<string[]> {
   const { rows } = await db.query<{ id: string }>(
     `delete from channel.photos p where message_id is null and created_at < now() - make_interval(days => $1)
-       and not exists (select 1 from channel.events e where e.channel = p.channel and e.event_id = p.event_id and e.state in ('new', 'held', 'stuck'))
+       and not exists (select 1 from channel.events e where e.channel = p.channel and e.state in ('new', 'held', 'stuck')
+         and (e.event_id = p.event_id or e.payload->'attachments' @> jsonb_build_array(jsonb_build_object('fileId', p.id))))
      returning id`, [olderDays]);
   return rows.map((r) => r.id);
 }

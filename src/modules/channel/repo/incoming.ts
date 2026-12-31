@@ -16,7 +16,8 @@ export const ORDER = 'coalesce(e.sent_at, e.received_at), e.received_at, e.event
 const COLS = `${ID} as id, e.channel, e.event_id as "eventId", e.chat_id as "chatId", e.payload, e.attempts::int as attempts, e.urgent, e.error`;
 
 export type State = 'new' | 'held' | 'done' | 'stuck' | 'closed';
-export type Reason = 'failed' | 'bad_form' | 'crashed';
+/** asked — разбирать нечего: житель сам попросил диспетчера прочитать. */
+export type Reason = 'failed' | 'bad_form' | 'crashed' | 'asked';
 
 export interface Incoming {
   id: string;
@@ -49,6 +50,14 @@ export async function store(db: Queryable, orgId: string, m: NewIncoming): Promi
      on conflict do nothing returning ${ID} as id`,
     [orgId, m.channel, m.eventId, m.chatId, JSON.stringify(m.payload), m.sentAt, m.urgent, m.badForm]);
   return rows[0]?.id ?? null;
+}
+
+/** Рассказ жителя, который он попросил передать диспетчеру: сразу человеку. */
+export async function storeAsked(db: Queryable, orgId: string, m: Omit<NewIncoming, 'badForm'>): Promise<void> {
+  await db.query(
+    `insert into channel.events (org_id, channel, event_id, received_at, chat_id, payload, sent_at, urgent, state, error)
+     values ($1, $2, $3, clock_timestamp(), $4, $5, $6, $7, 'stuck', 'asked')`,
+    [orgId, m.channel, m.eventId, m.chatId, JSON.stringify(m.payload), m.sentAt, m.urgent]);
 }
 
 /** Событие домового чата: в очередь не кладём (слова соседей не храним), записан только номер. false — повтор. */
@@ -134,7 +143,8 @@ export async function wait(db: Queryable, m: Incoming): Promise<void> {
 
 /**
  * Ядро запустилось. Разбор, который прервала остановка, продолжается сразу. То, что разобрать не вышло за последние сутки, пробуем ещё раз:
- * причину могли устранить вместе с новой версией. На чём ядро останавливалось, само больше не трогает.
+ * причину могли устранить вместе с новой версией. На чём ядро останавливалось, само больше не трогает. Что житель
+ * просил передать человеку, — тоже.
  * Пустая причина у stuck — при возврате на прежнюю версию сообщение ушло диспетчеру файлом (infra, deploy/bin/queue-lib.sh): тоже только человеку.
  * Слов в разговоре уже нет, а запись о них осталась — их разобрала прежняя версия ядра, на которую возвращались. Ответ — их номера.
  */
@@ -144,7 +154,7 @@ export async function recover(db: Queryable): Promise<string[]> {
        where state = 'new' and error is null and try_after > clock_timestamp() for update skip locked)`);
   await db.query(
     `update channel.events set state = 'new', attempts = ${TRIES}, try_after = clock_timestamp()
-     where state = 'stuck' and error <> 'crashed' and chat_id is not null and received_at > now() - interval '1 day'`);
+     where state = 'stuck' and error not in ('crashed', 'asked') and chat_id is not null and received_at > now() - interval '1 day'`);
   const { rows } = await db.query<{ id: string }>(
     `update channel.events e set state = 'done', payload = null, try_after = null where e.state = 'held' and not exists (select 1 from channel.dialogs d
        where d.channel = e.channel and d.chat_id = e.chat_id and (d.process_after is not null or cardinality(d.pending) > 0 or cardinality(d.pending_photos) > 0))

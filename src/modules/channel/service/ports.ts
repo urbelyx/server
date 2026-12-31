@@ -10,7 +10,7 @@ import { lateLine, matchOutage, PROGRAM_LINES, verify, type OutageMatch, type Re
 import { giveContacts, NO_PLACE, placeLines, residentWaitWords, taskBriefs, taskFromMessenger, type TaskOutage } from '../../tasks/index.ts';
 import { knownPlaces } from '../repo/known-places.ts';
 import { addLink, markNotified, residentLinks } from '../repo/links.ts';
-import { verifiedPhone } from '../repo/residents.ts';
+import { externalIdOf, verifiedPhone } from '../repo/residents.ts';
 import { dbAccountPorts } from './account-check.ts';
 import { clarify, COMMON_LINE } from './clarify.ts';
 import { dbTalkPorts, photosWithRequest } from './requests.ts';
@@ -20,6 +20,7 @@ import { plainFault } from './outage-talk.ts';
 import { kindTitle, type ProblemKind } from './problem.ts';
 import { clip } from './text.ts';
 import { messengerTopic } from './topic-code.ts';
+import { askPerson } from './unparsed.ts';
 import type { Draft, FoundHouse, OutageAnswer, OutageInfo, Ports } from './types.ts';
 
 export interface DialogRef {
@@ -105,7 +106,7 @@ async function save(db: PoolClient, ref: DialogRef, d: Draft, seq: number, link:
   const known = d.house ? [] : await knownPlaces(db, ref.residentId, settings.residentAccounts);
   const late = ref.writtenAt ? lateLine(new Date(ref.writtenAt), settings.botHours.timezone) : null;
   const taskId = await taskFromMessenger(db, ref.orgId, ref.actorId, {
-    sourceId: `${ref.channel}:${ref.dialogId}:${seq}`, receivedAt: new Date().toISOString(), workTypeId,
+    sourceId: `${ref.channel}:${ref.dialogId}:${seq}`, receivedAt: ref.writtenAt ?? new Date().toISOString(), workTypeId,
     fallbackTitle: kindTitle(d.kind), text: description(d, known, late),
     originalText: d.problem ?? undefined, hazard: d.hazard === 'yes' ? (dangerNow(d.problem ?? '') ?? 'reported') : null, hazardByAi: d.aiHazard,
     address: { houseId: d.house?.houseId ?? null, text: d.house?.text ?? NO_PLACE, premise: d.flat }, applicantPhone: d.phone, ...link,
@@ -163,6 +164,7 @@ export function dbPorts(db: PoolClient, ref: DialogRef): Ports {
     clarify: (number, c) => clarify(db, ref, number, c),
     outage: (kind, houseId) => outageInfo(db, kind, houseId),
     report: (d, seq) => report(db, ref, d, seq),
+    pass: async (story) => askPerson(db, ref.orgId, { channel: ref.channel, chatId: ref.chatId, externalId: await externalIdOf(db, ref.residentId), writtenAt: ref.writtenAt }, story),
     myRequests: () => myRequests(db, ref.residentId),
     readingMeters: async () => (await residentMeters(db, ref.residentId)).map((m) => ({
       id: m.id, label: [m.service, m.serialNumber ? `№${m.serialNumber}` : null, flatText(m.premise)].filter(Boolean).join(', '),

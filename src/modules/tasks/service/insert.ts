@@ -146,6 +146,15 @@ async function delivery(db: PoolClient, p: Planned): Promise<Delivery> {
   return deliveryOf(db, p.service, p.attention);
 }
 
+/** Дольше этого назад — уже не «сейчас». */
+const NOW_MS = 12 * 3_600_000;
+/**
+ * Срок заявки идёт со времени, когда сообщил житель. Но об опасности людей зовут, только пока обращение свежее: слова о газе, которые
+ * дошли или записаны через сутки, — новость этой минуты. Звонки внешней системы идут по своим правилам.
+ */
+const heardAt = (p: Planned, mentions: Mention[]) =>
+  (mentions.length > 0 && p.source.kind !== 'call' && Date.now() - Date.parse(p.receivedAt) > NOW_MS ? new Date().toISOString() : p.receivedAt);
+
 export async function insertPlanned(db: PoolClient, orgId: string, actorId: string | null, planned: Planned): Promise<string> {
   // Дом не указан — пробуем определить по тексту адреса (для «возможной аварии» и карточки дома).
   // Склеенный дом (миграция 0034) ведёт к главному: бот и старые ссылки могут помнить прежний номер.
@@ -156,6 +165,7 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   if (p.outage?.link === 'linked') p.finalStatus = 'closed';
   const d = await delivery(db, p);
   const mentions = mentionsOf(p);
+  p.receivedAt = heardAt(p, mentions);
   const hazard = markOf([...mentions, ...(p.carries?.dangers ?? [])].map((m) => m.kind));
   // Признак опасности — аварийный порядок: заявка в очереди службы, людей зовёт сигнал, подбора нет.
   const dispatch = d.dispatch && !hazard;

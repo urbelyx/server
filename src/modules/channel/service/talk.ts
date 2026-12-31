@@ -36,13 +36,14 @@ export function leaveTalk(state: DialogState): DialogState {
 export function dropStale(given: DialogState): DialogState {
   const state = forgotten(given) ? { ...leaveTalk(given), step: 'idle' as const, draft: null } : given;
   const s = TALK_STEPS.has(state.step) && !live(state.talk?.until) ? leaveTalk(state) : state;
+  if (s.clarify && !live(s.clarify.until)) return dropStale({ ...s, clarify: undefined });
   return s.ask && !live(s.ask.until) ? { ...s, ask: undefined } : s;
 }
 
 /** Следующее сообщение жителя уйдёт в уже поданную заявку — помощник (ИИ) для него не нужен. */
 export function skipsAssistant(state: DialogState): boolean {
   const s = dropStale(state);
-  return TALK_STEPS.has(s.step) || Boolean(s.ask && !s.draft) || s.draft?.number !== undefined;
+  return TALK_STEPS.has(s.step) || Boolean((s.ask || s.clarify) && !s.draft) || s.draft?.number !== undefined;
 }
 
 function enter(state: DialogState, step: Step, number: number, closed = false): DialogState {
@@ -200,7 +201,7 @@ async function stepText(ports: Ports, state: DialogState, raw: string, photos: s
   if (state.step === 'jeu') {
     const p = await parse(ports, raw);
     if (p.houses.length > 0 && !looksLikeProblem(normalize(p.rest))) return showService(ports, state, p.houses);
-    return intent || looksLikeProblem(n) || !/\d/u.test(n) ? null : { state, replies: [TT.serviceHouseUnknown] };
+    return intent || looksLikeProblem(n) || !/\d/u.test(n) ? null : { state, replies: [TT.serviceHouseUnknown], miss: true };
   }
   const number = state.talk!.number;
   if (state.step === 'note') return add(ports, state, number, { kind: 'message', text: raw, photos });
