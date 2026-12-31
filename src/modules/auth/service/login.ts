@@ -49,8 +49,8 @@ const wrong = () => new HttpError(401, 'invalid_credentials', 'Неверный 
 export const wrongCode = () => new HttpError(401, 'invalid_code', 'Код не подходит');
 const locked = () => new HttpError(429, 'locked', 'Вход временно закрыт после неверных попыток. Попробуйте через 15 минут');
 const noDevice = (pending: boolean) => pending
-  ? new HttpError(403, 'device_pending', 'Ваш телефон ждёт подтверждения начальника. После подтверждения войдите снова')
-  : new HttpError(403, 'trusted_device_required', `Сначала войдите в приложение «${brandName()}» на телефоне — начальник подтвердит телефон`);
+  ? new HttpError(403, 'device_pending', 'Ваш телефон ждёт подтверждения: его даёт начальник или кадровик. После подтверждения войдите снова')
+  : new HttpError(403, 'trusted_device_required', `Сначала войдите в приложение «${brandName()}» на телефоне — его подтвердит начальник или кадровик`);
 
 type Who = { orgId: string; personId: string };
 
