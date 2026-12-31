@@ -6,6 +6,7 @@ import { grantsForRoles, hasPermission, powersWith, roleCodes, type HeldPower, t
 import { absentAt, type AbsenceKind } from '../repo/absences.ts';
 import { byRoles, inForce } from '../repo/delegations.ts';
 import * as repo from '../repo/stand-ins.ts';
+import { reasonSeenFor } from './absence-reason.ts';
 import { STAND_IN_KINDS } from './delegations.ts';
 import { getVisible } from './services.ts';
 
@@ -13,8 +14,8 @@ export interface ResponsiblePerson {
   personId: string;
   personName: string;
   available: boolean;
-  /** Почему недоступен: вид отсутствия или offline. Пустой график смен недоступностью не считается. */
-  reason: AbsenceKind | 'offline' | null;
+  /** Почему недоступен: вид отсутствия, offline или absent — тому, кому причина не видна. Пустой график смен недоступностью не считается. */
+  reason: AbsenceKind | 'offline' | 'absent' | null;
   automatic?: boolean;
 }
 
@@ -108,5 +109,8 @@ export async function dispatchersAt(db: Queryable, moment?: string): Promise<{ p
 
 export async function responsible(db: PoolClient, me: Principal, serviceId: string): Promise<DutyChain> {
   await getVisible(db, me, serviceId);
-  return dutyChain(db, serviceId);
+  const chain = await dutyChain(db, serviceId);
+  const seen = await reasonSeenFor(db, me, [...chain.chiefs, ...chain.deputies, ...chain.acceptors].map((p) => p.personId));
+  const shown = (p: ResponsiblePerson): ResponsiblePerson => (p.available || p.reason === 'offline' || seen(p.personId) ? p : { ...p, reason: 'absent' });
+  return { chiefs: chain.chiefs.map(shown), deputies: chain.deputies.map(shown), acceptors: chain.acceptors.map(shown) };
 }

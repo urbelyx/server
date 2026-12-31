@@ -33,6 +33,7 @@ import { noticesRoutes } from './modules/notices/index.ts';
 import { outagesRoutes } from './modules/outages/index.ts';
 import { servicesRoutes } from './modules/services/index.ts';
 import { signalsRoutes } from './modules/signals/index.ts';
+import { connectReasons } from './jobs/absence-reasons.ts';
 import { connectOfferWithdrawal } from './jobs/leaving.ts';
 import { connectShiftMoves } from './jobs/moving.ts';
 import { connectOfferSwitches } from './jobs/offers-off.ts';
@@ -148,6 +149,7 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   connectReportSignals();
   connectOfferWithdrawal();
   connectShiftMoves();
+  connectReasons();
   connectOfferSwitches();
   app.register(signalsRoutes, ctx);
   app.register(dangersRoutes, ctx);
