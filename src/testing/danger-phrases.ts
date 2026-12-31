@@ -1,9 +1,10 @@
 // Обязательные фразы: каждая поднимает тревогу своего вида при любом входе. Ниже — обычные, по которым тревоги нет. Все выдуманы.
-import { BATTERY_BLOWN, PIPE_BLOWN } from './pipe-phrases.ts';
+import { BATTERY_BLOWN, GAS_WHISTLES, PIPE_BLOWN } from './pipe-phrases.ts';
 import type { HazardKind } from '../modules/hazard/index.ts';
 
 export const DANGEROUS: Partial<Record<HazardKind, string[]>> = {
   gas: [
+    ...GAS_WHISTLES,
     'чем-то тухлым несёт из плиты, похоже газ',
     'Запах газа в подъезде усиливается',
     'подозрение на утечку бытового газа, 2 этаж',

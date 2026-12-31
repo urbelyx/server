@@ -5,7 +5,12 @@ import { Words } from './words-near.ts';
 
 type Rule = (w: Words) => boolean;
 
-const gas: Rule = (w) => w.near(['gas'], ['smell'], 8) || (w.has('gassed') && !w.near(['gassed'], ['test', 'sensor'], 3)) || (w.near(['gas'], ['broke'], 3) && w.has('pipe', 'gas') && !w.has('smoke'))
+/** Свистит или шипит кран, труба или шланг, и что-то говорит о газе: рядом плита, труба жёлтая или чем-то пахнет. Запах воды и сырости не в счёт. */
+const gasWhistle = (w: Words): boolean => w.near(['whistles', 'hisses'], ['handle'], 5)
+  && (w.near(['whistles', 'hisses'], ['gasThing'], 4) || w.near(['yellow'], ['handle'], 1)
+    || (w.near(['handle', 'whistles', 'hisses'], ['stinks'], 5) && !w.has('plainSmell') && !w.near(['stinks'], ['water'], 2)));
+
+const gas: Rule = (w) => gasWhistle(w) || w.near(['gas'], ['smell'], 8) || (w.has('gassed') && !w.near(['gassed'], ['test', 'sensor'], 3)) || (w.near(['gas'], ['broke'], 3) && w.has('pipe', 'gas') && !w.has('smoke'))
   || w.near(['gas'], ['fills'], 2) || (w.near(['sensor'], ['gas'], 4) && w.near(['alarmed'], ['gas'], 3) && !w.has('test')) || w.into(['gasFlows'], ['gasThing', 'heater', 'pipe'], 4) && w.near(['gas'], ['gasFlows'], 2) || (w.near(['gas'], ['gasFlows'], 2) && w.has('sick', 'whole', 'heater')) || w.near(['gas'], ['leaks'], 5) || w.near(['gas'], ['overLimit'], 5) || (w.near(['gasThing'], ['smell', 'leaks'], 4) && !w.has('burnt', 'smoke', 'burning', 'handle') && (w.has('gas', 'leaks') || w.near(['smell'], ['gasThing'], 5) && !w.has('structure')))
   || w.nearNo(['gas'], ['shuts'], 4);
 
@@ -55,14 +60,17 @@ const falling: Rule = (w) => {
 const pipeRupture = (w: Words): boolean => (w.near(['ruptured'], ['pipe', 'hot'], 4) || w.near(['blast'], ['pipe', 'hot'], 1))
   && !w.has('benignBoom', 'batteryCell') && !w.near(['ruptured', 'blast'], ['gas', 'gasThing', 'heater'], 2) && !w.near(['chatter'], ['ruptured'], 1);
 
-const burst: Rule = (w) => (pipeRupture(w) && w.near(['ruptured', 'blast'], ['hot'], 6)) || w.near(['hotWater'], ['floods'], 3) || w.near(['hot'], ['strongFlow'], 8) || w.near(['boiling'], ['flows', 'pipe'], 4) || w.near(['boiling', 'hot'], ['hurt'], 6);
+/** Свистит вода или пар — вырвалось под напором. Свистит сам кран, труба или батарея — шум, а не авария. */
+const jet = (w: Words): boolean => w.near(['whistles'], ['escapes'], 2);
+
+const burst: Rule = (w) => (jet(w) && w.has('hot', 'boiling')) || (pipeRupture(w) && w.near(['ruptured', 'blast'], ['hot'], 6)) || w.near(['hotWater'], ['floods'], 3) || w.near(['hot'], ['strongFlow'], 8) || w.near(['boiling'], ['flows', 'pipe'], 4) || w.near(['boiling', 'hot'], ['hurt'], 6);
 
 const flood: Rule = (w) => {
   if (w.near(['strongFlow'], ['test'], 2)) return false;
   if (w.has('sewer')) return w.near(['water'], ['volume'], 5);
   if (w.near(['floods'], ['below'], 3) && !w.near(['floods'], ['burnProducts'], 1)) return true;
   if (w.near(['water'], ['whole'], 4) && !w.has('gone')) return true;
-  return pipeRupture(w) || w.near(['pipe', 'water', 'flows'], ['strongFlow'], 6) || w.near(['water', 'flows'], ['volume'], 6) || w.near(['floodAll'], ['many'], 2) && w.has('pipe', 'strongFlow', 'volume');
+  return pipeRupture(w) || jet(w) || w.near(['pipe', 'water', 'flows'], ['strongFlow'], 6) || w.near(['water', 'flows'], ['volume'], 6) || w.near(['floodAll'], ['many'], 2) && w.has('pipe', 'strongFlow', 'volume');
 };
 
 const lift: Rule = (w) => {
@@ -138,7 +146,7 @@ export function signsIn(text: string): Exclude<HazardKind, 'reported'>[] {
  */
 export function hintsTrouble(text: string): boolean {
   return new Words(text).has(
-    'smell', 'leaks', 'smoke', 'flame', 'burnt', 'spark', 'current', 'bare', 'melts', 'sick', 'dizzy', 'flows', 'strongFlow', 'boiling', 'floods', 'collapse', 'weakFall', 'drops', 'sways',
+    'smell', 'leaks', 'smoke', 'flame', 'burnt', 'spark', 'current', 'bare', 'melts', 'sick', 'dizzy', 'flows', 'strongFlow', 'boiling', 'floods', 'whistles', 'collapse', 'weakFall', 'drops', 'sways',
     'lies', 'unwell', 'hurt', 'cries', 'help', 'stuck', 'trappedIn', 'boom', 'bang', 'damage', 'hole', 'openWide', 'broken', 'threat', 'imminent', 'overhead', 'cover', 'alarmed', 'beaten',
   );
 }
