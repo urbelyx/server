@@ -97,7 +97,7 @@ describe.skipIf(!url)('бот перезапускается', () => {
   it('пока ядро выбирало сообщения: выдача отменяется', async () => {
     await put('chat-w');
     let looked = 0;
-    expect(await pollOutbox(t.appPool, orgId, orgId, 0, 20, () => ++looked > 1)).toEqual([]);
+    expect(await pollOutbox(t.appPool, orgId, orgId, 0, 20, { gone: () => ++looked > 1, stopping: () => false })).toEqual([]);
     expect((await poll()).map((m) => m.text)).toEqual(['chat-w:1']);
   });
 });

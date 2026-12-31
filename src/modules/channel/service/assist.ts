@@ -6,6 +6,7 @@ import type pg from 'pg';
 import type { PoolClient } from 'pg';
 import { withOrg } from '../../../db/pool.ts';
 import { notFound } from '../../../http/errors.ts';
+import { handOver, longPoll, type Caller } from '../../../http/long-poll.ts';
 import { streetsInText } from '../../houses/index.ts';
 import { menuTopics } from '../../reference/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
@@ -84,23 +85,19 @@ export async function assist(db: PoolClient, orgId: string, row: DialogRow, stat
   return { wait: true };
 }
 
-/** Длинный опрос помощника: ждущие запросы со списками ярлыков организации. */
-export async function takeRequests(pool: pg.Pool, orgId: string, waitSec: number, limit: number) {
-  const until = Date.now() + waitSec * 1000;
-  for (;;) {
-    const items = await withOrg(pool, orgId, async (db) => {
-      const rows = await repo.takeWaiting(db, limit);
-      if (rows.length === 0) return [];
-      const references = (await menuTopics(db)).map((t) => ({ code: t.code, title: t.title.slice(0, 160) }));
-      return rows.map((r) => ({
-        id: r.id, purpose: 'resident_text' as const, text: r.text, intents: INTENT_LABELS, problems: PROBLEM_LABELS, references,
-        deadlineAt: new Date(r.deadlineAt).toISOString(),
-      }));
-    });
-    if (items.length > 0 || Date.now() + TICK_MS > until) return items;
-    await new Promise((r) => setTimeout(r, TICK_MS));
-  }
+async function takeDue(db: PoolClient, limit: number) {
+  const rows = await repo.takeWaiting(db, limit);
+  if (rows.length === 0) return [];
+  const references = (await menuTopics(db)).map((t) => ({ code: t.code, title: t.title.slice(0, 160) }));
+  return rows.map((r) => ({
+    id: r.id, purpose: 'resident_text' as const, text: r.text, intents: INTENT_LABELS, problems: PROBLEM_LABELS, references,
+    deadlineAt: new Date(r.deadlineAt).toISOString(),
+  }));
 }
+
+/** Длинный опрос помощника: ждущие запросы со списками ярлыков организации. */
+export const takeRequests = (pool: pg.Pool, orgId: string, waitSec: number, limit: number, caller: Caller) =>
+  longPoll(caller, waitSec, TICK_MS, () => withOrg(pool, orgId, async (db) => handOver(caller, await takeDue(db, limit))));
 
 export interface AiAnswer {
   ok: boolean;
