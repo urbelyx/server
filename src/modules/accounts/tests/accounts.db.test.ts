@@ -25,7 +25,8 @@ beforeAll(async () => {
   ids.worker = (await t.api.call('admin', 'POST', '/people', {
     name: 'Тест Работник', roles: ['worker'], memberships: [{ serviceId: ids.s1, position: 'worker' }],
   })).body.id;
-  for (const w of ['disp', 'chief', 'worker']) await t.api.enroll('admin', ids[w]!, w);
+  ids.boss = (await t.api.call('admin', 'POST', '/people', { name: 'Тест Директор', roles: ['director'] })).body.id;
+  for (const w of ['disp', 'chief', 'worker', 'boss']) await t.api.enroll('admin', ids[w]!, w);
   await push('/integration/houses', { items: [{ externalId: 'h1', address: { text: 'ул. Выдуманная, 1' }, floors: 5, active: true }] });
   await push('/integration/accounts', { items: [
     { externalId: 'a1', number: '900001', houseExternalId: 'h1', premise: '12', active: true },
@@ -97,12 +98,12 @@ describe.skipIf(!url)('карточки', () => {
   });
 
   it('карточка жителя: квитанция, оплаты, приборы с последним показанием, журнал без личных данных', async () => {
-    const r = await as('disp', `/accounts/${ids.a1}`);
+    const r = await as('boss', `/accounts/${ids.a1}`);
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({
       number: '900001', premise: '12', serviceName: 'ЖЭУ-1', payerName: 'Тестов Т. Т.', payerDeceased: false,
       phones: [{ number: '+79000000001', kind: 'mobile', actualizedOn: null }],
-      receipt: { period: '2026-11', toPay: 700.5, charged: 2100.5 }, debt: null, botLink: null,
+      receipt: { period: '2026-11', toPay: 700.5, charged: 2100.5 }, debt: null, botLink: null, hidden: [],
     });
     expect(r.body.payments.map((x: { paidOn: string }) => x.paidOn)).toEqual(['2026-12-03', '2026-11-05']);
     expect(r.body.meters).toEqual([
@@ -114,6 +115,28 @@ describe.skipIf(!url)('карточки', () => {
     expect(j.rows).toEqual([{ details: {} }]);
   });
 
+  it('без прав на деньги: ни одной суммы, но «есть долг» и число месяцев видны', async () => {
+    await push('/integration/debt-snapshots', { cursor: 'd1', fullEnd: true, period: '2026-12', complete: true, items: [
+      { accountExternalId: 'a1', amount: '4321.99', overdueMonths: 3 }, { accountExternalId: 'a2', amount: '99.17', overdueMonths: 0 },
+    ] });
+    ids.a2 = (await t.admin.query(`select id from integration.accounts where org_id = $1 and external_id = 'a2'`, [orgId])).rows[0].id;
+    const card = await as('disp', `/accounts/${ids.a1}`);
+    expect(card.body).toMatchObject({
+      payerName: 'Тестов Т. Т.', debt: { amount: null, months: 3 }, receipt: null, payments: [], hidden: ['debt', 'charges', 'payments', 'receipts'],
+    });
+    expect(card.body.meters).toHaveLength(2);
+    expect((await as('disp', `/accounts/${ids.a2}`)).body.debt).toBeNull();
+    const house = await as('disp', `/houses/${ids.h1}/card`);
+    expect(house.body.debtors).toEqual({ accounts: 1, amount: null });
+    expect(JSON.stringify([card.body, house.body])).not.toMatch(/4321|99\.17|700\.5|2100|1500|700\.1/);
+
+    const full = await as('boss', `/accounts/${ids.a1}`);
+    expect(full.body).toMatchObject({ debt: { amount: 4321.99, months: 3 }, receipt: { toPay: 700.5 }, hidden: [] });
+    expect((await as('boss', `/houses/${ids.h1}/card`)).body.debtors).toEqual({ accounts: 1, amount: 4321.99 });
+  });
+});
+
+describe.skipIf(!url)('карточка дома и охват', () => {
   it('карточка дома без личных данных', async () => {
     const r = await as('disp', `/houses/${ids.h1}/card`);
     expect(r.body).toMatchObject({ id: ids.h1, serviceName: 'ЖЭУ-1', floors: 5, accounts: 2, metersOverdue: 1, openTasks: 0, tasks: [] });

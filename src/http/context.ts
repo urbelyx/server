@@ -6,6 +6,8 @@ import type { Principal } from '../modules/rights/index.ts';
 /** Что получают модули с запросами: подключение к базе. Без базы запросы с данными отвечают ошибкой. */
 export interface ModuleContext {
   pool: pg.Pool | null;
+  /** Ядро останавливается: запросы, которые ждут работы для бота и помощника, отвечают сразу. */
+  stopping?: AbortSignal;
 }
 
 /**
@@ -19,5 +21,9 @@ export async function inOrg<T>(
 ): Promise<T> {
   if (!ctx.pool) throw new Error('База не подключена');
   const me = request.principal!;
-  return withOrgRetry(ctx.pool, me.orgId, (db) => fn(db, me));
+  return withOrgRetry(ctx.pool, me.orgId, async (db) => {
+    // Сумму долга из задачи отдаёт сама база (FIELD_WORK_JSON), и только после этой отметки: забыли её — сумма скрыта, а не видна.
+    if (request.seesDebts) await db.query(`select set_config('app.sees_debts', 'yes', true)`);
+    return fn(db, me);
+  });
 }

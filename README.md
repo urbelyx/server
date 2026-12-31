@@ -26,6 +26,7 @@
 | `src/cli/org.ts` | `npm run org -- create --name … --admin-name … --admin-login …` и `npm run org -- list` |
 | `src/cli/agent-key.ts` | Выдать или отозвать ключ агента или бота мессенджера (`npm run agent-key -- issue <orgId> <название> [agent\|messenger]`) |
 | `src/cli/reference.ts` | Загрузить справку бота из файла (`npm run reference -- import <orgId> <файл.json>`) |
+| `src/shutdown.ts` | Остановка (`SIGTERM`, обновление): ожидание бота и помощника прерывается (`src/http/long-poll.ts`), начатые запросы, разбор сообщений и проверки доводятся до конца, база закрывается последней. Предел — 8 секунд: Docker через 10 убивает. Не уложилось — код 1 и строка в журнале, на чём; недоделанное база отменяет, и оно повторяется после запуска |
 | `src/jobs` | Фоновые проверки раз в минуту (сейчас — подъём задач) |
 | `src/modules/journal` | Журнал действий: только дозапись |
 | `src/modules/health` | `GET /health` |

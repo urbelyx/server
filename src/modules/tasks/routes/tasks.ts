@@ -13,6 +13,7 @@ import { offerRoutes } from './offers.ts';
 import { partnerRoutes } from './partners.ts';
 import { photoRoutes } from './photos.ts';
 import { reportRoutes } from './reports.ts';
+import { splitRoutes } from './split.ts';
 import { suggestionRoutes } from './suggestions.ts';
 
 type Tid = { taskId: string };
@@ -39,6 +40,7 @@ export async function tasksRoutes(app: FastifyInstance, ctx: ModuleContext): Pro
   offerRoutes(app, ctx);
   photoRoutes(app, ctx);
   reportRoutes(app, ctx);
+  splitRoutes(app, ctx);
   suggestionRoutes(app, ctx);
 }
 

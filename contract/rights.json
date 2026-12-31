@@ -1,5 +1,5 @@
 {
-  "contract": "0.67.0",
+  "contract": "0.68.0",
   "permissions": [
     {
       "code": "self.view",
@@ -75,7 +75,28 @@
     },
     {
       "code": "debts.view",
-      "title": "Видеть долги по домам и счетам",
+      "title": "Видеть суммы долгов по домам, счетам и заявкам",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "charges.view",
+      "title": "Видеть начисления в карточке жителя",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "payments.view",
+      "title": "Видеть оплаты в карточке жителя",
+      "scopes": [
+        "org"
+      ]
+    },
+    {
+      "code": "receipts.view",
+      "title": "Видеть квитанцию целиком в карточке жителя",
       "scopes": [
         "org"
       ]
@@ -194,7 +215,7 @@
     },
     {
       "code": "accounts.view",
-      "title": "Видеть карточку жителя (лицевой счёт, плательщик, телефоны, долг, оплаты, приборы) и карточку дома",
+      "title": "Видеть карточку жителя (лицевой счёт, плательщик, телефоны, есть ли долг, приборы) и карточку дома",
       "scopes": [
         "service",
         "org"
@@ -459,6 +480,18 @@
         },
         {
           "permission": "debts.view",
+          "scope": "org"
+        },
+        {
+          "permission": "charges.view",
+          "scope": "org"
+        },
+        {
+          "permission": "payments.view",
+          "scope": "org"
+        },
+        {
+          "permission": "receipts.view",
           "scope": "org"
         },
         {
@@ -1505,6 +1538,13 @@
       "public": false
     },
     {
+      "operationId": "splitTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/split",
+      "permission": "tasks.create",
+      "public": false
+    },
+    {
       "operationId": "requestHandover",
       "method": "POST",
       "path": "/tasks/{taskId}/handovers",
@@ -1593,6 +1633,13 @@
       "method": "POST",
       "path": "/tasks/{taskId}/offer/decline",
       "permission": "tasks.complete",
+      "public": false
+    },
+    {
+      "operationId": "setTaskOfferNote",
+      "method": "PUT",
+      "path": "/tasks/{taskId}/offer-note",
+      "permission": "tasks.assign",
       "public": false
     },
     {

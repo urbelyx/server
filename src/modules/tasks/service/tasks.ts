@@ -9,6 +9,7 @@ import * as repo from '../repo/tasks.ts';
 import { allows, canView, listScope } from './access.ts';
 import { notVisible } from './moved.ts';
 import { insertPlanned, placeFor, refuseArea } from './insert.ts';
+import { cleanNote } from './offer-note.ts';
 import { dueAt } from './rules.ts';
 
 export interface TaskInput {
@@ -20,6 +21,8 @@ export interface TaskInput {
   serviceId?: string;
   /** Когда житель сообщил, если не сейчас. */
   receivedAt?: string;
+  /** Слова для тех, кто заявку ещё не принял. */
+  offerNote?: string;
 }
 
 const OLDEST_MS = 31 * 24 * 3_600_000;
@@ -34,6 +37,7 @@ function reportedAt(given: string | undefined): Date {
 
 export async function create(db: PoolClient, me: Principal, input: TaskInput): Promise<repo.Task> {
   const at = reportedAt(input.receivedAt);
+  const offerNote = cleanNote(input.offerNote);
   const wt = await getWorkType(db, input.workTypeId);
   if (!wt) throw badRequest('Вид работ не найден');
   if (input.address.houseId && !(await houseExists(db, input.address.houseId))) throw badRequest('Дом не найден');
@@ -43,7 +47,7 @@ export async function create(db: PoolClient, me: Principal, input: TaskInput): P
   const id = await insertPlanned(db, me.orgId, me.userId, {
     workTypeId: wt.id, service, title: input.title, description: input.description ?? null, address: input.address,
     applicantPhone: input.applicantPhone ?? null, source: { kind: 'manual', externalId: null },
-    dueAt: dueAt(at, wt.dueMinutes), receivedAt: at.toISOString(), externalDueAt: null, attention,
+    dueAt: dueAt(at, wt.dueMinutes), receivedAt: at.toISOString(), externalDueAt: null, attention, offerNote,
   });
   return (await repo.getTask(db, id))!;
 }

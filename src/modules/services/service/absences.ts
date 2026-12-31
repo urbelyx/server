@@ -6,6 +6,7 @@ import { record } from '../../journal/index.ts';
 import { membershipOf } from '../../people/index.ts';
 import { allowsService, scopeOf, serviceFilter, servicesWith, type Principal } from '../../rights/index.ts';
 import * as repo from '../repo/absences.ts';
+import { reasonSeenFor } from './absence-reason.ts';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -23,7 +24,16 @@ export async function list(db: PoolClient, me: Principal, q: AbsenceQuery) {
   const mine = serviceFilter(me, 'services.view');
   if (q.serviceId && mine && !mine.includes(q.serviceId)) throw forbidden();
   const serviceIds = q.serviceId ? [q.serviceId] : mine;
-  return { items: await repo.listAbsences(db, { from, to, personId: q.personId, serviceIds }) };
+  const items = await repo.listAbsences(db, { from, to, personId: q.personId, serviceIds });
+  const seen = await reasonSeenFor(db, me, items.map((a) => a.personId));
+  return { items: items.map((a) => (seen(a.personId) ? a : withoutReason(a))) };
+}
+
+function withoutReason(a: repo.Absence): Omit<repo.Absence, 'kind' | 'note'> {
+  const out: Partial<repo.Absence> = { ...a };
+  delete out.kind;
+  delete out.note;
+  return out as Omit<repo.Absence, 'kind' | 'note'>;
 }
 
 /** Отмечать отсутствие: охват org — любому, service — сотруднику своей службы. */

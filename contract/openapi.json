@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.67.0",
+    "version": "0.68.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -2387,7 +2387,7 @@
       "patch": {
         "operationId": "updatePerson",
         "summary": "Изменить сотрудника: роли, службы, активность",
-        "description": "Имя и телефон — `people.manage`. Менять роли, службы и активность может только `people.appoint`\nи обязательно с основанием (`reason`), иначе 400 `reason_required`. Себе их не меняет никто: 403 `own_rights`.\nРоли с пометкой `privileged` и сотрудников с ними ведёт только `people.privileged`:\n403 `privileged_role` и `privileged_person`. В журнал пишутся значения до и после.\n",
+        "description": "Имя и телефон — `people.manage`. Менять роли, службы и активность может только `people.appoint`\nи обязательно с основанием (`reason`), иначе 400 `reason_required`. Себе их не меняет никто: 403 `own_rights`.\nРоли с пометкой `privileged` и сотрудников с ними ведёт только `people.privileged`:\n403 `privileged_role` и `privileged_person`. В журнал пишутся значения до и после.\nПеревод из службы, где у сотрудника впереди есть смены, без `removeShifts: true` — 409 `shifts_ahead`.\nГде оформлен (`employerId`) — `people.appoint`, без основания; организация из архива — 409 `employer_archived`.\n",
         "tags": [
           "people"
         ],
@@ -2429,6 +2429,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -3977,7 +3980,7 @@
       "get": {
         "operationId": "listAbsences",
         "summary": "Отсутствия сотрудников за период",
-        "description": "Охват service — сотрудники своих служб, org — все",
+        "description": "Охват service — сотрудники своих служб, org — все. Причина и пояснение видны не всем (см. `Absence`)",
         "tags": [
           "services"
         ],
@@ -5311,6 +5314,65 @@
         }
       }
     },
+    "/tasks/{taskId}/split": {
+      "post": {
+        "operationId": "splitTask",
+        "summary": "Отделить вторую неисправность в свою заявку",
+        "description": "Житель сказал сразу о двух бедах: вторая становится отдельной заявкой с тем же адресом, телефоном и временем обращения и связана\nс первой (`Task.linked`). Срок — по виду работ от времени обращения. Дальше заявки живут сами: у каждой своя служба и свой статус.\nРазделяет только диспетчер (`tasks.create` и `tasks.handover` на всю организацию), иначе 403.\nОбращение остаётся одним: в «возможной аварии» и в числе обращений дома новая заявка не считается. Опасность, о которой по первой\nзаявке уже позвали, второй раз людей не зовёт; о новой опасности в `description` зовут, как обычно.\nЖителю об этом ничего не отправляется, переписка остаётся у первой заявки.\n409: `bad_status` (первая закрыта или отменена), `quiet_task`, `org_work` (работу выдала сама организация), `outage_check` (сначала\nрешение по отключению), `no_address` (адрес не подтверждён), `stale_version`; служба не может вести дом — как в `createTask`.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.create",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskSplit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Новая заявка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/tasks/{taskId}/handovers": {
       "post": {
         "operationId": "requestHandover",
@@ -6025,6 +6087,65 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MyOfferList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/offer-note": {
+      "put": {
+        "operationId": "setTaskOfferNote",
+        "summary": "Написать работнику, что сделать, до того как он примет заявку",
+        "description": "Диспетчер или начальник — пока заявку никто не взял (`new`), иначе 409 `bad_status`: принявший видит её целиком.\nТекст жителя сам сюда не попадает. Телефон или квартира в тексте — 400 `private_in_note`. Ждёт проверки связи\nс отключением — 409 `outage_check`. Названная опасность зовёт людей, как в описании заявки.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.assign",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferNote"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Заявка с новым текстом",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
                 }
               }
             }
@@ -13034,6 +13155,13 @@
             ],
             "description": "Уточнение из справочника тем («Протекает стояк»); текст жителя и оператора сюда не попадает"
           },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Что написал диспетчер для тех, кто ещё не принял (0.63.0); текста жителя здесь нет"
+          },
           "urgency": {
             "$ref": "#/components/schemas/Urgency"
           },
@@ -13110,6 +13238,13 @@
               "null"
             ],
             "description": "Уточнение из справочника тем («Протекает стояк»); текст жителя и оператора сюда не попадает"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Что написал диспетчер для тех, кто ещё не принял (0.63.0); текста жителя здесь нет"
           },
           "urgency": {
             "$ref": "#/components/schemas/Urgency"
@@ -14806,6 +14941,25 @@
           "availability": {
             "$ref": "#/components/schemas/Availability"
           },
+          "employer": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Где сотрудник оформлен (0.66.0); null — в своей организации",
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "specialties": {
             "type": "array",
             "description": "Коды специальностей (`GET /people/specialties`)",
@@ -14856,6 +15010,14 @@
               "type": "string"
             },
             "description": "Коды ролей из справочника прав"
+          },
+          "employerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Где сотрудник оформлен (0.66.0): организация из `GET /partners`, null — в своей организации. Простая отметка:\nна заявки, смены и права не влияет. Меняет только people.appoint\n"
           },
           "memberships": {
             "type": "array",
@@ -14928,8 +15090,20 @@
               "$ref": "#/components/schemas/Membership"
             }
           },
+          "employerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Где сотрудник оформлен (0.66.0): организация из `GET /partners`, null — в своей организации. Простая отметка:\nна заявки, смены и права не влияет. Меняет только people.appoint\n"
+          },
           "active": {
             "type": "boolean"
+          },
+          "removeShifts": {
+            "type": "boolean",
+            "description": "Подтверждение при переводе (0.62.0): смены впереди в службах, из которых сотрудника убирают, убрать,\nидущую закончить сейчас. Отработанные смены остаются в графике всегда.\n"
           },
           "reason": {
             "type": "string",
@@ -15392,6 +15566,10 @@
               },
               "serviceId": {
                 "$ref": "#/components/schemas/Id"
+              },
+              "personName": {
+                "type": "string",
+                "description": "Есть в графике за период у тех, кто вправе видеть сотрудников службы. Нужно для переведённых, их в списке службы уже нет (0.62.0)"
               }
             }
           }
@@ -15891,7 +16069,7 @@
               "string",
               "null"
             ],
-            "description": "Почему недоступен — вид отсутствия или offline («не на связи»)"
+            "description": "Почему недоступен — вид отсутствия или offline («не на связи»). Причину видно не всем (см. `Absence`), остальным absent"
           },
           "automatic": {
             "type": "boolean",
@@ -15940,6 +16118,72 @@
           "other"
         ]
       },
+      "Absence": {
+        "type": "object",
+        "description": "Причину (`kind`) и пояснение (`note`) ядро отдаёт тому, кто ведёт график этого сотрудника (`duty.manage` в его службе\nили во всей организации), и ему самому. Остальным полей нет: известно только, что человек отсутствует и до какого времени.\n",
+        "required": [
+          "id",
+          "personId",
+          "personName",
+          "startsAt",
+          "endsAt",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "personId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AbsenceKind"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "createdBy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AbsenceList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Absence"
+            }
+          }
+        }
+      },
       "AbsenceCreate": {
         "type": "object",
         "required": [
@@ -15968,57 +16212,6 @@
             "type": "string",
             "maxLength": 200,
             "description": "Пояснение без личных подробностей (не диагноз)"
-          }
-        }
-      },
-      "Absence": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/AbsenceCreate"
-          },
-          {
-            "type": "object",
-            "required": [
-              "id",
-              "personName",
-              "createdAt"
-            ],
-            "properties": {
-              "id": {
-                "$ref": "#/components/schemas/Id"
-              },
-              "personName": {
-                "type": "string"
-              },
-              "createdBy": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/Id"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "createdAt": {
-                "type": "string",
-                "format": "date-time"
-              }
-            }
-          }
-        ]
-      },
-      "AbsenceList": {
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Absence"
-            }
           }
         }
       },
@@ -16099,7 +16292,7 @@
           "details": {
             "type": "object",
             "additionalProperties": true,
-            "description": "`deputyIn` — номера служб, где сотрудник сделал это как заместитель начальника. Нет поля — действовал по своим правам.\n"
+            "description": "`deputyIn` — номера служб, где сотрудник сделал это как заместитель начальника. Нет поля — действовал по своим правам.\n`kind` у записей `absences.*` — только тому, кому видна причина отсутствия (см. `Absence`).\n"
           }
         }
       },
@@ -16632,6 +16825,40 @@
         ],
         "description": "Работу делает другая организация, заявка при этом открыта и остаётся у службы; пусто — делаем сами"
       },
+      "LinkedTask": {
+        "type": "object",
+        "description": "Другая заявка из того же обращения. Без адреса, телефона и слов жителя — их видит тот, кто видит саму заявку",
+        "required": [
+          "id",
+          "number",
+          "title",
+          "serviceName",
+          "status",
+          "first"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string",
+            "description": "Вид работ по справочнику"
+          },
+          "serviceName": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus"
+          },
+          "first": {
+            "type": "boolean",
+            "description": "С неё началось обращение; переписка с жителем — у неё"
+          }
+        }
+      },
       "PowerKind": {
         "type": "string",
         "description": "`cutoff` — приостановить (отключить), `restore` — возобновить (подключить)",
@@ -16690,8 +16917,11 @@
             "description": "«Отключить электроэнергию» или «Подключить электроэнергию»"
           },
           "debt": {
-            "type": "number",
-            "description": "Долг на день выдачи"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Долг на день выдачи. Только тому, у кого есть `debts.view`; остальным null — долг есть, если `months` больше нуля"
           },
           "months": {
             "type": "integer"
@@ -17106,6 +17336,13 @@
           "complexity": {
             "$ref": "#/components/schemas/Complexity"
           },
+          "offerNote": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Что диспетчер написал работнику, который заявку ещё не принял (`setTaskOfferNote`)"
+          },
           "complexityManual": {
             "type": "boolean",
             "description": "Сложность этой заявки поправил человек (`PUT /tasks/{taskId}/complexity`); иначе она по виду работ"
@@ -17159,6 +17396,13 @@
           },
           "partnerWork": {
             "$ref": "#/components/schemas/PartnerWorkOrNull"
+          },
+          "linked": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkedTask"
+            },
+            "description": "Другие заявки из того же обращения (`splitTask`)"
           },
           "dueAt": {
             "type": "string",
@@ -17376,6 +17620,12 @@
           }
         }
       },
+      "OfferNoteText": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "Коротко, что сделать: «Капает кран на кухне, нужна прокладка». Видят и те, кто заявку ещё не принял, поэтому телефон и\nномер квартиры ядро не примет: 400 `private_in_note`. Имя жителя ядро не узнает, об этом предупреждает форма (0.63.0)\n"
+      },
       "TaskCreate": {
         "type": "object",
         "required": [
@@ -17407,6 +17657,9 @@
           },
           "serviceId": {
             "$ref": "#/components/schemas/Id"
+          },
+          "offerNote": {
+            "$ref": "#/components/schemas/OfferNoteText"
           },
           "receivedAt": {
             "type": "string",
@@ -17516,7 +17769,12 @@
                   "description": "Сейчас отсутствует (отпуск, больничный, командировка, отгул)"
                 },
                 "absenceKind": {
-                  "$ref": "#/components/schemas/AbsenceKind"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/AbsenceKind"
+                    }
+                  ],
+                  "description": "Только тому, кому видна причина отсутствия (см. `Absence`)"
                 },
                 "offline": {
                   "type": "boolean",
@@ -17589,7 +17847,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\noutage_check (совпало с отключением), outage_off (связь снята: исправили адрес, описание или вид работ),\noutage_link (связь подтверждена), outage_repair (направлена на ремонт),\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\nhandover_request (попросили другую службу), handover_decline (служба отказалась), handover_dispute (нет ответа\nв срок, решает диспетчер), handover_withdraw (просьбу отозвали), handover_keep (диспетчер оставил у прежней службы),\nhandover_close (просьба закрыта вместе с задачей); принятая передача — transfer,\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\nreport_received, report_held, report_confirmed, report_other_work, report_taken, report_opinion, report_accepted,\nreport_rejected, report_recheck (отчёт с телефона, см. `GET /tasks/{taskId}/reports`),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed (не авария),\nemergency_resolved (авария устранена), danger_resolved и danger_dismissed (устранена или снята одна из опасностей, авария идёт),\ndangers_merged (человек решил, что опасность одна), danger_split (что их несколько),\nwait (отложили: причина и день возврата), wait_ended (ожидание кончилось само или нажали «Продолжить»),\npartner_work (работу отдали другой организации, заявка открыта), partner_work_ended (закончила, отказалась или не отвечает)\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\noutage_check (совпало с отключением), outage_off (связь снята: исправили адрес, описание или вид работ),\noutage_link (связь подтверждена), outage_repair (направлена на ремонт),\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\nhandover_request (попросили другую службу), handover_decline (служба отказалась), handover_dispute (нет ответа\nв срок, решает диспетчер), handover_withdraw (просьбу отозвали), handover_keep (диспетчер оставил у прежней службы),\nhandover_close (просьба закрыта вместе с задачей); принятая передача — transfer,\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность), offer_note (написали работнику до принятия),\nreport_received, report_held, report_confirmed, report_other_work, report_taken, report_opinion, report_accepted,\nreport_rejected, report_recheck (отчёт с телефона, см. `GET /tasks/{taskId}/reports`),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed (не авария),\nemergency_resolved (авария устранена), danger_resolved и danger_dismissed (устранена или снята одна из опасностей, авария идёт),\ndangers_merged (человек решил, что опасность одна), danger_split (что их несколько),\nwait (отложили: причина и день возврата), wait_ended (ожидание кончилось само или нажали «Продолжить»),\npartner_work (работу отдали другой организации, заявка открыта), partner_work_ended (закончила, отказалась или не отвечает),\nsplit (вторую неисправность отделили в свою заявку; её номер — в `reason`)\n"
           },
           "actorId": {
             "oneOf": [
@@ -17950,6 +18208,31 @@
             "minLength": 1,
             "maxLength": 2000,
             "description": "Что сказали. Остаётся записью в ходе заявки"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
+          }
+        }
+      },
+      "TaskSplit": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workTypeId",
+          "description"
+        ],
+        "properties": {
+          "workTypeId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "Что именно не так. Слова первой заявки сами не переносятся"
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id"
           },
           "expectedVersion": {
             "$ref": "#/components/schemas/ExpectedVersion"
@@ -18458,6 +18741,25 @@
             "type": "string",
             "maxLength": 300,
             "description": "Пояснение для руководителя и диспетчера"
+          }
+        }
+      },
+      "OfferNote": {
+        "type": "object",
+        "required": [
+          "note"
+        ],
+        "properties": {
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OfferNoteText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null — убрать"
           }
         }
       },
@@ -21142,7 +21444,15 @@
             "type": "string"
           },
           "amount": {
-            "$ref": "#/components/schemas/Money"
+            "description": "Только с правом debts.view, иначе null (0.67.0)",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "months": {
             "type": "integer"
@@ -21158,6 +21468,7 @@
       },
       "CardReceipt": {
         "type": "object",
+        "description": "С правом receipts.view видна целиком. Без него `charged` — только с charges.view, `paid` — только с payments.view,\nостальное null (0.67.0)\n",
         "required": [
           "period",
           "openingBalance",
@@ -21201,7 +21512,14 @@
             ]
           },
           "toPay": {
-            "$ref": "#/components/schemas/Money"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "closingBalance": {
             "oneOf": [
@@ -21429,9 +21747,22 @@
               },
               "payments": {
                 "type": "array",
-                "description": "Последние 12 оплат, новые сверху",
+                "description": "Последние 12 оплат, новые сверху; без права payments.view список пуст (0.67.0)",
                 "items": {
                   "$ref": "#/components/schemas/CardPayment"
+                }
+              },
+              "hidden": {
+                "type": "array",
+                "description": "Что скрыто от вошедшего по правам, чтобы пустое не читалось как «нет» (0.67.0)",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "debt",
+                    "charges",
+                    "payments",
+                    "receipts"
+                  ]
                 }
               },
               "meters": {
@@ -21533,7 +21864,15 @@
                 "type": "integer"
               },
               "amount": {
-                "$ref": "#/components/schemas/Money"
+                "description": "Только с правом debts.view, иначе null (0.67.0)",
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           },
@@ -25654,7 +25993,11 @@
             ]
           },
           "amount": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Только с правом debts.view, иначе null (0.67.0)"
           },
           "months": {
             "type": "integer"

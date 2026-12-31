@@ -23,7 +23,7 @@ import { debtsRoutes } from './modules/debts/index.ts';
 import { healthRoutes } from './modules/health/index.ts';
 import { peopleRoutes } from './modules/people/index.ts';
 import { pushRoutes } from './modules/push/index.ts';
-import { authorize, rightsRoutes, runAs, type Principal } from './modules/rights/index.ts';
+import { authorize, rightsRoutes, runAs, scopeOf, type Principal } from './modules/rights/index.ts';
 import { getOrgSettings, settingsRoutes } from './modules/settings/index.ts';
 import { housesRoutes } from './modules/houses/index.ts';
 import { houseNowRoutes } from './modules/housenow/index.ts';
@@ -33,7 +33,9 @@ import { noticesRoutes } from './modules/notices/index.ts';
 import { outagesRoutes } from './modules/outages/index.ts';
 import { servicesRoutes } from './modules/services/index.ts';
 import { signalsRoutes } from './modules/signals/index.ts';
+import { connectReasons } from './jobs/absence-reasons.ts';
 import { connectOfferWithdrawal } from './jobs/leaving.ts';
+import { connectShiftMoves } from './jobs/moving.ts';
 import { connectOfferSwitches } from './jobs/offers-off.ts';
 import { connectReportSignals } from './jobs/report-signals.ts';
 import { tasksRoutes } from './modules/tasks/index.ts';
@@ -47,6 +49,8 @@ declare module 'fastify' {
   }
   interface FastifyRequest {
     principal: Principal | null;
+    /** Право debts.view: суммы долгов в задачах видны (http/context.ts). */
+    seesDebts: boolean;
   }
 }
 
@@ -70,8 +74,10 @@ const errorBody = (code: string, message: string, requestId: string) => ({ code,
 
 function addAccessHooks(app: FastifyInstance, authenticate: (r: FastifyRequest) => Promise<Principal | null>) {
   app.decorateRequest('principal', null);
+  app.decorateRequest('seesDebts', false);
   app.addHook('onRequest', async (request) => {
     request.principal = await authenticate(request);
+    request.seesDebts = request.principal !== null && scopeOf(request.principal, 'debts.view') === 'org';
   });
   app.addHook('preHandler', async (request, reply) => {
     if (request.is404) return;
@@ -108,9 +114,19 @@ function addErrorHandlers(app: FastifyInstance) {
   });
 }
 
+/** Ядро останавливается. Начатые запросы отвечают и закрывают за собой соединение: свободное, но открытое, держало бы остановку. */
+function stoppingOf(app: FastifyInstance): AbortSignal {
+  const stop = new AbortController();
+  app.addHook('preClose', async () => stop.abort());
+  app.addHook('onSend', async (_request, reply) => {
+    if (stop.signal.aborted) reply.header('connection', 'close');
+  });
+  return stop.signal;
+}
+
 export function buildApp(opts: AppOptions = {}): FastifyInstance {
   const app = Fastify({ logger: false, ajv: { customOptions: { strict: false } }, trustProxy: opts.trustProxy ?? false });
-  const ctx: ModuleContext = { pool: opts.pool ?? null };
+  const ctx: ModuleContext = { pool: opts.pool ?? null, stopping: stoppingOf(app) };
   app.addSchema(contractSchema());
   addJsonParser(app);
   const policy = opts.appVersion ?? policyFromEnv();
@@ -136,6 +152,8 @@ export function buildApp(opts: AppOptions = {}): FastifyInstance {
   app.register(tasksRoutes, ctx);
   connectReportSignals();
   connectOfferWithdrawal();
+  connectShiftMoves();
+  connectReasons();
   connectOfferSwitches();
   app.register(signalsRoutes, ctx);
   app.register(dangersRoutes, ctx);

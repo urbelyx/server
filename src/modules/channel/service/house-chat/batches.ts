@@ -3,6 +3,7 @@ import type pg from 'pg';
 import type { PoolClient } from 'pg';
 import { withOrg } from '../../../../db/pool.ts';
 import { notFound } from '../../../../http/errors.ts';
+import { handOver, longPoll, type Caller } from '../../../../http/long-poll.ts';
 import { getOrgSettings } from '../../../settings/index.ts';
 import { addCall } from '../../repo/ai-budget.ts';
 import * as queue from '../../repo/house-chat-queue.ts';
@@ -62,14 +63,8 @@ async function takeDue(db: PoolClient, orgId: string, limit: number) {
 }
 
 /** Длинный опрос помощника. */
-export async function takeBatches(pool: pg.Pool, orgId: string, waitSec: number, limit: number) {
-  const until = Date.now() + waitSec * 1000;
-  for (;;) {
-    const items = await withOrg(pool, orgId, (db) => takeDue(db, orgId, limit));
-    if (items.length > 0 || Date.now() + TICK_MS > until) return items;
-    await new Promise((r) => setTimeout(r, TICK_MS));
-  }
-}
+export const takeBatches = (pool: pg.Pool, orgId: string, waitSec: number, limit: number, caller: Caller) =>
+  longPoll(caller, waitSec, TICK_MS, () => withOrg(pool, orgId, async (db) => handOver(caller, await takeDue(db, orgId, limit))));
 
 export interface BatchAnswer {
   ok: boolean;

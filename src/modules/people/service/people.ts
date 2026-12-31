@@ -8,12 +8,16 @@ import { record } from '../../journal/index.ts';
 import { allowsService, serviceFilter, type Principal } from '../../rights/index.ts';
 import * as repo from '../repo/people.ts';
 import { changesOf, checkAppointment, checkKnownRoles, ensureMayAppoint, ensureMayManage } from './appoint.ts';
+import { checkEmployer, employersOf, type Employer } from './employer.ts';
 import { leaving } from './leaving.ts';
+import { moving } from './moving.ts';
 
 export interface PersonInput extends repo.PersonFields {
   memberships?: repo.Membership[];
   /** Основание назначения или перевода. */
   reason?: string;
+  /** Перевод: будущие смены в прежних службах убрать. Без этого при таких сменах отказ. */
+  removeShifts?: boolean;
 }
 
 /** С охватом «служба» можно видеть и менять только людей своих служб и ставить их только в свои службы. */
@@ -21,13 +25,14 @@ function checkServices(me: Principal, permission: string, serviceIds: string[]):
   if (serviceIds.some((id) => !allowsService(me, permission, id))) throw forbidden();
 }
 
-export type Person = repo.Person & { hasLogin: boolean; lockedUntil: string | null };
+export type Person = Omit<repo.Person, 'employerId'> & { employer: Employer | null; hasLogin: boolean; lockedUntil: string | null };
 
 async function withLogin(db: PoolClient, list: repo.Person[]): Promise<Person[]> {
   const states = await loginStates(db, list.map((p) => p.id));
-  return list.map((p) => {
+  const employer = await employersOf(db, list);
+  return list.map(({ employerId, ...p }) => {
     const locked = states.get(p.id);
-    return { ...p, hasLogin: states.has(p.id), lockedUntil: locked ? locked.toISOString() : null };
+    return { ...p, employer: employer(employerId), hasLogin: states.has(p.id), lockedUntil: locked ? locked.toISOString() : null };
   });
 }
 
@@ -125,9 +130,6 @@ async function saveMemberships(db: PoolClient, me: Principal, personId: string, 
   try {
     await repo.setMemberships(db, me.orgId, personId, list);
   } catch (err) {
-    if ((err as { code?: string }).code === '23503' && (err as { table?: string }).table === 'duty_shifts') {
-      throw conflict('У сотрудника есть смены в службе, из которой его убирают');
-    }
     throw fromDbError(err) ?? err;
   }
 }
@@ -136,6 +138,7 @@ export async function create(db: PoolClient, me: Principal, input: PersonInput):
   const roles = input.roles ?? [];
   checkKnownRoles(roles);
   ensureMayAppoint(me, [], roles);
+  await checkEmployer(db, me, null, input.employerId);
   const memberships = input.memberships ?? [];
   const id = await repo.insertPerson(db, me.orgId, input).catch((e) => Promise.reject(fromDbError(e) ?? e));
   await saveMemberships(db, me, id, memberships);
@@ -145,15 +148,21 @@ export async function create(db: PoolClient, me: Principal, input: PersonInput):
 
 /** Имя и телефон — people.manage; роли, службы, активность — people.appoint с основанием и не себе. */
 export async function update(db: PoolClient, me: Principal, id: string, input: PersonInput): Promise<Person> {
-  const { memberships, roles, active, reason, ...fields } = input;
+  const { memberships, roles, active, reason, removeShifts, ...fields } = input;
   checkKnownRoles(roles ?? []);
   if (active === false) await leaving()?.lock(db, me.orgId);
+  if (memberships) await moving()?.lock(db, id);
   await repo.lockPerson(db, id);
   const p = await manageable(db, me, id);
+  await checkEmployer(db, me, p.employerId, input.employerId);
   const change = changesOf(p, { roles, memberships, active });
   if (change) checkAppointment(me, p, change, reason);
   await repo.updatePerson(db, id, { ...fields, roles: change?.roles, active: change?.active }).catch((e) => Promise.reject(fromDbError(e) ?? e));
-  if (change?.memberships) await saveMemberships(db, me, id, change.memberships);
+  if (change?.memberships) {
+    const left = p.memberships.map((m) => m.serviceId).filter((s) => !change.memberships!.some((m) => m.serviceId === s));
+    if (left.length) await moving()?.leave(db, { orgId: me.orgId, actorId: me.userId, personId: id, left, removeShifts: removeShifts === true });
+    await saveMemberships(db, me, id, change.memberships);
+  }
   if (change?.active === false) {
     await revokeAllFor(db, id);
     await leaving()?.withdraw(db, { orgId: me.orgId, actorId: me.userId, personId: id });

@@ -2,6 +2,7 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { EMERGENCY_NOW } from '../../dangers/index.ts';
 import { BRIEF_DETAIL } from './brief.ts';
+import { IS_PART } from './links.ts';
 
 export interface TaskAtHouse {
   id: string;
@@ -55,7 +56,7 @@ const PREMISE = `nullif(regexp_replace(regexp_replace(lower(t.address->>'premise
 export async function todayAt(db: Queryable, houseIds: string[], timeZone: string): Promise<{ requests: number; premises: number }> {
   const { rows } = await db.query<{ requests: number; premises: number }>(
     `select coalesce(sum(t.reports), 0)::int as requests, count(distinct ${PREMISE})::int as premises from core.tasks t
-     where t.house_id = any($1::uuid[]) and not t.quiet and t.status <> 'cancelled'
+     where t.house_id = any($1::uuid[]) and not t.quiet and t.status <> 'cancelled' and not ${IS_PART('t')}
        and t.received_at >= date_trunc('day', now() at time zone $2) at time zone $2`, [houseIds, timeZone]);
   return rows[0]!;
 }

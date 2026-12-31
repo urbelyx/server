@@ -2,6 +2,7 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { HELD, IN_DANGER, UNDER_ALARM } from '../../dangers/index.ts';
 import { EMERGENCY } from '../../hazard/index.ts';
+import { IS_PART } from './links.ts';
 
 const { LIVE, RESOLVED } = EMERGENCY;
 
@@ -38,8 +39,8 @@ const CONFIRMED = (x: string) => `(${SIGNAL(x, 'confirmed_at')} and ${UNDER_WAY(
 /** Авария задачи x позади: её устранили, или ею занимались и вся работа сдана. Новое обращение после этого значит, что беда вернулась. */
 const OVER = (x: string) => `(${RESOLVED(x)} or ((${SIGNAL(x, 'confirmed_at')} or ${SIGNAL(x, 'accepted_by')}) and not ${UNDER_WAY(x)}))`;
 
-/** Обращение людей, а не работа, которую организация выдала сама (отключение и подключение электроэнергии). */
-const IS_REQUEST = `not exists (select 1 from core.task_field_work f where f.task_id = t.id)`;
+/** Обращение людей: не работа, которую организация выдала сама (отключение и подключение электроэнергии), и не вторая заявка того же обращения. */
+const IS_REQUEST = `not exists (select 1 from core.task_field_work f where f.task_id = t.id) and not ${IS_PART('t')}`;
 
 /**
  * Обращения (задачи) по дому в окне времени вокруг момента, кроме отменённых и тихих — под блокировкой строк.
@@ -166,7 +167,7 @@ export async function overdueWaits(db: Queryable, day: string | null): Promise<s
 /** Сколько в группе обращений (задача из домового чата — сразу несколько), которые считаются для «возможной аварии» (не тихие, не отменённые). */
 export async function groupSize(db: Queryable, group: string): Promise<number> {
   const { rows } = await db.query<{ n: number }>(
-    `select coalesce(sum(reports), 0)::int as n from core.tasks where emergency_group = $1 and not quiet and status <> 'cancelled'`, [group]);
+    `select coalesce(sum(reports), 0)::int as n from core.tasks where emergency_group = $1 and not quiet and status <> 'cancelled' and not ${IS_PART('core.tasks')}`, [group]);
   return rows[0]!.n;
 }
 

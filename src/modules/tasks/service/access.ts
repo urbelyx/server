@@ -40,6 +40,9 @@ export const handoverServices = (me: Principal): string[] => servicesWith(me, 't
 /** Диспетчер: решает споры и передаёт сразу, без подтверждения. */
 export const settlesHandovers = (me: Principal): boolean => roleScopeOf(me, 'tasks.handover') === 'org';
 
+/** Делит обращение на заявки тоже только диспетчер (решение владельца 25.12.2026). */
+export const isDispatcher = settlesHandovers;
+
 /** Служба меняется в обход подтверждения — так может только диспетчер. */
 export function ensureDirect(me: Principal, from: string, to: string): void {
   if (from !== to && !settlesHandovers(me)) {

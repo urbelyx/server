@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
+import { callerOf } from '../../../http/long-poll.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import { addCall, setServiceBalance, type BudgetChange } from '../repo/ai-budget.ts';
 import { changeBudget } from '../service/ai-budget.ts';
@@ -15,7 +16,7 @@ export async function aiRoutes(app: FastifyInstance, ctx: ModuleContext): Promis
   app.get<{ Querystring: { wait?: number; limit?: number } }>('/ai/requests', opts('takeAiRequests'), async (req) => {
     const me = req.principal!;
     if (!ctx.pool) throw new Error('База не подключена');
-    return { items: await takeRequests(ctx.pool, me.orgId, req.query.wait ?? 0, req.query.limit ?? 5) };
+    return { items: await takeRequests(ctx.pool, me.orgId, req.query.wait ?? 0, req.query.limit ?? 5, callerOf(ctx, req)) };
   });
   app.post<{ Params: { requestId: string }; Body: AiAnswer }>('/ai/requests/:requestId/answer', opts('answerAiRequest'), async (req) =>
     inOrg(ctx, req, (db, me) => acceptAnswer(db, me.orgId, req.params.requestId, req.body)));
