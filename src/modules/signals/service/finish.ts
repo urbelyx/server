@@ -64,7 +64,7 @@ export async function finish(db: PoolClient, me: Principal, s: SignalRow, taskId
   const { ended, left } = await chosen(db, s.subjectId, end);
   await endDangers(db, ended.map((d) => d.id), { how, by: me.userId, basis: end.basis });
   const byTask = await endedByTask(db, taskIds, ended, left);
-  const action = `${left.length ? 'danger' : 'emergency'}_${how}`;
+  const action = `${left.length ? 'danger' : 'emergency'}_${how}` as const;
   for (const [id, details] of byTask) {
     if (id === s.taskId) continue;
     await record(db, { orgId: me.orgId, actorId: me.userId, action: `tasks.${action}`, objectType: 'task', objectId: id, details: { signalId: s.id, ...details } });

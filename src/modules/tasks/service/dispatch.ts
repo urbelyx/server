@@ -1,7 +1,7 @@
 // Подбор исполнителя: один шаг по заявке — предложить, ждать смену, расширить круг, позвать человека.
 // Всё в транзакции вызвавшего; строка заявки и подбор организации уже заблокированы (repo/dispatch.ts).
 import type { PoolClient } from 'pg';
-import { record } from '../../journal/index.ts';
+import { record, type JournalStep } from '../../journal/index.ts';
 import { getService, type OfferRules } from '../../services/index.ts';
 import { closeSignals, openSignal } from '../../signals/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
@@ -69,7 +69,7 @@ export class Round {
   }
 }
 
-const journal = (r: Round, taskId: string, action: string, details: Record<string, unknown>, actorId: string | null = null) =>
+const journal = (r: Round, taskId: string, action: JournalStep<'tasks.'>, details: Record<string, unknown>, actorId: string | null = null) =>
   record(r.db, { orgId: r.orgId, actorId, action: `tasks.${action}`, objectType: 'task', objectId: taskId, details });
 
 async function offerTo(r: Round, d: rows.DispatchRow, people: Worker[], wave: 'first' | 'next' | 'wider'): Promise<void> {

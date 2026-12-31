@@ -5,7 +5,7 @@ import type { PoolClient } from 'pg';
 import { badRequest, conflict, forbidden, notFound } from '../../../http/errors.ts';
 import { mergeInto, placedOf, separate, touch, type DangerCode, type PlacedDanger } from '../../dangers/index.ts';
 import type { HazardKind } from '../../hazard/index.ts';
-import { record } from '../../journal/index.ts';
+import { record, type JournalAction } from '../../journal/index.ts';
 import { allowsService, type Principal } from '../../rights/index.ts';
 import { dangerOf, markLeft } from '../../tasks/index.ts';
 import * as alarms from '../repo/alarms.ts';
@@ -77,7 +77,7 @@ async function hold(db: PoolClient, me: Principal, seen: Map<string, string>): P
 }
 
 /** В журнал каждой заявки, которой это касается: кто, когда и с какими опасностями. Причина — в записи самой опасности. */
-async function note(db: PoolClient, me: Principal, action: string, reports: PlacedDanger[], details: Record<string, unknown>): Promise<void> {
+async function note(db: PoolClient, me: Principal, action: JournalAction, reports: PlacedDanger[], details: Record<string, unknown>): Promise<void> {
   for (const id of new Set(reports.filter((r) => r.live).map((r) => r.taskId))) {
     await record(db, { orgId: me.orgId, actorId: me.userId, action, objectType: 'task', objectId: id, details });
   }

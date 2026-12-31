@@ -1,6 +1,6 @@
 // Ход одного сигнала: ступень за ступенью, пока кто-то не примет; после принятия — проверка, что дело сдвинулось.
 import type { PoolClient } from 'pg';
-import { lastActorOf, record } from '../../journal/index.ts';
+import { lastActorOf, record, type JournalStep } from '../../journal/index.ts';
 import { absentNow } from '../../services/index.ts';
 import { ruleOf, type SignalRule, type SignalRules, type SignalTarget } from '../../settings/index.ts';
 import { reportAuthor } from '../../tasks/index.ts';
@@ -22,11 +22,19 @@ export interface Ctx {
   now: Date;
 }
 
+/** Шаги самого сигнала: в истории задачи их нет. */
+const OWN_STEPS = ['signal_step', 'signal_no_progress', 'signal_moved', 'signal_worse'] as const;
+type OwnStep = (typeof OWN_STEPS)[number];
+type SignalStep = OwnStep | Extract<JournalStep<'tasks.'>, JournalStep<'signals.'> | `signal_${string}`>;
+const isOwn = (a: SignalStep): a is OwnStep => (OWN_STEPS as readonly string[]).includes(a);
+type Bare<A extends string> = A extends `signal_${infer S}` ? S : A;
+const bare = <A extends SignalStep>(a: A) => a.replace('signal_', '') as Bare<A>;
+
 /** Что сделал человек и передача между людьми — в истории задачи; ступени и повторы — в журнале при самом сигнале. */
-export function log(db: PoolClient, orgId: string, actorId: string | null, s: repo.SignalRow, action: string, details: object) {
-  const own = s.taskId === null || ['signal_step', 'signal_no_progress', 'signal_moved', 'signal_worse'].includes(action);
+export function log(db: PoolClient, orgId: string, actorId: string | null, s: repo.SignalRow, action: SignalStep, details: object) {
+  const own = s.taskId === null || isOwn(action);
   return record(db, {
-    orgId, actorId, action: own ? `signals.${action.replace('signal_', '')}` : `tasks.${action}`,
+    orgId, actorId, action: s.taskId === null || isOwn(action) ? `signals.${bare(action)}` : `tasks.${action}`,
     objectType: own ? 'signal' : 'task', objectId: own ? s.id : s.taskId, details: { signalId: s.id, kind: s.kind, ...details },
   });
 }
@@ -120,7 +128,7 @@ async function lostOwner(db: PoolClient, s: repo.SignalRow, now: Date): Promise<
 }
 
 type Why = 'handover' | 'no_progress' | 'released' | 'worse';
-const REOPENED: Record<Why, string> = {
+const REOPENED: Record<Why, SignalStep> = {
   handover: 'signal_handover', no_progress: 'signal_no_progress', released: 'signal_released', worse: 'signal_worse',
 };
 

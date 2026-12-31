@@ -1,6 +1,6 @@
 // Записи о передаче в журнал, её сигналы и закрытие просьбы вместе с задачей.
 import type { PoolClient } from 'pg';
-import { record } from '../../journal/index.ts';
+import { record, type JournalStep } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { closeSignals, openSignal } from '../../signals/index.ts';
 import { lockOpen, setAnswer, type HandoverState } from '../repo/handovers.ts';
@@ -8,7 +8,7 @@ import { lockOpen, setAnswer, type HandoverState } from '../repo/handovers.ts';
 export type Who = Pick<Principal, 'orgId'> & { userId: string | null };
 
 /** Запись в журнал: только номера, причины остаются в самой передаче. */
-export async function note(db: PoolClient, who: Who, h: { id: string; fromServiceId: string; toServiceId: string }, taskId: string, step: string, extra = {}) {
+export async function note(db: PoolClient, who: Who, h: { id: string; fromServiceId: string; toServiceId: string }, taskId: string, step: JournalStep<'tasks.handover_'>, extra = {}) {
   const details = { handoverId: h.id, fromServiceId: h.fromServiceId, serviceId: h.toServiceId, ...extra };
   await record(db, { orgId: who.orgId, actorId: who.userId, action: `tasks.handover_${step}`, objectType: 'task', objectId: taskId, details });
 }

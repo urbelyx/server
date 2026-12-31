@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 import { dbNow } from '../../../db/clock.ts';
 import { conflict, forbidden, HttpError, notFound } from '../../../http/errors.ts';
-import { record } from '../../journal/index.ts';
+import { record, type JournalAction } from '../../journal/index.ts';
 import { powerSpec, scopeOf, type Principal } from '../../rights/index.ts';
 import * as repo from '../repo/delegations.ts';
 import { getService } from '../repo/services.ts';
@@ -68,7 +68,7 @@ export async function end(db: PoolClient, me: Principal, id: string, raw: string
 }
 
 /** Прекратить и записать в журнал. Общий конец для полномочий и замещений. */
-export async function finish(db: PoolClient, me: Principal, s: repo.Delegation, reason: string, action: string): Promise<repo.Delegation> {
+export async function finish(db: PoolClient, me: Principal, s: repo.Delegation, reason: string, action: JournalAction): Promise<repo.Delegation> {
   if (!(await repo.endDelegation(db, s.id, me.userId, reason))) throw conflict('Это назначение уже закончилось', 'already_ended');
   const details = { serviceId: s.serviceId, personId: s.personId, kind: s.kind, startsAt: s.startsAt, endsAt: s.endsAt, reason };
   await record(db, { orgId: me.orgId, actorId: me.userId, action, objectType: 'delegation', objectId: s.id, details });

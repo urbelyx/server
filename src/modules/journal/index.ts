@@ -1,3 +1,4 @@
+export type { JournalAction, JournalStep } from './service/actions.ts';
 export { record } from './service/journal.ts';
 export { connectAbsenceReasons } from './service/reasons.ts';
 export {
