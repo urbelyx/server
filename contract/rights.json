@@ -1,5 +1,5 @@
 {
-  "contract": "0.56.0",
+  "contract": "0.60.0",
   "permissions": [
     {
       "code": "self.view",
@@ -879,6 +879,13 @@
       "method": "POST",
       "path": "/ai/suggestions/{suggestionId}/decision",
       "permission": "tasks.assign",
+      "public": false
+    },
+    {
+      "operationId": "getAiStatus",
+      "method": "GET",
+      "path": "/ai/status",
+      "permission": "settings.manage",
       "public": false
     },
     {

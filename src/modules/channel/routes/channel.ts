@@ -4,6 +4,7 @@ import { notFound } from '../../../http/errors.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import { settle } from '../repo/outbox.ts';
 import { receive } from '../service/incoming.ts';
+import { aiStatus } from '../service/ai-status.ts';
 import { tasksForAssistant } from '../service/task-hints.ts';
 import { acceptAnswer, takeRequests, type AiAnswer } from '../service/assist.ts';
 import { pollOutbox } from '../service/outbox.ts';
@@ -45,6 +46,7 @@ export async function channelRoutes(app: FastifyInstance, ctx: ModuleContext): P
   });
   app.get<{ Querystring: { after?: number; limit?: number } }>('/ai/tasks', opts('listTasksForAssistant'), async (req) =>
     inOrg(ctx, req, (db) => tasksForAssistant(db, req.query.after ?? 0, req.query.limit ?? 10)));
+  app.get('/ai/status', opts('getAiStatus'), async (req) => inOrg(ctx, req, (db) => aiStatus(db)));
   // Помощник (ИИ): забирает обезличенные тексты и возвращает ярлыки (только ключ с правом ai.understand).
   app.get<{ Querystring: { wait?: number; limit?: number } }>('/ai/requests', opts('takeAiRequests'), async (req) => {
     const me = req.principal!;
