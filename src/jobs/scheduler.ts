@@ -3,7 +3,7 @@
 // Пока прошлый запуск проверки не кончился, новый не начинается. Поэтому долгое (отправка на телефоны) и срочное (сигналы) — разные проверки.
 import type pg from 'pg';
 import { runAuthCleanup } from '../modules/auth/index.ts';
-import { runAccountJobs, runHouseChatJobs, runIncoming, runIncomingCleanup, runPhotoCleanup, runUnfinished } from '../modules/channel/index.ts';
+import { runAccountJobs, runAiWarnings, runHouseChatJobs, runIncoming, runIncomingCleanup, runPhotoCleanup, runUnfinished } from '../modules/channel/index.ts';
 import { runOutageChecks } from '../modules/outages/index.ts';
 import { runPush, senderFromEnv } from '../modules/push/index.ts';
 import { runSignals, sendSignals } from '../modules/signals/index.ts';
@@ -59,6 +59,8 @@ export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) =
     ...(sender ? [
       { name: 'signals-push', everyMs: 2_000, run: (p: pg.Pool) => sendSignals(p, sender, log) },
       { name: 'push', everyMs: 5_000, run: (p: pg.Pool) => runPush(p, sender, log) },
+      // Лимит ИИ кончается или кончился — администратору.
+      { name: 'ai-warnings', everyMs: 300_000, run: (p: pg.Pool) => runAiWarnings(p, sender, log) },
     ] : []),
   ];
   process.stdout.write(sender ? 'Уведомления на телефон включены\n' : 'Уведомления на телефон выключены\n');

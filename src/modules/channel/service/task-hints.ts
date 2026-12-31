@@ -5,6 +5,7 @@ import { streetsInText } from '../../houses/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
 import { unclassifiedAfter } from '../../tasks/index.ts';
 import { workTypeTitles } from '../../worktypes/index.ts';
+import { mayAsk } from './ai-budget.ts';
 import { prepareForAssistant } from './privacy.ts';
 
 export interface AssistantTasks {
@@ -14,7 +15,7 @@ export interface AssistantTasks {
 }
 
 export async function tasksForAssistant(db: PoolClient, after: number, limit: number): Promise<AssistantTasks> {
-  if (!(await getOrgSettings(db)).aiSuggestions) return { items: [], workTypes: [], next: after };
+  if (!(await getOrgSettings(db)).aiSuggestions || !(await mayAsk(db))) return { items: [], workTypes: [], next: after };
   const tasks = await unclassifiedAfter(db, after, limit);
   const items: AssistantTasks['items'] = [];
   for (const t of tasks) {

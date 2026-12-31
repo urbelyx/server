@@ -1,5 +1,5 @@
 {
-  "contract": "0.60.0",
+  "contract": "0.67.0",
   "permissions": [
     {
       "code": "self.view",
@@ -886,6 +886,27 @@
       "method": "GET",
       "path": "/ai/status",
       "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "updateAiBudget",
+      "method": "PATCH",
+      "path": "/ai/budget",
+      "permission": "settings.manage",
+      "public": false
+    },
+    {
+      "operationId": "reportAiBalance",
+      "method": "POST",
+      "path": "/ai/balance",
+      "permission": "ai.propose",
+      "public": false
+    },
+    {
+      "operationId": "reportAiUsage",
+      "method": "POST",
+      "path": "/ai/usage",
+      "permission": "ai.propose",
       "public": false
     },
     {

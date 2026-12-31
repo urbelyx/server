@@ -10,7 +10,9 @@ import { streetsInText } from '../../houses/index.ts';
 import { menuTopics } from '../../reference/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
 import * as repo from '../repo/ai-requests.ts';
+import { addCall } from '../repo/ai-budget.ts';
 import type { DialogRow } from '../repo/dialogs.ts';
+import { mayAsk } from './ai-budget.ts';
 import { intentOf } from './intent.ts';
 import { PROBLEM_KINDS, type ProblemKind } from './problem-words.ts';
 import { prepareForAssistant } from './privacy.ts';
@@ -68,6 +70,8 @@ export async function assist(db: PoolClient, orgId: string, row: DialogRow, stat
   if (!mayWait || (await repo.assistantSilent(db, SILENT_MS))) return none;
   // Команды и короткие ответы правила понимают сами («отмена», «да», «спасибо») — помощника не ждём.
   if (row.pending.every((t) => intentOf(normalize(t)) !== null)) return none;
+  // Предел расхода на сутки исчерпан — дальше только правила.
+  if (!(await mayAsk(db))) return none;
   const prepared = prepareForAssistant(text, await streetsInText(db, text));
   if (!prepared.ok) return none;
   if (await repo.assistantSlow(db, SLOW_RUN)) {
@@ -124,7 +128,7 @@ async function checkLabels(db: PoolClient, r: NonNullable<AiAnswer['result']>): 
 }
 
 /** Ответ помощника. Успел — диалог разбирается на ближайшем шаге очереди бота (не через AI_WAIT_MS). */
-export async function acceptAnswer(db: PoolClient, id: string, a: AiAnswer): Promise<{ accepted: boolean }> {
+export async function acceptAnswer(db: PoolClient, orgId: string, id: string, a: AiAnswer): Promise<{ accepted: boolean }> {
   const hint = a.ok && a.result ? await checkLabels(db, a.result) : null;
   const ok = a.ok && hint !== null;
   const error = ok ? null : (a.error ?? (a.ok ? 'bad_label' : 'failed'));
@@ -135,6 +139,7 @@ export async function acceptAnswer(db: PoolClient, id: string, a: AiAnswer): Pro
     if (!(await repo.requestExists(db, id))) throw notFound();
     return { accepted: false };
   }
+  await addCall(db, orgId, { purpose: 'resident', error, inputTokens: a.inputTokens, outputTokens: a.outputTokens });
   if (row.status === 'answered' || row.status === 'failed') await repo.wakeDialog(db, row.dialogId);
   return { accepted: row.status === 'answered' };
 }
