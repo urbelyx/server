@@ -1,7 +1,7 @@
 // Слова сообщения с понятиями и поиск понятий рядом. Отрицание относится к своему слову: «не искрит, но дымит» — дым есть.
 import { conceptsOf, type Concept } from './lexicon.ts';
 import { normalize } from './normalize.ts';
-import { AGAIN, NOW, SHORT_FORMS, UNSURE } from './mention-words.ts';
+import { AGAIN, LONG_AGO_FIRST, LONG_AGO_LAST, NOW, SHORT_FORMS, STILL_HERE, UNSURE } from './mention-words.ts';
 
 interface Word {
   text: string;
@@ -28,17 +28,51 @@ const OVER = /(?<!(?<![\p{L}])не\s)(?<![\p{L}])(?:устран|ликвид|п
 const JUST_OVER = /^(?:(?:уже|все|всё|сами|мы|вчера|сегодня|утром|сразу|полностью|быстро|спасибо|был[аои]?|мастер|слесар[ья]|его|ее|их)\s+)*\p{L}+(?:\s+(?:спасибо|сами|полностью|вчера|сегодня|утром))*$/u;
 const isOver = (clause: string): boolean => OVER.test(clause) && !AGAIN.test(clause) && !UNSURE.test(clause) && !NOW.test(clause);
 
+/** Прорыв давний или в другом городе; о том, что могло остаться опасным («год назад украли крышку люка»), это не говорит. */
+const RUPTURE: Concept[] = ['ruptured', 'strongFlow'];
+const isAny = (word: string | undefined, concepts: Concept[]): boolean => word !== undefined && concepts.some((c) => conceptsOf(word).has(c));
+
+/**
+ * Какие слова части рассказывают о давнем прорыве: время стоит вплотную к нему, между ними разве что труба («год назад трубу прорвало»).
+ * «В прошлом году обещали ремонт прорвало стояк» — авария сейчас.
+ */
+function oldRuptures(words: string[]): number[] {
+  const clause = words.join(' ');
+  const [first, last] = [LONG_AGO_FIRST.exec(clause), LONG_AGO_LAST.exec(clause)];
+  const from = (at: number, step: 1 | -1): number[] => {
+    let i = at;
+    while (Math.abs(i - at) < 2 && isAny(words[i], ['pipe', 'hot']) && !isAny(words[i], RUPTURE)) i += step;
+    return isAny(words[i], RUPTURE) ? [i] : [];
+  };
+  return [
+    ...(first ? from(first[0].split(' ').length, 1) : []),
+    ...(last ? from(clause.slice(0, last.index).split(' ').filter(Boolean).length - 1, -1) : []),
+  ];
+}
+const isRepeated = (clauses: string[]): boolean => clauses.some((c) => AGAIN.test(c) || STILL_HERE.test(c));
+const clausesOf = (text: string): string[] => text.replace(SHORT_FORMS, '$1 ').split(MARKS).map(normalize).filter(Boolean);
+
+/** Текст без рассказа о давнем прорыве: «год назад прорвало трубу, в подъезде темно» — о подъезде. */
+export function withoutOldRuptures(text: string): string {
+  const clauses = clausesOf(text);
+  if (isRepeated(clauses)) return text;
+  const kept = clauses.filter((c) => oldRuptures(c.split(' ')).length === 0);
+  return kept.length === clauses.length ? text : kept.join(', ');
+}
+
 export class Words {
   readonly list: Word[];
 
   constructor(text: string) {
-    const clauses = text.replace(SHORT_FORMS, '$1 ').split(MARKS).map(normalize).filter(Boolean);
+    const clauses = clausesOf(text);
     const over = clauses.map(isOver);
     // «Прорвало трубу, уже починили»: сделанное сказано о предыдущем.
     clauses.forEach((c, i) => { if (i > 0 && over[i] && JUST_OVER.test(c)) over[i - 1] ||= !NOW.test(clauses[i - 1]!); });
+    const repeated = isRepeated(clauses);
     this.list = clauses.flatMap((c, clause) => {
       const words = c.split(' ');
-      return words.map((w, i): Word => ({ text: w, concepts: over[clause] ? NOTHING : conceptsOf(w), clause, denied: deniedAt(words, i) }));
+      const old = repeated ? [] : oldRuptures(words);
+      return words.map((w, i): Word => ({ text: w, concepts: over[clause] || old.includes(i) ? NOTHING : conceptsOf(w), clause, denied: deniedAt(words, i) }));
     });
   }
 
