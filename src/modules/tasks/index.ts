@@ -12,6 +12,7 @@ export { closeDispatch, withdrawFrom } from './service/dispatch.ts';
 export { lockDispatch } from './repo/dispatch.ts';
 export { withdrawSwitchedOff } from './service/offers-off.ts';
 export { stillOffered } from './repo/offers.ts';
+export { unclassifiedAfter } from './repo/suggestions.ts';
 export { briefTitles } from './repo/brief.ts';
 export type { DispatchReason } from './service/dispatch-rules.ts';
 export { runReportSweep } from './service/report-sweep.ts';
