@@ -1,6 +1,6 @@
 // Куда идёт отчёт, когда пришли все фото: обычным путём, работнику на подтверждение или ответственному на разбор.
 import type { PoolClient } from 'pg';
-import { entriesFor, record } from '../../journal/index.ts';
+import { entriesFor, record, type JournalStep } from '../../journal/index.ts';
 import { lockPresence } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import * as photos from '../repo/photos.ts';
@@ -15,7 +15,7 @@ import { askReviewers, askWorker, stopAsking } from './report-signals.ts';
 const iso = (v: string) => new Date(v).toISOString();
 
 /** Запись в историю заявки: только номера, коды и названия полей, без текста и адреса. */
-export const log = (db: PoolClient, r: ReportRow, actorId: string | null, step: string, details: Record<string, unknown> = {}) =>
+export const log = (db: PoolClient, r: ReportRow, actorId: string | null, step: JournalStep<'tasks.report_'>, details: Record<string, unknown> = {}) =>
   record(db, {
     orgId: r.orgId, actorId, action: `tasks.report_${step}`, objectType: 'task', objectId: r.taskId,
     details: { reportId: r.id, revision: r.revision, ...details },

@@ -62,6 +62,21 @@ jobs:
       - name: Сверить
         run: node scripts/check-contract.mjs api-src/dist
 
+  words:
+    name: У действий журнала есть слова в панели
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: urbelyx/web
+          ref: develop
+          path: web-src
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node scripts/check-journal-words.mjs web-src
+
   database:
     name: Миграции и журнал на настоящей базе
     runs-on: ubuntu-latest

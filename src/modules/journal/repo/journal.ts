@@ -1,9 +1,10 @@
 import type { Queryable } from '../../../db/pool.ts';
+import type { JournalAction } from '../service/actions.ts';
 
 export interface JournalEntry {
   orgId: string;
   actorId: string | null;
-  action: string;
+  action: JournalAction;
   objectType: string;
   objectId: string | null;
   details: Record<string, unknown>;

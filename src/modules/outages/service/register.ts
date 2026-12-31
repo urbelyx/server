@@ -1,7 +1,7 @@
 // Регистрация, исправление до подтверждения и дополнение отключения.
 import type { PoolClient } from 'pg';
 import { badRequest, conflict, notFound } from '../../../http/errors.ts';
-import { record } from '../../journal/index.ts';
+import { record, type JournalStep } from '../../journal/index.ts';
 import { noticeExists } from '../../notices/index.ts';
 import { servicesWith, scopeOf, type Principal } from '../../rights/index.ts';
 import { getDefaultService, getService } from '../../services/index.ts';
@@ -61,7 +61,7 @@ async function serviceFor(db: PoolClient, me: Principal, given: string | undefin
   return service.id;
 }
 
-export const journal = (db: PoolClient, me: Principal, id: string, action: string, details: Record<string, unknown> = {}) =>
+export const journal = (db: PoolClient, me: Principal, id: string, action: JournalStep<'outages.'>, details: Record<string, unknown> = {}) =>
   record(db, { orgId: me.orgId, actorId: me.userId, action: `outages.${action}`, objectType: 'outage', objectId: id, details });
 
 /** Место для истории: дом — номером, адрес подставится при чтении. */

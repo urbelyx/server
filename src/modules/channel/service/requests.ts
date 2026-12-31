@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { continuesDanger } from '../../hazard/index.ts';
 import { getService } from '../../services/index.ts';
 import { contactsForHouse, placeOfHouse } from '../../houses/index.ts';
-import { record } from '../../journal/index.ts';
+import { record, type JournalAction } from '../../journal/index.ts';
 import { additionOf } from '../../outages/index.ts';
 import { dangerSaid, dangersIn, lockForResident, recheckAddition, returnFromOutage, saysDanger, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
 import { markNotified, recentTasks } from '../repo/links.ts';
@@ -20,7 +20,7 @@ async function own(db: PoolClient, ref: DialogRef, number: number) {
   return id ? ((await taskBriefs(db, [id]))[0] ?? null) : null;
 }
 
-const journal = (db: PoolClient, ref: DialogRef, taskId: string, action: string, details: Record<string, unknown>) =>
+const journal = (db: PoolClient, ref: DialogRef, taskId: string, action: JournalAction, details: Record<string, unknown>) =>
   record(db, { orgId: ref.orgId, actorId: ref.actorId, action, objectType: 'task', objectId: taskId, details });
 
 /** «Запах ещё чувствуется» в словах по одной заявке бывает и о газе из другой: для тревоги важны все недавние заявки жителя. */

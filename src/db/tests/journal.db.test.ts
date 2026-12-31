@@ -24,7 +24,7 @@ describe.skipIf(!url)('база: миграции и журнал', () => {
   afterAll(async () => pool?.end());
 
   const entry = (orgId: string) => ({
-    orgId, actorId: null, action: 'test.created', objectType: 'test', objectId: '1', details: {},
+    orgId, actorId: null, action: 'org.created' as const, objectType: 'test', objectId: '1', details: {},
   });
 
   it('повторный запуск миграций ничего не применяет', async () => {

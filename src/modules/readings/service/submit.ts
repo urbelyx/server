@@ -34,8 +34,8 @@ export async function submitReading(db: Queryable, who: { orgId: string; residen
 }
 
 const RULE = {
-  accept: { from: ['review'] as const, to: 'accepted' as const, journal: 'readings.accepted' },
-  reject: { from: ['review', 'accepted'] as const, to: 'rejected' as const, journal: 'readings.rejected' },
+  accept: { from: ['review'] as const, to: 'accepted' as const, journal: 'readings.accepted' as const },
+  reject: { from: ['review', 'accepted'] as const, to: 'rejected' as const, journal: 'readings.rejected' as const },
 };
 
 export async function decideReading(db: Queryable, me: Principal, id: string, action: keyof typeof RULE) {

@@ -1,7 +1,7 @@
 // Разбор задачи с нераспознанной темой: одна задача — у одного диспетчера.
 import type { PoolClient } from 'pg';
 import { conflict } from '../../../http/errors.ts';
-import { record } from '../../journal/index.ts';
+import { record, type JournalAction } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import * as repo from '../repo/tasks.ts';
 import { setTriage } from '../repo/triage.ts';
@@ -15,7 +15,7 @@ export function checkTriage(me: Principal, task: repo.Task): void {
   }
 }
 
-async function log(db: PoolClient, me: Principal, action: string, id: string, details: object): Promise<void> {
+async function log(db: PoolClient, me: Principal, action: JournalAction, id: string, details: object): Promise<void> {
   await record(db, { orgId: me.orgId, actorId: me.userId, action, objectType: 'task', objectId: id, details: { ...details } });
 }
 
