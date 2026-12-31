@@ -85,7 +85,8 @@ function explosion(t: string): boolean {
   const bang = has(t, /взрыв|взорв|рвануло|бабахнуло/u)
     || near(t, /хлопок|грохот/u, /газ|кухн|подъезд|квартир|дом(?![\p{L}])|доме|плит|баллон|котел/u);
   const joking = has(t, w.FIGURATIVE_PLACE) || (has(t, w.LAUGH) && !has(t, /газ|баллон|плит|котел|котл/u));
-  return bang && !joking && !has(t, w.BENIGN_EXPLOSION) && !(has(t, w.PLUMBING) && !has(t, /газ|баллон|плит/u));
+  // «Взорвало трубу, пахнет газом» — прорыв и газ, а не взрыв газа.
+  return bang && !joking && !has(t, w.BENIGN_EXPLOSION) && !(has(t, w.PLUMBING) && !has(t, /газ(?!ом(?![\p{L}]))|баллон|плит/u));
 }
 
 /**
