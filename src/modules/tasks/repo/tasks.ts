@@ -242,12 +242,14 @@ export interface Transfer {
  * Передать задачу в другую службу: исполнитель заново, причина остаётся у задачи. «Не взяли» считается заново,
  * подъём по аварии и просрочке (уровень 2 и выше) остаётся.
  */
+/** «Вернули» сказано прежней службе: у новой заявка не возвращённая. Причина остаётся в ходе работы. */
 export async function setTransfer(db: Queryable, id: string, t: Transfer): Promise<void> {
   await db.query(
     `update core.tasks set service_id = $2, work_type_id = $3, title = $4, due_at = $5, status = $6, assignee_id = $7,
        needs_attention = $8, attention_reason = $9, transfer_reason = $10,
        escalation_level = case when escalation_level >= 2 then escalation_level else 0 end,
        escalated_at = case when escalation_level >= 2 then escalated_at end,
+       return_reason = case when service_id = $2 then return_reason end,
        started_at = null, triage_by = null, triage_at = null, updated_at = now()
      where id = $1`,
     [id, t.serviceId, t.workTypeId, t.title, t.dueAt, t.status, t.assigneeId, t.needsAttention, t.attentionReason, t.reason],

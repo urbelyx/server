@@ -39,6 +39,18 @@ export async function recentTasks(db: Queryable, residentId: string): Promise<{ 
   return rows;
 }
 
+/** Последняя заявка, о выполнении которой жителю сообщили за трое суток. Закрытые без выезда оценить не просили. */
+export async function lastDone(db: Queryable, residentId: string): Promise<number | null> {
+  const { rows } = await db.query<{ number: number }>(
+    `select l.number from channel.task_links l join core.tasks t on t.id = l.task_id
+     where l.resident_id = $1 and l.notified_status = 'closed' and not t.quiet and t.status = 'closed' and t.resolution_kind is null
+       and t.closed_at > now() - interval '3 days'
+     order by t.closed_at desc limit 1`,
+    [residentId],
+  );
+  return rows[0]?.number ?? null;
+}
+
 export interface NewsRow {
   taskId: string;
   channel: string;

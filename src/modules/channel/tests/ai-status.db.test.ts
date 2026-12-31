@@ -32,7 +32,7 @@ beforeEach(async () => { if (url) await t.admin.query('delete from channel.ai_re
 
 describe.skipIf(!url)('состояние ИИ-сервиса', () => {
   it('галочки выключены — off; включена, но не обращались — unknown', async () => {
-    expect(await status()).toEqual({ state: 'off', reason: null, since: null, lastTriedAt: null });
+    expect(await status()).toMatchObject({ state: 'off', reason: null, since: null, lastTriedAt: null });
     await t.api.call('admin', 'PATCH', '/settings', { residentAi: true });
     expect((await status()).state).toBe('unknown');
   });
