@@ -1,5 +1,6 @@
 // Разговор вокруг поданной заявки (без базы): дополнить, ответить на вопрос сотрудника, приложить фото,
 // попросить связаться, оценить, узнать своё ЖЭУ. Черновик новой заявки при этом не теряется.
+import { afterDone, askWhich, cancelTarget } from './about-done.ts';
 import { parse, type Parsed } from './absorb.ts';
 import { faultBeside } from './fault-beside.ts';
 import { advance } from './flow.ts';
@@ -249,6 +250,15 @@ async function answersStaff(ports: Ports, state: DialogState, raw: string, n: st
   return looksLikeProblem(normalize(p.rest)) && !(same && namesDanger(raw)) ? null : add(ports, state, state.ask.number, a);
 }
 
+/** «Отмените заявку, уже сделали сами»: поданную отменяет диспетчер — слова уходят к нему в эту заявку. */
+async function asksToCancel(ports: Ports, state: DialogState, raw: string, n: string, photos: string[]): Promise<Outcome | null> {
+  const mine = await ports.myRequests();
+  const to = cancelTarget(state, raw, n, mine, openRequests(mine));
+  if (to === null) return null;
+  if (to === 'drop') return { state: { ...state, step: 'idle', draft: null }, replies: [T.dropped] };
+  return 'ask' in to ? askWhich(state, to.ask, raw, photos) : add(ports, state, to.number, { kind: 'message', text: raw, photos });
+}
+
 const placeIn = (p: Parsed, photos: string[]): Clarification => ({
   house: p.houses[0]!, photos, ...(p.flat ? { flat: p.flat } : {}), ...(p.phone ? { phone: p.phone } : {}), ...(p.rest ? { said: p.rest } : {}),
 });
@@ -263,12 +273,15 @@ export async function talkText(ports: Ports, state: DialogState, resident: Resid
   const n = normalize(raw);
   const s = leaveTalk(state);
   if (asksService(raw, n)) return myService(ports, s, resident, (await parse(ports, raw)).houses);
-  const added = await asksToAdd(ports, s, raw, n, photos);
+  const added = (await asksToCancel(ports, s, raw, n, photos)) ?? (await asksToAdd(ports, s, raw, n, photos));
   if (added) return added;
   const answer = await answersStaff(ports, s, raw, n, photos);
   // Ответа уже не ждут (заявку закрыли) — сообщение не теряем, разбираем как обычное.
-  if (answer && !answer.state.ask) return answer.state;
-  return answer ?? s;
+  if (answer?.state.ask) return answer;
+  const rest = answer?.state ?? s;
+  const done = await afterDone(ports, rest, raw, n, photos);
+  if (!done) return rest;
+  return 'score' in done ? rate(ports, rest, done.number, done.score) : done;
 }
 
 /** Фото без понятных слов: спросить, к какой заявке, а если заявок в работе нет — начать новую. */

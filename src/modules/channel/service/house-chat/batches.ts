@@ -5,9 +5,11 @@ import { withOrg } from '../../../../db/pool.ts';
 import { notFound } from '../../../../http/errors.ts';
 import { handOver, longPoll, type Caller } from '../../../../http/long-poll.ts';
 import { getOrgSettings } from '../../../settings/index.ts';
+import { addCall } from '../../repo/ai-budget.ts';
 import * as queue from '../../repo/house-chat-queue.ts';
 import { lockChat } from '../../repo/house-chats.ts';
 import { activeTopics, topicsByIds } from '../../repo/house-chat-topics.ts';
+import { mayAsk } from '../ai-budget.ts';
 import { PROBLEM_KINDS } from '../problem-words.ts';
 import { applyResult, followTasks } from './apply.ts';
 import type { BatchResult, TopicState } from './fold.ts';
@@ -53,6 +55,8 @@ async function takeOne(db: PoolClient, orgId: string, chatId: string) {
 async function takeDue(db: PoolClient, orgId: string, limit: number) {
   if (!(await getOrgSettings(db)).houseChats) return [];
   await expireBatches(db);
+  // Предел расхода исчерпан: чат полежит и уйдёт на разбор правилам (jobs.ts, abandonedChats).
+  if (!(await mayAsk(db))) return [];
   const out = [];
   for (const id of await queue.dueChats(db, limit, MAX_ATTEMPTS)) out.push(...(await takeOne(db, orgId, id)));
   return out;
@@ -104,6 +108,7 @@ export async function knownTopics(db: PoolClient, chatId: string, ids: string[])
 export async function answerBatch(db: PoolClient, orgId: string, actorId: string, id: string, a: BatchAnswer): Promise<{ accepted: boolean }> {
   const found = await queue.getBatch(db, id);
   if (!found) throw notFound();
+  await addCall(db, orgId, { purpose: 'house', error: a.ok ? null : (a.error ?? 'failed'), inputTokens: a.inputTokens, outputTokens: a.outputTokens });
   const chat = (await lockChat(db, found.chatId))!;
   // Под блокировкой чата: пачку могли сбросить, пока ждали.
   const batch = (await queue.getBatch(db, id))!;

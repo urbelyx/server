@@ -6,7 +6,7 @@ import { contactsForHouse, placeOfHouse } from '../../houses/index.ts';
 import { record } from '../../journal/index.ts';
 import { additionOf } from '../../outages/index.ts';
 import { dangerSaid, dangersIn, lockForResident, recheckAddition, returnFromOutage, saysDanger, setResidentWaiting, taskBriefs } from '../../tasks/index.ts';
-import { markNotified, recentTasks } from '../repo/links.ts';
+import { lastDone, markNotified, recentTasks } from '../repo/links.ts';
 import * as repo from '../repo/messages.ts';
 import { attachPhotos } from '../repo/photos.ts';
 import type { AddResult, RateResult, RequestAddition, TalkPorts } from './types.ts';
@@ -81,6 +81,17 @@ async function rateComment(db: PoolClient, ref: DialogRef, number: number, text:
   return saysDanger(db, task.id, text, await recentIds(db, ref));
 }
 
+/** Отзыв словами: заявка остаётся закрытой, слова и фото видны в её переписке. */
+async function feedback(db: PoolClient, ref: DialogRef, number: number, said: { text: string; photos: string[] }, waiting: boolean): Promise<void> {
+  const task = await own(db, ref, number);
+  if (!task) return;
+  await lockForResident(db, task.id);
+  const messageId = await repo.insertMessage(db, { orgId: ref.orgId, taskId: task.id, side: 'resident', text: cut(said.text) || null });
+  const photos = await attachPhotos(db, messageId, said.photos);
+  if (waiting || photos > 0) await setResidentWaiting(db, task.id, true);
+  await journal(db, ref, task.id, 'tasks.resident_message', { kind: 'message', length: said.text.length, photos, feedback: true });
+}
+
 async function dangerNear(db: PoolClient, ref: DialogRef, text: string) {
   if (!continuesDanger(text)) return null;
   for (const { taskId, number } of await recentTasks(db, ref.residentId)) {
@@ -94,6 +105,8 @@ export function dbTalkPorts(db: PoolClient, ref: DialogRef): TalkPorts {
   return {
     addToRequest: (number, a) => addToRequest(db, ref, number, a),
     dangerNear: (text) => dangerNear(db, ref, text),
+    lastDone: () => lastDone(db, ref.residentId),
+    feedback: (number, said, waiting) => feedback(db, ref, number, said, waiting),
     rate: (number, score) => rate(db, ref, number, score),
     rateComment: (number, text) => rateComment(db, ref, number, text),
     requestPlace: async (number) => {
