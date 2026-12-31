@@ -5,7 +5,7 @@ import type pg from 'pg';
 import { runAuthCleanup } from '../modules/auth/index.ts';
 import { runAccountJobs, runHouseChatJobs, runIncoming, runIncomingCleanup, runPhotoCleanup, runUnfinished } from '../modules/channel/index.ts';
 import { runOutageChecks } from '../modules/outages/index.ts';
-import { runPush, senderFromEnv } from '../modules/push/index.ts';
+import { runPush, senderFromEnv, type Sender } from '../modules/push/index.ts';
 import { runSignals, sendSignals } from '../modules/signals/index.ts';
 import { runDispatch, runEscalation, runHandovers, runReportSweep, runWaits } from '../modules/tasks/index.ts';
 
@@ -17,21 +17,35 @@ const HUNG_MS = 10 * 60_000;
 /** Пока прошлый запуск не кончился, новый не начинается. Зависший не ждём: без сигналов и разбора сообщений система жить не может. */
 export function oneAtATime(job: Job, pool: pg.Pool, onError: (name: string, err: unknown) => void, hungMs = HUNG_MS) {
   let going: { since: number } | null = null;
-  return () => {
+  let last: Promise<unknown> = Promise.resolve();
+  const start = () => {
     if (going && Date.now() - going.since < hungMs) return;
     if (going) onError(job.name, new Error('зависла, запущена заново'));
     const mine = (going = { since: Date.now() });
-    job
+    last = job
       .run(pool)
       .catch((err) => onError(job.name, err))
       .finally(() => {
         if (going === mine) going = null;
       });
   };
+  /** Когда закончится начатый запуск. */
+  return Object.assign(start, { finished: () => last });
 }
 
-export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) => void) {
-  const sender = senderFromEnv();
+/** Ядро останавливается: уведомление, которое уже уходит, дойдёт и будет отмечено; следующее не начинаем — его пошлёт следующий запуск. */
+export const untilStopped = (sender: Sender, stopped: () => boolean): Sender => ({
+  send: async (m) => {
+    if (stopped()) throw new Error('ядро останавливается, отправит после запуска');
+    return sender.send(m);
+  },
+});
+
+/** Ответ — остановка: новых запусков нет, а её конец — конец начатых. */
+export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) => void): () => Promise<unknown> {
+  let stopped = false;
+  const real = senderFromEnv();
+  const sender = real && untilStopped(real, () => stopped);
   const log = { warn: (m: string) => process.stderr.write(`${m}\n`) };
   const jobs: Job[] = [
     { name: 'escalation', everyMs: 60_000, run: (p) => runEscalation(p) },
@@ -62,6 +76,13 @@ export function startJobs(pool: pg.Pool, onError: (name: string, err: unknown) =
     ] : []),
   ];
   process.stdout.write(sender ? 'Уведомления на телефон включены\n' : 'Уведомления на телефон выключены\n');
-  const timers = jobs.map((job) => setInterval(oneAtATime(job, pool, onError), job.everyMs));
-  return () => timers.forEach(clearInterval);
+  const started = jobs.map((job) => {
+    const start = oneAtATime(job, pool, onError);
+    return { timer: setInterval(start, job.everyMs), finished: start.finished };
+  });
+  return () => {
+    stopped = true;
+    for (const s of started) clearInterval(s.timer);
+    return Promise.all(started.map((s) => s.finished()));
+  };
 }

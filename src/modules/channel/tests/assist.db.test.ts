@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { issueAgentKey } from '../../auth/index.ts';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
+import { takeRequests } from '../service/assist.ts';
 
 let t: TestDb;
 let bot: string;
@@ -167,5 +168,18 @@ describe.skipIf(!url)('помощник: когда не ждём', () => {
     await send(ODD);
     expect((await botStep()).length).toBeGreaterThan(0);
     expect((await admin('PATCH', '/settings', { residentAi: false })).status).toBe(200);
+  });
+});
+
+describe.skipIf(!url)('помощник перезапускается', () => {
+  it('помощник ушёл, пока ядро выбирало запрос: выдача отменяется, и следующий запуск помощника запрос получает', async () => {
+    await admin('PATCH', '/settings', { residentAi: true });
+    newChat();
+    await send(ODD);
+    await botStep();
+    let looked = 0;
+    expect(await takeRequests(t.appPool, orgId, 0, 5, { gone: () => ++looked > 1, stopping: () => false })).toEqual([]);
+    expect(looked).toBe(2);
+    expect(await take()).toHaveLength(1);
   });
 });
