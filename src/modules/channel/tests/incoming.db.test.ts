@@ -181,6 +181,6 @@ describe.skipIf(!url)('возврат на прежнюю версию ядра'
     const mine = (await q.unparsed()).body.items.filter((m: { text: string }) => m.text === GAS);
     expect(mine).toMatchObject([{ reason: 'failed', danger: true }]);
     expect((await signals()).at(-1)).toMatchObject({ open: true });
-    await q.k.call('duty', 'POST', `/resident-messages/unparsed/${mine[0].id}/close`, {});
+    await q.k.call('duty', 'POST', `/resident-messages/unparsed/${mine[0].id}/close`, { reason: 'no_work' });
   });
 });

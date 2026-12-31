@@ -4,12 +4,15 @@ import { onButton, onContact, settlePartner } from './engine-buttons.ts';
 import { onText } from './engine-text.ts';
 import { closedText, isUrgent } from './hours.ts';
 import { besideAnswer, onScale, scaleAnswer, withOutage } from './outage-talk.ts';
+import { answerClarify, countMisses, passOn } from './pass.ts';
 import { menu, reply, T } from './replies.ts';
 import { dropStale, knownDanger, leaveTalk, photoOnly, talkButton, talkText, withPhotos } from './talk.ts';
 import { TT } from './talk-replies.ts';
 import type { DialogState, Hint, Input, Outcome, Ports, Resident } from './types.ts';
 
 async function onMessage(ports: Ports, state: DialogState, resident: Resident, text: string, photos: string[], hint: Hint | null): Promise<Outcome> {
+  const answered = await answerClarify(ports, state, resident, text, photos);
+  if (answered) return answered;
   const talk = await talkText(ports, state, resident, text, photos);
   if ('replies' in talk) return talk;
   const s = talk;
@@ -28,6 +31,7 @@ async function onMessage(ports: Ports, state: DialogState, resident: Resident, t
 async function onAction(ports: Ports, state: DialogState, resident: Resident, action: string): Promise<Outcome> {
   // «Дополнить» заявку, про которую бот и так спрашивает, — повторить вопрос: в ответе может быть адрес.
   if (state.draft?.number !== undefined && action === `add:${state.draft.number}`) return onButton(ports, leaveTalk(state), resident, 'resume');
+  if (action === 'pass') return passOn(ports, leaveTalk(state), resident);
   const talk = await talkButton(ports, state, resident, action);
   if (talk) return talk;
   const s = leaveTalk(state);
@@ -58,7 +62,7 @@ export async function handle(ports: Ports, state: DialogState, resident: Residen
   const settled = await settlePartner(ports, talked);
   // Опасность, какой бы шаг ни шёл: сначала уточнения к уже поднятой тревоге, потом новая.
   const told = await follow(ports, before, input, settled, resident, (s) => handle(ports, s, resident, input));
-  const out = withoutDrop(await raise(ports, before, told, resident));
+  const out = countMisses(before, input, withoutDrop(await raise(ports, before, told, resident)));
   // Фото, про которое спросили «к какой заявке», ждёт только один ответ — в чужую заявку потом не попадёт.
   if (out.state.held && out.state.held === before.held) out.state = { ...out.state, held: undefined };
   // Приём закрыт: сказать сразу, как начали заявку, а не в конце.

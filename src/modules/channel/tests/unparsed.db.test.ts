@@ -24,7 +24,7 @@ afterAll(async () => q?.k.close());
 
 const raw = (event: object) => q.k.t.api.raw('POST', '/channel/events', event, q.bot);
 const base = (chat: string) => ({ eventId: `raw-${++n}`, channel: 'max', kind: 'message', chat: { id: chat, kind: 'dialog' }, sender: { id: chat, name: 'Тест Житель' }, sentAt: new Date().toISOString() });
-const close = (id: string, body: object = {}, who = 'duty') => q.k.call(who, 'POST', `/resident-messages/unparsed/${id}/close`, body);
+const close = (id: string, body: object = { reason: 'no_work' }, who = 'duty') => q.k.call(who, 'POST', `/resident-messages/unparsed/${id}/close`, body);
 const items = async (who?: string) => (await q.unparsed(who)).body.items as { id: string; text: string | null }[];
 const newTask = async () => {
   const r = await q.k.call('duty', 'POST', '/tasks', { workTypeId: q.k.ids.wt, title: 'Со слов жителя', address: { text: 'ул. Выдуманная, 15' } });
@@ -84,7 +84,7 @@ describe.skipIf(!url)('кто видит и что происходит с по�
   it('[5-14] начальник службы видит пустой список и закрыть не может, рабочему — отказ', async () => {
     const id = await given(q.someone());
     expect((await q.unparsed('chief')).body).toEqual({ items: [], waiting: { count: 0, oldestAt: null } });
-    expect((await close(id, {}, 'chief')).status).toBe(404);
+    expect((await close(id, undefined, 'chief')).status).toBe(404);
     expect((await q.unparsed('worker')).status).toBe(403);
     expect((await close('00000000-0000-4000-8000-000000000000')).status).toBe(404);
     await close(id);

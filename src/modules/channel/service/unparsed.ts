@@ -1,4 +1,5 @@
 // Сообщения жителей, которые ядро разобрать не смогло: их видит и закрывает человек. Об опасном сигнал идёт после первой же неудачи.
+import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { conflict, forbidden, notFound } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
@@ -7,13 +8,19 @@ import { hasPermission, scopeOf, type Principal } from '../../rights/index.ts';
 import { getDefaultService } from '../../services/index.ts';
 import { closeSignals, openSignal } from '../../signals/index.ts';
 import { dangerSaid, setResidentWaiting, taskForAction } from '../../tasks/index.ts';
+import { expectClarify } from '../repo/dialogs.ts';
+import { storeAsked } from '../repo/incoming.ts';
 import { addLink, linkOf } from '../repo/links.ts';
 import { insertMessage } from '../repo/messages.ts';
 import { enqueue } from '../repo/outbox.ts';
 import { attachPhotos } from '../repo/photos.ts';
 import { upsertResident } from '../repo/residents.ts';
 import * as repo from '../repo/unparsed.ts';
+import { detectHazard } from './hazard.ts';
 import { submitted, T } from './replies.ts';
+import { ASK_MS } from './talk.ts';
+import type { Story } from './types.ts';
+import { closeAnswer, type CloseInput } from './unparsed-answer.ts';
 
 type Chat = { channel: string; chatId: string };
 
@@ -38,6 +45,18 @@ export const wordsReleased = async (db: PoolClient, c: Chat): Promise<void> => w
 
 /** Программа не справилась, слова читает человек — житель об этом знает и не ждёт ответа бота. */
 export const tellGiven = (db: PoolClient, orgId: string, c: Chat): Promise<void> => enqueue(db, orgId, c.channel, c.chatId, [T.givenToPeople]);
+
+/** Житель попросил диспетчера прочитать самому: рассказ сразу в «Прочитайте сами». writtenAt — если его слова дошли с задержкой. */
+export async function askPerson(db: PoolClient, orgId: string, c: Chat & { externalId: string; writtenAt?: string }, story: Story): Promise<void> {
+  const payload = {
+    kind: 'message', chat: { id: c.chatId, kind: 'dialog' }, sender: { id: c.externalId }, text: story.text || null,
+    contact: story.phone ? { phone: story.phone } : null, attachments: story.photos.map((fileId) => ({ kind: 'image', fileId })),
+  };
+  await storeAsked(db, orgId, {
+    channel: c.channel, chatId: c.chatId, eventId: `asked:${randomUUID()}`, payload, sentAt: c.writtenAt ?? new Date().toISOString(), urgent: detectHazard(story.text) !== null,
+  });
+  await announce(db, orgId);
+}
 
 /** Чья это служба, по неразобранному не узнать: список видит только тот, кто отвечает за всю организацию. false — список пуст. */
 function sees(me: Principal): boolean {
@@ -65,12 +84,16 @@ function contentOf(p: Record<string, unknown>) {
   };
 }
 
+type Content = ReturnType<typeof contentOf>;
+/** Ждёт ли житель ответа: он что-то рассказал, и писать ему есть куда. */
+const waitsAnswer = (r: repo.UnparsedRow, c: Content) => r.chatId !== null && r.residentId !== null && (c.text !== null || c.photos.length > 0);
+
 function view(r: repo.UnparsedRow) {
   const c = contentOf(r.payload);
   const sender = (r.payload.sender ?? null) as { name?: unknown } | null;
   return {
     id: r.id, receivedAt: r.receivedAt.toISOString(), sentAt: r.sentAt?.toISOString() ?? null, text: c.text, about: c.about, photos: c.photos.length,
-    danger: r.urgent, attempts: r.attempts, reason: r.reason, residentName: r.residentName ?? str(sender?.name)?.slice(0, 200) ?? null, phone: r.phone ?? c.phone,
+    danger: r.urgent, attempts: r.attempts, reason: r.reason, residentName: r.residentName ?? str(sender?.name)?.slice(0, 200) ?? null, phone: r.phone ?? c.phone, waitsAnswer: waitsAnswer(r, c),
   };
 }
 
@@ -103,22 +126,29 @@ async function handOver(db: PoolClient, me: Principal, m: repo.UnparsedRow, task
   await enqueue(db, me.orgId, m.channel, m.chatId, [submitted(number)], task.id);
 }
 
-/** Сообщение, которое ещё в разговоре: разговор занимаем первым, как и разбор после паузы. */
+/** Разговор занимаем первым, как и разбор после паузы. */
 async function locked(db: PoolClient, id: string): Promise<repo.UnparsedRow | null> {
   const seen = await repo.findUnparsed(db, id);
-  if (seen?.state === 'held' && seen.chatId) await repo.lockChatDialog(db, { channel: seen.channel, chatId: seen.chatId });
+  if (seen?.chatId) await repo.lockChatDialog(db, { channel: seen.channel, chatId: seen.chatId });
   return repo.lockUnparsed(db, id);
 }
 
-export async function closeUnparsed(db: PoolClient, me: Principal, id: string, taskId: string | null): Promise<void> {
+export async function closeUnparsed(db: PoolClient, me: Principal, id: string, input: CloseInput): Promise<void> {
+  const taskId = input.taskId ?? null;
   if (!sees(me)) throw notFound();
   const m = await locked(db, id);
   if (!m) throw (await repo.wasThere(db, id)) ? conflict('Это сообщение уже закрыто или разобрано', 'already_closed') : notFound();
+  const said = contentOf(m.payload);
+  const answer = closeAnswer(input, said.text, waitsAnswer(m, said));
   if (taskId) await handOver(db, me, m, taskId);
+  if (answer && m.chatId) {
+    await enqueue(db, me.orgId, m.channel, m.chatId, [answer]);
+    if (input.reason === 'clarify') await expectClarify(db, m.channel, m.chatId, { story: said.text ?? 'Житель прислал фото.', until: new Date(Date.now() + ASK_MS).toISOString() });
+  }
   await repo.closeMessage(db, m, me.userId);
   if (m.state === 'held' && m.chatId) await repo.dropWords(db, { channel: m.channel, chatId: m.chatId, eventId: m.eventId });
   await closeSignals(db, { kind: 'unparsed', subjectId: id, reason: taskId ? 'task_created' : 'closed' });
-  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'channel.close', objectType: 'incoming', objectId: id, details: { taskId, reason: m.reason } });
+  await record(db, { orgId: me.orgId, actorId: me.userId, action: 'channel.close', objectType: 'incoming', objectId: id, details: { taskId, reason: m.reason, ...(answer ? { answer: input.reason } : {}) } });
 }
 
 const MEMO = `Программа сейчас не отвечает, ваше сообщение пока никто не прочитал.

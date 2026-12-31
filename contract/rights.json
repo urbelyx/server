@@ -1,5 +1,5 @@
 {
-  "contract": "0.55.0",
+  "contract": "0.56.0",
   "permissions": [
     {
       "code": "self.view",
@@ -864,6 +864,13 @@
       "operationId": "proposeAiSuggestion",
       "method": "POST",
       "path": "/ai/suggestions",
+      "permission": "ai.propose",
+      "public": false
+    },
+    {
+      "operationId": "listTasksForAssistant",
+      "method": "GET",
+      "path": "/ai/tasks",
       "permission": "ai.propose",
       "public": false
     },

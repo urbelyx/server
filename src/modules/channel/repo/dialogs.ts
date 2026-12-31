@@ -56,6 +56,14 @@ export async function saveDialog(db: Queryable, id: string, state: DialogState, 
   );
 }
 
+/** Диспетчер попросил уточнить: следующие слова жителя — ответ ему. */
+export async function expectClarify(db: Queryable, channel: string, chatId: string, clarify: { story: string; until: string }): Promise<void> {
+  await db.query(
+    `update channel.dialogs set state = state || jsonb_build_object('clarify', $3::jsonb), updated_at = now() where channel = $1 and chat_id = $2`,
+    [channel, chatId, JSON.stringify(clarify)],
+  );
+}
+
 /**
  * Сотрудник написал жителю по заявке: следующие слова жителя — ответ по ней. Строка диалога блокируется,
  * чтобы не затереть разбор, который идёт в это же время.

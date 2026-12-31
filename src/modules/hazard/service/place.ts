@@ -231,9 +231,18 @@ export function samePlace(a: DangerPlace | null, b: DangerPlace | null): boolean
   return a.entrance === b.entrance && (a.entrance !== null || SINGLE.includes(a.spot));
 }
 
+/** «Кв. 7», «квартира №7», «7» — одна квартира: в адресе заявки пишут по-разному, а в словах место — голый номер. «Офис 2» остаётся как есть. */
+function numberOnly(value: string | null | undefined, field: 'entrance' | 'premise'): string | null {
+  const text = value?.trim().toLowerCase() || null;
+  if (!text) return null;
+  const words = normalize(text.replace('№', ' ')).replace(/(\p{L})(?=\d)/gu, '$1 ').split(' ').filter((x) => !KEYWORDS.some(([f, re]) => f === field && re.test(x)));
+  const bare = words.join('');
+  return NUMBER.test(bare) ? bare : text;
+}
+
 /** Где это, если считать и адрес заявки: место не назвали или «у себя» — квартира заявителя, «в подъезде» — его подъезд. */
 export function whereIs(said: DangerPlace | null, address: { entrance?: string | null; premise?: string | null }): DangerPlace | null {
-  const home = { entrance: address.entrance?.trim().toLowerCase() || null, premise: address.premise?.trim().toLowerCase() || null };
+  const home = { entrance: numberOnly(address.entrance, 'entrance'), premise: numberOnly(address.premise, 'premise') };
   if (!said || (said.spot === 'flat' && !said.premise)) return home.entrance || home.premise ? { ...NOWHERE, ...home } : said;
   const inside = (said.spot === 'stairs' || said.spot === 'lift') && !said.entrance;
   return inside ? { ...said, entrance: home.entrance } : said;

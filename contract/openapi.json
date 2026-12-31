@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.55.0",
+    "version": "0.56.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -907,6 +907,59 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/ai/tasks": {
+      "get": {
+        "operationId": "listTasksForAssistant",
+        "summary": "Новые заявки без вида работ — помощнику, чтобы он предложил вид (только учётка помощника)",
+        "description": "Обезличенные слова новых заявок за сутки, у которых вид работ не указан и подсказки ещё не было. По возрастанию номера, после `after`:\nпрочитанное помощник помнит сам и передаёт `next` в следующем запросе. Текст, из которого личное не убрать, не отдаётся.\nГалочка организации aiSuggestions выключена — пустые списки, наружу не уходит ничего.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "ai.propose",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "default": 10
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Заявки и виды работ, из которых выбирать",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -4991,7 +5044,7 @@
       "post": {
         "operationId": "referTask",
         "summary": "Дать контакты или передать другой организации",
-        "description": "Дом не наш — закрывает задачу без нашего ремонта, результат — `contacts_given` или `passed_to_partner`. Из статусов new и assigned.\n`contacts` — жителю дали телефон организации; телефон должен быть проверен (иначе 409 `contact_not_checked`).\nДом наш, а эта организация такие работы на нём по записи не делает — 409 `own_house`.\n`passed` — обращение приняла другая организация; нужна действующая договорённость с передачей\nпо этому дому и виду работ (иначе 409 `no_agreement`) и кто принял.\nДом наш или неясно чей, `passed` (0.55.0) — заявка НЕ закрывается: статус, служба, исполнитель и срок прежние, в `partnerWork` видно,\nкакая организация делает работу. Результат проверяет наш сотрудник и сдаёт обычным порядком. Можно и из in_progress.\nОрганизация уже работает по заявке — 409 `partner_works`: сначала `POST /tasks/{taskId}/partner-work/end`.\nВозможную аварию отдать нельзя (409 `emergency_task`).\n",
+        "description": "Дом не наш — закрывает задачу без нашего ремонта, результат — `contacts_given` или `passed_to_partner`. Из статусов new и assigned.\n`contacts` — жителю дали телефон организации; телефон должен быть проверен (иначе 409 `contact_not_checked`).\nДом наш, а эта организация такие работы на нём по записи не делает — 409 `own_house`.\n`passed` — обращение приняла другая организация; нужна действующая договорённость с передачей\nпо этому дому и виду работ (иначе 409 `no_agreement`) и кто принял.\nДом наш или неясно чей, `passed` (0.56.0) — заявка НЕ закрывается: статус, служба, исполнитель и срок прежние, в `partnerWork` видно,\nкакая организация делает работу. Результат проверяет наш сотрудник и сдаёт обычным порядком. Можно и из in_progress.\nОрганизация уже работает по заявке — 409 `partner_works`: сначала `POST /tasks/{taskId}/partner-work/end`.\nВозможную аварию отдать нельзя (409 `emergency_task`).\n",
         "tags": [
           "tasks"
         ],
@@ -13099,6 +13152,58 @@
           },
           "id": {
             "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
+      "AiTaskList": {
+        "type": "object",
+        "required": [
+          "items",
+          "workTypes",
+          "next"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "taskId",
+                "text"
+              ],
+              "properties": {
+                "taskId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Слова заявки без телефонов, адресов и имён"
+                }
+              }
+            }
+          },
+          "workTypes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "next": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Номер последней просмотренной заявки, для `after`"
           }
         }
       },
