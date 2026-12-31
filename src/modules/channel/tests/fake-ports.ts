@@ -20,6 +20,7 @@ export interface Fake extends Ports {
   requests: MyRequest[];
   added: ({ number: number } & RequestAddition)[];
   rated: { number: number; score: number; comment?: string }[];
+  feedbacks: { number: number; text: string; photos: string[]; waiting: boolean }[];
   services: Map<string, HouseService>;
   hours: Intake;
   /** Действующее отключение любого ресурса по любому дому. */
@@ -28,7 +29,20 @@ export interface Fake extends Ports {
   passed: Story[];
 }
 
-type FakeTalk = TalkPorts & Pick<Fake, 'added' | 'rated' | 'services'>;
+function fakeFeedback(requests: MyRequest[]): Pick<Fake, 'feedbacks' | 'lastDone' | 'feedback'> {
+  const feedbacks: Fake['feedbacks'] = [];
+  return {
+    feedbacks,
+    async lastDone() {
+      return requests.find((r) => r.status === 'closed')?.number ?? null;
+    },
+    async feedback(number, said, waiting) {
+      feedbacks.push({ number, ...said, waiting });
+    },
+  };
+}
+
+type FakeTalk = TalkPorts & Pick<Fake, 'added' | 'rated' | 'feedbacks' | 'services'>;
 function fakeTalk(requests: MyRequest[]): FakeTalk {
   const added: Fake['added'] = [];
   const rated: Fake['rated'] = [];
@@ -40,6 +54,7 @@ function fakeTalk(requests: MyRequest[]): FakeTalk {
     added,
     rated,
     services,
+    ...fakeFeedback(requests),
     async addToRequest(number, a) {
       const r = find(number);
       if (!r) return 'none';

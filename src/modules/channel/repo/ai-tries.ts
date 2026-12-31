@@ -1,4 +1,4 @@
-// Последние обращения к ИИ-сервису: разбор слов жителей (channel.ai_requests) и домовые чаты (channel.house_chat_batches).
+// Последние обращения к ИИ-сервису: разбор слов жителей (channel.ai_requests), домовые чаты (channel.house_chat_batches), подсказки (channel.ai_calls).
 import type { Queryable } from '../../../db/pool.ts';
 
 /** Почему обращение не удалось; null — сервис ответил вовремя (пусть и не по форме). */
@@ -19,6 +19,8 @@ const TRIES = `
     union all
     select status, error, answered_at, deadline_at, created_at, model is not null from channel.house_chat_batches
       where status in ('answered', 'failed', 'late')
+    union all
+    select 'answered', error, at, at, at, true from channel.ai_calls where purpose = 'task'
   ) x where created_at > now() - interval '30 days'`;
 
 export interface Tries {

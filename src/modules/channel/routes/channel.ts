@@ -5,15 +5,13 @@ import { callerOf } from '../../../http/long-poll.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import { settle } from '../repo/outbox.ts';
 import { receive } from '../service/incoming.ts';
-import { aiStatus } from '../service/ai-status.ts';
-import { tasksForAssistant } from '../service/task-hints.ts';
-import { acceptAnswer, takeRequests, type AiAnswer } from '../service/assist.ts';
 import { pollOutbox } from '../service/outbox.ts';
 import { replyToResident } from '../service/reply.ts';
 import { testStaffMessenger } from '../service/staff-test.ts';
 import { memo } from '../service/unparsed.ts';
 import { saveBotSeen } from '../../integration/index.ts';
 import { acting } from '../../tasks/index.ts';
+import { aiRoutes } from './ai.ts';
 import { accountLinkRoutes } from './account-links.ts';
 import { houseChatRoutes } from './house-chats.ts';
 import { talkRoutes } from './talk.ts';
@@ -26,6 +24,7 @@ export async function channelRoutes(app: FastifyInstance, ctx: ModuleContext): P
   await accountLinkRoutes(app, ctx);
   await houseChatRoutes(app, ctx);
   await talkRoutes(app, ctx);
+  await aiRoutes(app, ctx);
   // Незнакомая ядру форма — тоже слова жителя: её не отвергаем, а записываем и отдаём человеку (service/incoming.ts).
   app.post<{ Body: unknown }>('/channel/events', { ...opts('channelEvent'), attachValidation: true }, async (req, reply) => {
     if (!ctx.pool) throw new Error('База не подключена');
@@ -45,18 +44,6 @@ export async function channelRoutes(app: FastifyInstance, ctx: ModuleContext): P
     if (!done) throw notFound();
     return reply.code(204).send();
   });
-  app.get<{ Querystring: { after?: number; limit?: number } }>('/ai/tasks', opts('listTasksForAssistant'), async (req) =>
-    inOrg(ctx, req, (db) => tasksForAssistant(db, req.query.after ?? 0, req.query.limit ?? 10)));
-  app.get('/ai/status', opts('getAiStatus'), async (req) => inOrg(ctx, req, (db) => aiStatus(db)));
-  // Помощник (ИИ): забирает обезличенные тексты и возвращает ярлыки (только ключ с правом ai.understand).
-  app.get<{ Querystring: { wait?: number; limit?: number } }>('/ai/requests', opts('takeAiRequests'), async (req) => {
-    const me = req.principal!;
-    if (!ctx.pool) throw new Error('База не подключена');
-    return { items: await takeRequests(ctx.pool, me.orgId, req.query.wait ?? 0, req.query.limit ?? 5, callerOf(ctx, req)) };
-  });
-  app.post<{ Params: { requestId: string }; Body: AiAnswer }>('/ai/requests/:requestId/answer', opts('answerAiRequest'), async (req) =>
-    inOrg(ctx, req, (db) => acceptAnswer(db, req.params.requestId, req.body)),
-  );
   app.post<{ Params: { taskId: string }; Body: { text: string } }>('/tasks/:taskId/resident-reply', opts('replyToResident'), async (req, reply) => {
     const out = await acting(ctx, req, `resident-reply:${req.params.taskId}`, (db, me) => replyToResident(db, me, req.params.taskId, req.body.text));
     return reply.code(202).send(out);

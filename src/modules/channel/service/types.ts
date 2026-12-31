@@ -205,6 +205,10 @@ export interface TalkPorts {
   /** null — заявка не его или дом в ней не определён. */
   requestPlace(number: number): Promise<RequestPlace | null>;
   rate(number: number, score: number): Promise<RateResult>;
+  /** Последняя заявка, о выполнении которой жителю сказали за последние трое суток: её он сейчас и оценивает. */
+  lastDone(): Promise<number | null>;
+  /** Слова о работе по выполненной заявке, без оценки. waiting — диспетчеру есть что сделать. */
+  feedback(number: number, said: { text: string; photos: string[] }, waiting: boolean): Promise<void>;
   /** true — по словам к этой заявке видно опасность («опять пахнет» к закрытой о газе). */
   rateComment(number: number, text: string): Promise<boolean>;
   /** Последняя заявка жителя, рядом с которой эти слова значат опасность («опять пахнет», а в ней был газ). null — такой нет или она давняя. */
