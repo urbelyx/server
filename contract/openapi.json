@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.56.0",
+    "version": "0.57.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -5129,6 +5129,65 @@
         "responses": {
           "200": {
             "description": "Задача после действия",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/split": {
+      "post": {
+        "operationId": "splitTask",
+        "summary": "Отделить вторую неисправность в свою заявку",
+        "description": "Житель сказал сразу о двух бедах: вторая становится отдельной заявкой с тем же адресом, телефоном и временем обращения и связана\nс первой (`Task.linked`). Срок — по виду работ от времени обращения. Дальше заявки живут сами: у каждой своя служба и свой статус.\nРазделяет только диспетчер (`tasks.create` и `tasks.handover` на всю организацию), иначе 403.\nОбращение остаётся одним: в «возможной аварии» и в числе обращений дома новая заявка не считается. Опасность, о которой по первой\nзаявке уже позвали, второй раз людей не зовёт; о новой опасности в `description` зовут, как обычно.\nЖителю об этом ничего не отправляется, переписка остаётся у первой заявки.\n409: `bad_status` (первая закрыта или отменена), `quiet_task`, `org_work` (работу выдала сама организация), `outage_check` (сначала\nрешение по отключению), `no_address` (адрес не подтверждён), `stale_version`; служба не может вести дом — как в `createTask`.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.create",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskSplit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Новая заявка",
             "content": {
               "application/json": {
                 "schema": {
@@ -16269,6 +16328,40 @@
         ],
         "description": "Работу делает другая организация, заявка при этом открыта и остаётся у службы; пусто — делаем сами"
       },
+      "LinkedTask": {
+        "type": "object",
+        "description": "Другая заявка из того же обращения. Без адреса, телефона и слов жителя — их видит тот, кто видит саму заявку",
+        "required": [
+          "id",
+          "number",
+          "title",
+          "serviceName",
+          "status",
+          "first"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string",
+            "description": "Вид работ по справочнику"
+          },
+          "serviceName": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus"
+          },
+          "first": {
+            "type": "boolean",
+            "description": "С неё началось обращение; переписка с жителем — у неё"
+          }
+        }
+      },
       "PowerKind": {
         "type": "string",
         "description": "`cutoff` — приостановить (отключить), `restore` — возобновить (подключить)",
@@ -16797,6 +16890,13 @@
           "partnerWork": {
             "$ref": "#/components/schemas/PartnerWorkOrNull"
           },
+          "linked": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkedTask"
+            },
+            "description": "Другие заявки из того же обращения (`splitTask`)"
+          },
           "dueAt": {
             "type": "string",
             "format": "date-time",
@@ -17226,7 +17326,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\noutage_check (совпало с отключением), outage_off (связь снята: исправили адрес, описание или вид работ),\noutage_link (связь подтверждена), outage_repair (направлена на ремонт),\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\nhandover_request (попросили другую службу), handover_decline (служба отказалась), handover_dispute (нет ответа\nв срок, решает диспетчер), handover_withdraw (просьбу отозвали), handover_keep (диспетчер оставил у прежней службы),\nhandover_close (просьба закрыта вместе с задачей); принятая передача — transfer,\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\nreport_received, report_held, report_confirmed, report_other_work, report_taken, report_opinion, report_accepted,\nreport_rejected, report_recheck (отчёт с телефона, см. `GET /tasks/{taskId}/reports`),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed (не авария),\nemergency_resolved (авария устранена), danger_resolved и danger_dismissed (устранена или снята одна из опасностей, авария идёт),\ndangers_merged (человек решил, что опасность одна), danger_split (что их несколько),\nwait (отложили: причина и день возврата), wait_ended (ожидание кончилось само или нажали «Продолжить»),\npartner_work (работу отдали другой организации, заявка открыта), partner_work_ended (закончила, отказалась или не отвечает)\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\noutage_check (совпало с отключением), outage_off (связь снята: исправили адрес, описание или вид работ),\noutage_link (связь подтверждена), outage_repair (направлена на ремонт),\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\nhandover_request (попросили другую службу), handover_decline (служба отказалась), handover_dispute (нет ответа\nв срок, решает диспетчер), handover_withdraw (просьбу отозвали), handover_keep (диспетчер оставил у прежней службы),\nhandover_close (просьба закрыта вместе с задачей); принятая передача — transfer,\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\nreport_received, report_held, report_confirmed, report_other_work, report_taken, report_opinion, report_accepted,\nreport_rejected, report_recheck (отчёт с телефона, см. `GET /tasks/{taskId}/reports`),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed (не авария),\nemergency_resolved (авария устранена), danger_resolved и danger_dismissed (устранена или снята одна из опасностей, авария идёт),\ndangers_merged (человек решил, что опасность одна), danger_split (что их несколько),\nwait (отложили: причина и день возврата), wait_ended (ожидание кончилось само или нажали «Продолжить»),\npartner_work (работу отдали другой организации, заявка открыта), partner_work_ended (закончила, отказалась или не отвечает),\nsplit (вторую неисправность отделили в свою заявку; её номер — в `reason`)\n"
           },
           "actorId": {
             "oneOf": [
@@ -17587,6 +17687,31 @@
             "minLength": 1,
             "maxLength": 2000,
             "description": "Что сказали. Остаётся записью в ходе заявки"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
+          }
+        }
+      },
+      "TaskSplit": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workTypeId",
+          "description"
+        ],
+        "properties": {
+          "workTypeId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "Что именно не так. Слова первой заявки сами не переносятся"
+          },
+          "serviceId": {
+            "$ref": "#/components/schemas/Id"
           },
           "expectedVersion": {
             "$ref": "#/components/schemas/ExpectedVersion"

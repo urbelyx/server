@@ -1,7 +1,8 @@
 # Модуль tasks — единая задача
 
-Хозяин таблиц `core.tasks`, `core.task_numbers`, `core.operation_keys`, `core.task_photos`, `core.task_notes`, `core.task_reports`, `core.task_dispatch`, `core.task_offers`, `core.task_handovers`, `core.task_waits`, `core.partner_works`.
+Хозяин таблиц `core.tasks`, `core.task_numbers`, `core.operation_keys`, `core.task_photos`, `core.task_notes`, `core.task_reports`, `core.task_dispatch`, `core.task_offers`, `core.task_handovers`, `core.task_waits`, `core.partner_works`, `core.task_links`.
 
+- Одно обращение, несколько заявок (`service/split.ts`): вторую неисправность отделяет диспетчер. Адрес, телефон и время обращения те же, связь — в `core.task_links` и всегда с первой заявкой. В «возможной аварии» и в числе обращений дома отделённая не считается, о той же опасности второй раз не зовут. Переписка с жителем остаётся у первой.
 - Создание (`service/insert.ts` — общее для всех источников): служба — указанная, иначе служба вида работ, иначе служба по умолчанию. Срок — по виду работ.
 - Доставка — по настройке службы (`deliveryMode`): сразу дежурному по графику или в очередь службы. С галочкой организации `taskOffers` вместо «сразу дежурному» работает подбор (ниже). Нет дежурного — задача в очереди с пометкой «нужен человек» (`needsAttention`, причина `no_one_on_duty`).
 - Ход: new → assigned → in_progress → done → closed; отмена из new, assigned, in_progress. Переназначить можно до выполнения. Исполнителем (вручную, по дежурству, в списке нагрузки) бывает только тот, чья роль даёт `tasks.complete` (`service/performers.ts`): начальнику — 409 `not_performer`; в смене только он — заявка в очереди с `no_one_on_duty`.

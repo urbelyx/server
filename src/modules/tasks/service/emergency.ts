@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import { countRequests, hush, knownThere, moreRequests, noRequests, placedOf } from '../../dangers/index.ts';
+import { countRequests, hush, knownThere, moreRequests, noRequests, openOf, placedOf } from '../../dangers/index.ts';
 import { record } from '../../journal/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
 import { moveEmergency } from '../../signals/index.ts';
@@ -48,6 +48,21 @@ async function joinExisting(db: PoolClient, orgId: string, actorId: string | nul
   await countRequests(db, orgId, group, [t.id], null);
   await record(db, { orgId, actorId, action: 'tasks.emergency_joined', objectType: 'task', objectId: t.id, details: { group } });
   return true;
+}
+
+/**
+ * Вторая заявка того же обращения. Обращением она не считается, поэтому «возможную аварию» не создаёт. Названа та же опасность, что уже
+ * ведёт авария первой заявки, — входит в неё и никого второй раз не зовёт; стало хуже или опасность новая — зовут, как обычно.
+ */
+export async function joinPart(
+  db: PoolClient, orgId: string, actorId: string | null, t: { id: string; houseId: string | null; worse: boolean }, first: { taskId: string; subject: string },
+): Promise<void> {
+  const mine = await openOf(db, t.id);
+  const known = new Set((await openOf(db, first.taskId)).map((d) => d.kind));
+  if (mine.length && mine.every((d) => known.has(d.kind)) && (await joinSubject(db, t.id, first.subject))) {
+    if (!t.worse) await hush(db, mine.map((d) => d.id), null);
+    await record(db, { orgId, actorId, action: 'tasks.emergency_joined', objectType: 'task', objectId: t.id, details: { group: first.subject } });
+  } else if (t.houseId) await joinExisting(db, orgId, actorId, { ...t, houseId: t.houseId });
 }
 
 /** Задаче указали вид работ или назвали в ней опасность: возможно, она об уже известной аварии этого дома. Дом уже занят вызывающим. */

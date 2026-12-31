@@ -1,5 +1,5 @@
 {
-  "contract": "0.56.0",
+  "contract": "0.57.0",
   "permissions": [
     {
       "code": "self.view",
@@ -1474,6 +1474,13 @@
       "method": "POST",
       "path": "/tasks/{taskId}/partner-work/end",
       "permission": "tasks.resolve",
+      "public": false
+    },
+    {
+      "operationId": "splitTask",
+      "method": "POST",
+      "path": "/tasks/{taskId}/split",
+      "permission": "tasks.create",
       "public": false
     },
     {

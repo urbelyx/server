@@ -19,7 +19,7 @@ const PLAIN = [
   'id', 'number', 'version', 'orgId', 'workTypeId', 'workTypeTitle', 'serviceId', 'serviceName', 'servicePhone', 'assigneeId', 'assigneeName', 'status', 'source',
   'photoCount', 'aiCreated', 'reports', 'needsAttention', 'attentionReason', 'quiet', 'residentWaiting', 'escalationLevel', 'escalatedAt', 'startedAt', 'dueAt',
   'receivedAt', 'emergencyGroup', 'externalDueAt', 'externalState', 'externalRoute', 'resolution', 'outage', 'createdAt', 'closedAt', 'handover', 'dispatch',
-  'complexity', 'complexityManual', 'hazard', 'emergency', 'emergencyConfirmed', 'triage', 'doneAt', 'review',
+  'complexity', 'complexityManual', 'hazard', 'emergency', 'emergencyConfirmed', 'triage', 'doneAt', 'review', 'linked',
 ] as const satisfies readonly (keyof Task)[];
 
 /** Новое поле заявки, о котором не решили, текст в нём или нет, — ошибка сборки, а не утечка. */
