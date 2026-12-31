@@ -5,7 +5,12 @@ import { Words } from './words-near.ts';
 
 type Rule = (w: Words) => boolean;
 
-const gas: Rule = (w) => w.near(['gas'], ['smell'], 8) || (w.has('gassed') && !w.near(['gassed'], ['test', 'sensor'], 3)) || (w.near(['gas'], ['broke'], 3) && w.has('pipe', 'gas') && !w.has('smoke'))
+/** Свистит или шипит кран, труба или шланг, и что-то говорит о газе: рядом плита, труба жёлтая или чем-то пахнет. Запах воды и сырости не в счёт. */
+const gasWhistle = (w: Words): boolean => w.near(['whistles', 'hisses'], ['handle'], 5)
+  && (w.near(['whistles', 'hisses'], ['gasThing'], 4) || w.near(['yellow'], ['handle'], 1)
+    || (w.near(['handle', 'whistles', 'hisses'], ['stinks'], 5) && !w.has('plainSmell') && !w.near(['stinks'], ['water'], 2)));
+
+const gas: Rule = (w) => gasWhistle(w) || w.near(['gas'], ['smell'], 8) || (w.has('gassed') && !w.near(['gassed'], ['test', 'sensor'], 3)) || (w.near(['gas'], ['broke'], 3) && w.has('pipe', 'gas') && !w.has('smoke'))
   || w.near(['gas'], ['fills'], 2) || (w.near(['sensor'], ['gas'], 4) && w.near(['alarmed'], ['gas'], 3) && !w.has('test')) || w.into(['gasFlows'], ['gasThing', 'heater', 'pipe'], 4) && w.near(['gas'], ['gasFlows'], 2) || (w.near(['gas'], ['gasFlows'], 2) && w.has('sick', 'whole', 'heater')) || w.near(['gas'], ['leaks'], 5) || w.near(['gas'], ['overLimit'], 5) || (w.near(['gasThing'], ['smell', 'leaks'], 4) && !w.has('burnt', 'smoke', 'burning', 'handle') && (w.has('gas', 'leaks') || w.near(['smell'], ['gasThing'], 5) && !w.has('structure')))
   || w.nearNo(['gas'], ['shuts'], 4);
 
