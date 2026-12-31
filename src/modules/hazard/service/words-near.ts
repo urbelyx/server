@@ -49,6 +49,11 @@ function oldRuptures(words: string[]): number[] {
     ...(last ? from(clause.slice(0, last.index).split(' ').filter(Boolean).length - 1, -1) : []),
   ];
 }
+/** «Поток воды слабый», «с маленьким давлением»: напор назвали, чтобы сказать, что его мало. */
+const PRESSURE = /^(?:напор|давлен|поток|стру[яеий])/u;
+const WEAK = /^(?:слаб|маленьк|низк|небольш|тонк)/u;
+const isWeakFlow = (words: string[], i: number): boolean => PRESSURE.test(words[i]!) && [i - 2, i - 1, i + 1, i + 2].some((j) => WEAK.test(words[j] ?? ''));
+
 const isRepeated = (clauses: string[]): boolean => clauses.some((c) => AGAIN.test(c) || STILL_HERE.test(c));
 const clausesOf = (text: string): string[] => text.replace(SHORT_FORMS, '$1 ').split(MARKS).map(normalize).filter(Boolean);
 
@@ -72,7 +77,7 @@ export class Words {
     this.list = clauses.flatMap((c, clause) => {
       const words = c.split(' ');
       const old = repeated ? [] : oldRuptures(words);
-      return words.map((w, i): Word => ({ text: w, concepts: over[clause] || old.includes(i) ? NOTHING : conceptsOf(w), clause, denied: deniedAt(words, i) }));
+      return words.map((w, i): Word => ({ text: w, concepts: over[clause] || old.includes(i) || isWeakFlow(words, i) ? NOTHING : conceptsOf(w), clause, denied: deniedAt(words, i) }));
     });
   }
 
