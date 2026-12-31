@@ -17,6 +17,7 @@ export const B = {
   drop: btn('Отменить', 'drop'),
   common: btn('Подъезд, подвал, двор', 'common'),
   noPhone: btn('Без телефона', 'nophone'),
+  pass: btn('Передать диспетчеру', 'pass'),
   contact: { text: 'Поделиться номером', kind: 'contact', action: null } as Button,
 };
 
@@ -56,11 +57,20 @@ export const T = {
   noRequests: reply('У вас пока нет заявок, поданных здесь.', [B.newRequest], [B.menu]),
   urgent: 'Если есть угроза жизни — звоните 112. Опишите, что случилось и где, — я сразу оформлю заявку.',
   givenToPeople: reply('Программа не смогла разобрать ваше сообщение, его прочитает диспетчер. Если срочно, звоните в диспетчерскую, при угрозе жизни — 112.', [B.menu]),
+  passed: reply('Передал диспетчеру ваши слова, он прочитает их сам. Ответ придёт сюда. При угрозе жизни звоните 112.', [B.newRequest], [B.menu]),
   noTopics: reply('Справка пока не заполнена.', [B.menu]),
 };
 
 export function otherCityReply(city: string): Reply {
   return reply(`Похоже, адрес не в нашем городе (${city}). Мы принимаем заявки только по домам, которые обслуживаем. Напишите улицу и номер дома.`, [B.drop]);
+}
+
+const short = (text: string) => (text.length > 120 ? `${text.slice(0, 119)}…` : text);
+
+/** Заявку начали и не отправили. */
+export function reminder(d: Draft): Reply {
+  const about = [d.problem && `«${short(d.problem)}»`, d.house && addressLine(d)].filter(Boolean).join(', ');
+  return reply(`Вы начали заявку, но не отправили её${about ? `: ${about}` : ''}. Диспетчер её пока не видит. Продолжим?`, [B.resume], [B.drop]);
 }
 
 const HAZARD_TEXT: Record<HazardAnswer, string> = { yes: 'есть', no: 'нет', unknown: 'житель не знает' };

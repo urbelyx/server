@@ -135,9 +135,9 @@ async function withoutDraft(ports: Ports, state: DialogState, resident: Resident
   }
   if (asked) {
     const fallback = await ports.topic('fallback');
-    return { state, replies: [fallback ? reply(fallback.text, ...topicButtons(fallback.buttons)) : T.noAnswer] };
+    return { state, replies: [fallback ? reply(fallback.text, ...topicButtons(fallback.buttons)) : T.noAnswer], miss: true };
   }
-  return { state, replies: [T.notUnderstood] };
+  return { state, replies: [T.notUnderstood], miss: true };
 }
 
 async function referenceByCode(ports: Ports, code: string) {
@@ -209,18 +209,19 @@ export async function onText(
   if (n === 'справка') return referenceList(ports, state);
   const p = await parse(ports, raw);
   if (state.draft?.number !== undefined) return onRaised(state, resident, p);
-  if (p.otherCity) return { state, replies: [otherCityReply(p.otherCity)] };
+  if (p.otherCity) return { state, replies: [otherCityReply(p.otherCity)], miss: true };
   if (!state.draft) return withoutDraft(ports, state, resident, raw, p, hint);
   const draft = merge(state.draft, p, state.step, hint);
   const noHouse = (state.step === 'address' || state.step === 'house_choice') && !draft.house && draft.options.length === 0;
-  if (noHouse && draft.problem === state.draft.problem) return { state, replies: [T.houseNotFound] };
-  const out = advance({ ...state, draft }, resident);
+  if (noHouse && draft.problem === state.draft.problem) return { state, replies: [T.houseNotFound], miss: true };
+  const out: Outcome = advance({ ...state, draft }, resident);
   // Тот же вопрос второй раз подряд: объяснить почему, а не повторять молча («Есть ли опасность?» дважды).
   // Если житель дописал подробности или адрес — это не непонятый ответ, вопрос просто повторяется после карточки.
   const same = (d: Draft) => JSON.stringify({ ...d, phone: null });
   if (out.state.step === state.step && BUTTON_STEPS.has(state.step) && same(draft) === same(state.draft)) {
     const phoneTaken = Boolean(p.phone) && p.phone !== state.draft.phone;
     out.replies.unshift(phoneTaken ? T.phoneSaved : T.useButtons);
+    if (!phoneTaken) return { ...out, miss: true };
   }
   return out;
 }

@@ -3,7 +3,7 @@ import type { Intake } from '../../settings/index.ts';
 import { matchCodes } from '../../reference/index.ts';
 import { normalize } from '../service/text.ts';
 import type { AccountPorts } from '../service/account-check.ts';
-import type { Answer, Clarification, Draft, FoundHouse, HouseService, MyRequest, OutageInfo, Ports, RequestAddition, TalkPorts } from '../service/types.ts';
+import type { Answer, Clarification, Draft, FoundHouse, HouseService, MyRequest, OutageInfo, Ports, RequestAddition, Story, TalkPorts } from '../service/types.ts';
 
 export const HOUSES: FoundHouse[] = [
   { houseId: 'h1', text: 'ул. Выдуманная, 15', tokens: ['выдуманная', '15'] },
@@ -25,6 +25,7 @@ export interface Fake extends Ports {
   /** Действующее отключение любого ресурса по любому дому. */
   off: OutageInfo | null;
   reported: Draft[];
+  passed: Story[];
 }
 
 type FakeTalk = TalkPorts & Pick<Fake, 'added' | 'rated' | 'services'>;
@@ -74,15 +75,25 @@ function fakeTalk(requests: MyRequest[]): FakeTalk {
   };
 }
 
+/** Что ушло диспетчеру в «Прочитайте сами». */
+function fakePass(): Pick<Fake, 'passed' | 'pass'> {
+  const passed: Story[] = [];
+  return {
+    passed,
+    async pass(story) {
+      passed.push(story);
+    },
+  };
+}
+
 export function fakePorts(agreedCodes: string[] = ['emergency_phones', 'intercom', 'heating_season', 'thanks']): Fake {
   const agreed = new Map<string, Answer>(agreedCodes.map((c) => [c, { text: `Ответ темы ${c}`, buttons: ['main_menu'] }]));
   const submitted: { draft: Draft; seq: number }[] = [];
   const clarified: Fake['clarified'] = [];
   const requests: MyRequest[] = [];
   return {
-    submitted,
-    clarified,
-    agreed,
+    ...fakePass(),
+    submitted, clarified, agreed,
     requests,
     hours: { open: true, next: null },
     async intake() {

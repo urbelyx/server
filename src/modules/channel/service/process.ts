@@ -22,6 +22,8 @@ export const PAUSE_MS = 6000;
 const WARN_EVERY_MS = 10 * 60_000;
 /** Сообщение шло дольше этого — в заявке будет сказано, когда житель его написал. */
 const LATE_MS = 5 * 60_000;
+/** Дольше бот слова не держит: такое время — ошибка часов, срок заявки по нему не считаем. */
+const SANE_MS = 31 * 86_400_000;
 
 export interface ChannelEvent {
   eventId: string;
@@ -177,7 +179,10 @@ async function acceptWords(db: PoolClient, orgId: string, actorId: string, row: 
 }
 
 /** Разбор мог задержаться: не отвечало ядро, мессенджер или сам разбор не выходил. */
-const lateAt = (e: ChannelEvent): string | undefined => (Date.now() - Date.parse(e.sentAt) > LATE_MS ? e.sentAt : undefined);
+function lateAt(e: ChannelEvent): string | undefined {
+  const ago = Date.now() - Date.parse(e.sentAt);
+  return ago > LATE_MS && ago < SANE_MS ? e.sentAt : undefined;
+}
 
 /** Разобрать записанное событие личного чата (service/incoming.ts). true — слова в разговоре ждут, пока житель допишет. */
 export async function acceptEvent(db: PoolClient, orgId: string, actorId: string, e: ChannelEvent): Promise<boolean> {

@@ -71,6 +71,8 @@ export interface Draft {
   raisedAt?: string;
   /** Житель замолчал, и в заявке это отмечено. */
   silent?: boolean;
+  /** О брошенной заявке житель уже получил напоминание: оно одно. */
+  reminded?: boolean;
   /** Номер квартиры не назвал, а сказанное вместо него ушло диспетчеру: дальше спрашиваем телефон. */
   noFlat?: boolean;
 }
@@ -119,6 +121,10 @@ export interface DialogState {
   /** Сотрудник написал жителю по заявке (или житель её дополнял): до этого времени его слова идут в заявку.
    * outage — обращение закрыто отключением: посторонний вопрос к нему не относится. */
   ask?: { number: number; until: string; outage?: boolean };
+  /** Сколько раз подряд бот не понял жителя и что тот писал. */
+  misses?: { n: number; said: string[] };
+  /** Диспетчер прочитал сообщение и попросил уточнить: о чём была речь и до какого времени ждём ответа. */
+  clarify?: { story: string; until: string };
   /** Фото, про которое спросили «к какой заявке»: ждёт один ответ. */
   held?: { text: string; photos: string[] };
 }
@@ -207,7 +213,16 @@ export interface TalkPorts {
   houseService(houseId: string): Promise<HouseService | null>;
 }
 
+/** Что житель успел рассказать боту. */
+export interface Story {
+  text: string;
+  photos: string[];
+  phone: string | null;
+}
+
 export interface Ports extends AccountPorts, TalkPorts {
+  /** Отдать рассказ диспетчеру в «Прочитайте сами», без заявки. */
+  pass(story: Story): Promise<void>;
   /** Открыт ли приём заявок по часам организации. */
   intake(): Promise<Intake>;
   housesIn(text: string): Promise<FoundHouse[]>;
@@ -240,6 +255,8 @@ export interface Outcome {
   state: DialogState;
   replies: Reply[];
   resident?: Partial<Resident>;
+  /** Бот не понял жителя: ответ по кругу, а не шаг вперёд. */
+  miss?: true;
 }
 
 export const emptyState = (): DialogState => ({ step: 'idle', draft: null, seq: 0 });

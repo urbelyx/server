@@ -4,6 +4,7 @@ import { HttpError } from '../../../http/errors.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import { failedMessages, retryMessage } from '../service/failed.ts';
 import { markRead, residentMessages } from '../service/messages.ts';
+import type { CloseInput } from '../service/unparsed-answer.ts';
 import { closeUnparsed, unparsedMessages } from '../service/unparsed.ts';
 import { PHOTO_MAX_BYTES, readResidentPhoto, receivePhoto, residentPhotoPath, type PhotoInput } from '../service/photos.ts';
 
@@ -48,9 +49,9 @@ export async function talkRoutes(app: FastifyInstance, ctx: ModuleContext): Prom
   app.get<{ Querystring: { limit?: number } }>('/resident-messages/unparsed', opts('listUnparsedResidentMessages'), async (req) =>
     inOrg(ctx, req, (db, me) => unparsedMessages(db, me, req.query.limit ?? 50)),
   );
-  app.post<{ Params: { messageId: string }; Body: { taskId?: string | null } }>(
+  app.post<{ Params: { messageId: string }; Body: CloseInput }>(
     '/resident-messages/unparsed/:messageId/close', opts('closeUnparsedResidentMessage'), async (req, reply) => {
-      await inOrg(ctx, req, (db, me) => closeUnparsed(db, me, req.params.messageId, req.body.taskId ?? null));
+      await inOrg(ctx, req, (db, me) => closeUnparsed(db, me, req.params.messageId, req.body));
       return reply.code(204).send();
     },
   );

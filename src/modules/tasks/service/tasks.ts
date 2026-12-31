@@ -18,9 +18,22 @@ export interface TaskInput {
   address: repo.TaskAddress;
   applicantPhone?: string;
   serviceId?: string;
+  /** Когда житель сообщил, если не сейчас. */
+  receivedAt?: string;
+}
+
+const OLDEST_MS = 31 * 24 * 3_600_000;
+/** Срок идёт со времени, когда сообщил житель (решение владельца 25.12.2026, правило 6). Часы у сотрудника бывают впереди. */
+function reportedAt(given: string | undefined): Date {
+  const now = Date.now();
+  const at = given ? Date.parse(given) : now;
+  if (at > now + 5 * 60_000) throw badRequest('Время обращения ещё не наступило');
+  if (at < now - OLDEST_MS) throw badRequest('Обращение старше месяца: проверьте дату');
+  return new Date(Math.min(at, now));
 }
 
 export async function create(db: PoolClient, me: Principal, input: TaskInput): Promise<repo.Task> {
+  const at = reportedAt(input.receivedAt);
   const wt = await getWorkType(db, input.workTypeId);
   if (!wt) throw badRequest('Вид работ не найден');
   if (input.address.houseId && !(await houseExists(db, input.address.houseId))) throw badRequest('Дом не найден');
@@ -30,7 +43,7 @@ export async function create(db: PoolClient, me: Principal, input: TaskInput): P
   const id = await insertPlanned(db, me.orgId, me.userId, {
     workTypeId: wt.id, service, title: input.title, description: input.description ?? null, address: input.address,
     applicantPhone: input.applicantPhone ?? null, source: { kind: 'manual', externalId: null },
-    dueAt: dueAt(new Date(), wt.dueMinutes), receivedAt: new Date().toISOString(), externalDueAt: null, attention,
+    dueAt: dueAt(at, wt.dueMinutes), receivedAt: at.toISOString(), externalDueAt: null, attention,
   });
   return (await repo.getTask(db, id))!;
 }

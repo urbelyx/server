@@ -25,6 +25,12 @@ export async function getResident(db: Queryable, id: string): Promise<ResidentRo
   return rows[0]!;
 }
 
+/** Номер жителя в мессенджере. */
+export async function externalIdOf(db: Queryable, id: string): Promise<string> {
+  const { rows } = await db.query<{ externalId: string }>(`select external_id as "externalId" from channel.residents where id = $1`, [id]);
+  return rows[0]!.externalId;
+}
+
 /** Номер жителя, только если он пришёл кнопкой мессенджера. */
 export async function verifiedPhone(db: Queryable, id: string): Promise<string | null> {
   const { rows } = await db.query<{ phone: string }>(`select phone from channel.residents where id = $1 and phone_verified`, [id]);
