@@ -107,6 +107,17 @@ describe.skipIf(!url)('взять себе, возврат, закрыть бе�
     expect((await call('worker', 'POST', `/tasks/${task.id}/start`)).body.status).toBe('in_progress');
   });
 
+  it('передали другой службе после возврата: там заявка не возвращённая, причина остаётся в ходе работы', async () => {
+    const task = await create('ул. Возвратная, 7');
+    await call('worker', 'POST', `/tasks/${task.id}/take`);
+    await call('worker', 'POST', `/tasks/${task.id}/complete`, { note: 'Перекрыли' });
+    await call('chief', 'POST', `/tasks/${task.id}/return`, { reason: 'Нужен ремонт' });
+    const moved = await call('dispatcher', 'POST', `/tasks/${task.id}/transfer`, { serviceId: ids.avar, reason: 'Ремонт за вами' });
+    expect(moved.body).toMatchObject({ serviceId: ids.avar, returnReason: null, transferReason: 'Ремонт за вами' });
+    const notes = (await call('dispatcher', 'GET', `/tasks/${task.id}/notes`)).body.items;
+    expect(notes).toContainEqual(expect.objectContaining({ kind: 'return', text: 'Нужен ремонт' }));
+  });
+
   it('закрыть без выезда может диспетчер, работник — нет; из «в работе» — нельзя', async () => {
     const task = await create('ул. Звонок, 8');
     expect((await call('worker', 'POST', `/tasks/${task.id}/resolve`, { kind: 'consultation', note: 'x' })).status).toBe(403);
