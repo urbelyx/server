@@ -55,14 +55,17 @@ const falling: Rule = (w) => {
 const pipeRupture = (w: Words): boolean => (w.near(['ruptured'], ['pipe', 'hot'], 4) || w.near(['blast'], ['pipe', 'hot'], 1))
   && !w.has('benignBoom', 'batteryCell') && !w.near(['ruptured', 'blast'], ['gas', 'gasThing', 'heater'], 2) && !w.near(['chatter'], ['ruptured'], 1);
 
-const burst: Rule = (w) => (pipeRupture(w) && w.near(['ruptured', 'blast'], ['hot'], 6)) || w.near(['hotWater'], ['floods'], 3) || w.near(['hot'], ['strongFlow'], 8) || w.near(['boiling'], ['flows', 'pipe'], 4) || w.near(['boiling', 'hot'], ['hurt'], 6);
+/** Свистит вода или пар — вырвалось под напором. Свистит сам кран, труба или батарея — шум, а не авария. */
+const jet = (w: Words): boolean => w.near(['whistles'], ['escapes'], 2);
+
+const burst: Rule = (w) => (jet(w) && w.has('hot', 'boiling')) || (pipeRupture(w) && w.near(['ruptured', 'blast'], ['hot'], 6)) || w.near(['hotWater'], ['floods'], 3) || w.near(['hot'], ['strongFlow'], 8) || w.near(['boiling'], ['flows', 'pipe'], 4) || w.near(['boiling', 'hot'], ['hurt'], 6);
 
 const flood: Rule = (w) => {
   if (w.near(['strongFlow'], ['test'], 2)) return false;
   if (w.has('sewer')) return w.near(['water'], ['volume'], 5);
   if (w.near(['floods'], ['below'], 3) && !w.near(['floods'], ['burnProducts'], 1)) return true;
   if (w.near(['water'], ['whole'], 4) && !w.has('gone')) return true;
-  return pipeRupture(w) || w.near(['pipe', 'water', 'flows'], ['strongFlow'], 6) || w.near(['water', 'flows'], ['volume'], 6) || w.near(['floodAll'], ['many'], 2) && w.has('pipe', 'strongFlow', 'volume');
+  return pipeRupture(w) || jet(w) || w.near(['pipe', 'water', 'flows'], ['strongFlow'], 6) || w.near(['water', 'flows'], ['volume'], 6) || w.near(['floodAll'], ['many'], 2) && w.has('pipe', 'strongFlow', 'volume');
 };
 
 const lift: Rule = (w) => {
@@ -138,7 +141,7 @@ export function signsIn(text: string): Exclude<HazardKind, 'reported'>[] {
  */
 export function hintsTrouble(text: string): boolean {
   return new Words(text).has(
-    'smell', 'leaks', 'smoke', 'flame', 'burnt', 'spark', 'current', 'bare', 'melts', 'sick', 'dizzy', 'flows', 'strongFlow', 'boiling', 'floods', 'collapse', 'weakFall', 'drops', 'sways',
+    'smell', 'leaks', 'smoke', 'flame', 'burnt', 'spark', 'current', 'bare', 'melts', 'sick', 'dizzy', 'flows', 'strongFlow', 'boiling', 'floods', 'whistles', 'collapse', 'weakFall', 'drops', 'sways',
     'lies', 'unwell', 'hurt', 'cries', 'help', 'stuck', 'trappedIn', 'boom', 'bang', 'damage', 'hole', 'openWide', 'broken', 'threat', 'imminent', 'overhead', 'cover', 'alarmed', 'beaten',
   );
 }
