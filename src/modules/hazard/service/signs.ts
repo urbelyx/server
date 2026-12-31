@@ -51,14 +51,18 @@ const falling: Rule = (w) => {
   return (loose || drops || soon || (w.near(['tree'], ['drops', 'sways'], 5) && w.has('passers', 'powerLine', 'structure'))) && !(w.has('finish') && !w.has('height', 'passers'));
 };
 
-const burst: Rule = (w) => w.near(['hotWater'], ['floods'], 3) || w.near(['hot'], ['strongFlow'], 8) || w.near(['boiling'], ['flows', 'pipe'], 4) || w.near(['boiling', 'hot'], ['hurt'], 6);
+/** «Взорвало стояк» — прорыв трубы, а не взрыв: вода, а горячая — ошпарит. Газовая труба, котёл и баллон — взрыв. */
+const pipeRupture = (w: Words): boolean => (w.near(['ruptured'], ['pipe', 'hot'], 4) || w.near(['blast'], ['pipe', 'hot'], 1))
+  && !w.has('benignBoom', 'batteryCell') && !w.near(['ruptured', 'blast'], ['gas', 'gasThing', 'heater'], 2) && !w.near(['chatter'], ['ruptured'], 1);
+
+const burst: Rule = (w) => (pipeRupture(w) && w.near(['ruptured', 'blast'], ['hot'], 6)) || w.near(['hotWater'], ['floods'], 3) || w.near(['hot'], ['strongFlow'], 8) || w.near(['boiling'], ['flows', 'pipe'], 4) || w.near(['boiling', 'hot'], ['hurt'], 6);
 
 const flood: Rule = (w) => {
   if (w.near(['strongFlow'], ['test'], 2)) return false;
   if (w.has('sewer')) return w.near(['water'], ['volume'], 5);
   if (w.near(['floods'], ['below'], 3) && !w.near(['floods'], ['burnProducts'], 1)) return true;
   if (w.near(['water'], ['whole'], 4) && !w.has('gone')) return true;
-  return w.near(['pipe', 'water', 'flows'], ['strongFlow'], 6) || w.near(['water', 'flows'], ['volume'], 6) || w.near(['floodAll'], ['many'], 2) && w.has('pipe', 'strongFlow', 'volume');
+  return pipeRupture(w) || w.near(['pipe', 'water', 'flows'], ['strongFlow'], 6) || w.near(['water', 'flows'], ['volume'], 6) || w.near(['floodAll'], ['many'], 2) && w.has('pipe', 'strongFlow', 'volume');
 };
 
 const lift: Rule = (w) => {
@@ -92,7 +96,8 @@ const trapped: Rule = (w) => {
 
 const explosion: Rule = (w) => {
   if (w.has('benignBoom')) return false;
-  return (w.has('boom') && !w.near(['boom'], ['pipe'], 3)) || (w.near(['bang', 'boom'], ['damage', 'gasPlace'], 6));
+  const place = w.near(['bang'], ['gasPlace'], 6) || (!pipeRupture(w) && w.near(['boom'], ['gasPlace'], 6));
+  return (w.has('boom') && !w.near(['boom'], ['pipe'], 3) && !pipeRupture(w)) || w.near(['bang', 'boom'], ['damage'], 6) || place;
 };
 
 const openShaft: Rule = (w) => {

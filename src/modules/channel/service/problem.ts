@@ -10,11 +10,15 @@ export type { ProblemKind } from './problem-words.ts';
 const WATER_KINDS = new Set<ProblemKind>(['no_hot_water', 'no_water']);
 const METERS = /водосчетчик\p{L}*|счетчик\p{L}*\s+(?:на\s+)?(?:(?:холодн|горяч)\p{L}*\s+)?(?:вод\p{L}*|хвс|гвс)/gu;
 
+const PIPE = /(?<![\p{L}])(?:труб|стояк|батаре|радиатор|кран)/u;
+
 function matches(text: string): ProblemKind[] {
   const n = normalize(text);
   const noMeters = n.replace(METERS, ' ');
   const danger = new Set<string>(saidDangers(text));
-  const named = (k: ProblemKind) => (k === 'gas' || k === 'explosion' ? danger.has(k) : PROBLEM_KINDS[k].re.test(WATER_KINDS.has(k) ? noMeters : n));
+  // «Взорвало стояк», «лопнула батарея»: прорыв узнали правила опасности, а вид — тот же, что у «прорвало трубу».
+  const ruptured = (danger.has('burst') || danger.has('flood')) && !danger.has('electricity') && PIPE.test(n);
+  const named = (k: ProblemKind) => (k === 'pipe_leak' && ruptured) || (k === 'gas' || k === 'explosion' ? danger.has(k) : PROBLEM_KINDS[k].re.test(WATER_KINDS.has(k) ? noMeters : n));
   const out = (Object.keys(PROBLEM_KINDS) as ProblemKind[]).filter(named);
   const drop = (k: ProblemKind) => out.includes(k) && out.splice(out.indexOf(k), 1);
   if (out.includes('no_hot_water') && out.includes('no_water')) drop(/холодн|хвс/u.test(n) ? 'no_hot_water' : 'no_water');
