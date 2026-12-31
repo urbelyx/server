@@ -8,6 +8,7 @@ import { record } from '../../journal/index.ts';
 import { allowsService, serviceFilter, type Principal } from '../../rights/index.ts';
 import * as repo from '../repo/people.ts';
 import { changesOf, checkAppointment, checkKnownRoles, ensureMayAppoint, ensureMayManage } from './appoint.ts';
+import { checkEmployer, employersOf, type Employer } from './employer.ts';
 import { leaving } from './leaving.ts';
 import { moving } from './moving.ts';
 
@@ -24,13 +25,14 @@ function checkServices(me: Principal, permission: string, serviceIds: string[]):
   if (serviceIds.some((id) => !allowsService(me, permission, id))) throw forbidden();
 }
 
-export type Person = repo.Person & { hasLogin: boolean; lockedUntil: string | null };
+export type Person = Omit<repo.Person, 'employerId'> & { employer: Employer | null; hasLogin: boolean; lockedUntil: string | null };
 
 async function withLogin(db: PoolClient, list: repo.Person[]): Promise<Person[]> {
   const states = await loginStates(db, list.map((p) => p.id));
-  return list.map((p) => {
+  const employer = await employersOf(db, list);
+  return list.map(({ employerId, ...p }) => {
     const locked = states.get(p.id);
-    return { ...p, hasLogin: states.has(p.id), lockedUntil: locked ? locked.toISOString() : null };
+    return { ...p, employer: employer(employerId), hasLogin: states.has(p.id), lockedUntil: locked ? locked.toISOString() : null };
   });
 }
 
@@ -136,6 +138,7 @@ export async function create(db: PoolClient, me: Principal, input: PersonInput):
   const roles = input.roles ?? [];
   checkKnownRoles(roles);
   ensureMayAppoint(me, [], roles);
+  await checkEmployer(db, me, null, input.employerId);
   const memberships = input.memberships ?? [];
   const id = await repo.insertPerson(db, me.orgId, input).catch((e) => Promise.reject(fromDbError(e) ?? e));
   await saveMemberships(db, me, id, memberships);
@@ -151,6 +154,7 @@ export async function update(db: PoolClient, me: Principal, id: string, input: P
   if (memberships) await moving()?.lock(db, id);
   await repo.lockPerson(db, id);
   const p = await manageable(db, me, id);
+  await checkEmployer(db, me, p.employerId, input.employerId);
   const change = changesOf(p, { roles, memberships, active });
   if (change) checkAppointment(me, p, change, reason);
   await repo.updatePerson(db, id, { ...fields, roles: change?.roles, active: change?.active }).catch((e) => Promise.reject(fromDbError(e) ?? e));
