@@ -13,13 +13,14 @@ export interface LinkedTask {
 
 const FIRST = `coalesce((select k.first_id from core.task_links k where k.task_id = core.tasks.id), core.tasks.id)`;
 
-/** Остальные заявки обращения — полем в списке полей core.tasks. */
+/** Остальные заявки обращения — полем в списке полей core.tasks. Номера сначала собираются, потом заявки берутся по ним: с «или» база читала бы всю таблицу на каждую строку списка. */
 export const LINKED_JSON = `(select coalesce(json_agg(json_build_object('id', x.id, 'number', x.number, 'title', coalesce(w.title, 'Вид работ уточняется'),
     'serviceName', s.title, 'status', x.status, 'first', x.id = f.id) order by x.number), '[]'::json)
   from (select ${FIRST} as id) f
-    join core.tasks x on x.id = f.id or x.id in (select l.task_id from core.task_links l where l.first_id = f.id)
+    cross join lateral (select f.id as task_id union all select l.task_id from core.task_links l where l.first_id = f.id) m
+    join core.tasks x on x.id = m.task_id
     join core.services s on s.id = x.service_id left join core.work_types w on w.id = x.work_type_id
-  where x.id <> core.tasks.id)`;
+  where m.task_id <> core.tasks.id)`;
 
 /** Заявка t — отделённая: в числе обращений её не считают. */
 export const IS_PART = (t: string) => `exists (select 1 from core.task_links l where l.task_id = ${t}.id)`;
