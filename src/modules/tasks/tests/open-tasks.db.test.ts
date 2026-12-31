@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { Kit } from '../../../testing/dispatch-kit.ts';
+import { visible } from '../../../testing/visible.ts';
 
 const k = new Kit(['w1', 'w2', 'w3']);
 const H = 3_600_000;
@@ -152,7 +153,7 @@ async function closed(who: string, id: string, number: number) {
     }
   }
   for (const path of ['/me/offers', '/tasks', '/tasks/counts', '/signals?scope=all', '/task-reports?mine=true']) {
-    expect(JSON.stringify((await k.call(who, 'GET', path)).body)).not.toMatch(SECRET);
+    expect(visible((await k.call(who, 'GET', path)).body)).not.toMatch(SECRET);
   }
   expect((await k.call(who, 'POST', `/tasks/${id}/start`)).status).toBe(404);
 }

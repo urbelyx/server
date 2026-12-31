@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { runEscalation } from '../index.ts';
 import { Kit } from '../../../testing/dispatch-kit.ts';
+import { visible } from '../../../testing/visible.ts';
 
 const k = new Kit(['w1', 'w2', 'w3', 'w4']);
 beforeAll(async () => {
@@ -43,7 +44,7 @@ describe.skipIf(!url)('предложение и принятие', () => {
     const mine = (await k.call(a!, 'GET', '/me/offers')).body.items;
     expect(mine).toHaveLength(1);
     expect(mine[0]).toMatchObject({ taskId: x.id, number: x.number, title: 'Течь', address: null, complexity: 2, expired: false });
-    expect(JSON.stringify(mine)).not.toMatch(/кв\. 5|текст жителя|1234/);
+    expect(visible(mine)).not.toMatch(/кв\. 5|текст жителя|1234/);
     expect((await k.call(a!, 'GET', `/tasks/${x.id}`)).status).toBe(404);
     expect((await k.call(other, 'GET', '/tasks?available=true')).body.items).toEqual([]);
     expect(await k.call(other, 'POST', `/tasks/${x.id}/take`)).toMatchObject({ status: 409, body: { code: 'offers_active' } });

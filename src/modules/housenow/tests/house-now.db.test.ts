@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { at, Kit } from '../../../testing/outages.ts';
+import { visible } from '../../../testing/visible.ts';
 
 let k: Kit;
 const FLAT = '777';
@@ -42,7 +43,7 @@ describe.skipIf(!url)('кто что видит', () => {
       const of = (id: string) => r.tasks.find((t: { id: string }) => t.id === id);
       expect(of(mine)).toMatchObject({ visible: true, premise: FLAT, title: WORDS });
       expect(of(other)).toMatchObject({ visible: false, premise: null, entrance: null, assigneeName: null });
-      const text = JSON.stringify(of(other));
+      const text = visible(of(other));
       for (const secret of [FLAT, 'Выдуманная', 'Тест', '900']) expect(text).not.toContain(secret);
     }
     const p = await now('chiefp');
