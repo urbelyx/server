@@ -1,5 +1,5 @@
 // Обращение по дому, где ремонт ведём не мы: дать контакты организации или передать ей (решение владельца 23.12.2026).
-// Два разных результата; выполненным ремонтом не считается ни один.
+// Два разных результата; выполненным ремонтом не считается ни один. На нашем доме передача заявку не закрывает (partner-work.ts).
 import type { PoolClient } from 'pg';
 import { badRequest, conflict } from '../../../http/errors.ts';
 import { contactsForHouse, houseStanding, mayGiveContacts, servingAt } from '../../houses/index.ts';
@@ -14,6 +14,7 @@ import { ensureNoDangerSaid, ensureNoEmergency } from './danger.ts';
 import { closeDispatch } from './dispatch.ts';
 import { isUrgent } from './dispatch-rules.ts';
 import { closeOpen } from './handover-note.ts';
+import { giveToPartner } from './partner-work.ts';
 import { nextStatus } from './rules.ts';
 import { settleWait } from './wait-end.ts';
 
@@ -28,13 +29,14 @@ export interface ReferralInput {
 
 const RESOLUTION = { contacts: 'contacts_given', passed: 'passed_to_partner' } as const;
 
-/** Передать можно только по действующей договорённости с передачей — на этот дом и вид работ. */
-async function ensureAgreement(db: PoolClient, task: repo.Task, partnerId: string): Promise<void> {
-  const houseId = task.address.houseId;
-  const list = houseId ? await servingAt(db, await houseStanding(db, houseId), task.workTypeId) : [];
+/** Передать можно только по действующей договорённости с передачей — на этот дом и вид работ. true — дом не наш, обращение уходит совсем. */
+async function checkAgreement(db: PoolClient, task: repo.Task, partnerId: string): Promise<boolean> {
+  const house = task.address.houseId ? await houseStanding(db, task.address.houseId) : null;
+  const list = house ? await servingAt(db, house, task.workTypeId) : [];
   if (!list.some((a) => a.partnerId === partnerId && a.performer === 'partner' && a.referralAllowed && !a.emergencyOnly)) {
     throw conflict('Нет действующей договорённости о передаче обращений по этому дому и виду работ', 'no_agreement');
   }
+  return house?.kind === 'foreign';
 }
 
 /** Когда приняли: не в будущем и не раньше самого обращения. */
@@ -69,8 +71,8 @@ export async function refer(db: PoolClient, me: Principal, id: string, i: Referr
   const task = await lockVisible(db, me, id, i.expectedVersion);
   ensure(me, 'tasks.resolve', task);
   if (task.quiet) throw conflict('Задача из прошлого — только учёт: её можно отменить, но не передать', 'quiet_task');
-  nextStatus('resolve', task.status);
-  if (isUrgent(task)) throw conflict('Возможная авария: её ведут по аварийному порядку, закрыть передачей нельзя', 'emergency_task');
+  if (i.kind === 'contacts') nextStatus('resolve', task.status);
+  if (isUrgent(task)) throw conflict('Возможная авария: её ведут по аварийному порядку, отдать другой организации нельзя', 'emergency_task');
   const partner = await getPartner(db, i.partnerId);
   if (!partner?.active) throw badRequest('Организация не найдена или в архиве');
   if (i.kind === 'contacts' && !contactReady(partner)) throw conflict('Телефон организации не заполнен или не проверен', 'contact_not_checked');
@@ -80,7 +82,11 @@ export async function refer(db: PoolClient, me: Principal, id: string, i: Referr
   }
   if (i.kind === 'passed') {
     if (!i.acceptedBy?.trim()) throw badRequest('Укажите, кто принял обращение');
-    await ensureAgreement(db, task, partner.id);
+    if (!(await checkAgreement(db, task, partner.id))) {
+      // Дом наш или неясно чей: заявка открыта, пока сделанное не проверит наш сотрудник.
+      await giveToPartner(db, me, task, { partnerId: partner.id, acceptedBy: i.acceptedBy.trim(), acceptedAt: acceptedAt(task, i), note: i.note?.trim() || null });
+      return (await repo.getTask(db, id))!;
+    }
   }
   await close(db, { orgId: me.orgId, actorId: me.userId, by: me.userId }, task, partner, i);
   return (await repo.getTask(db, id))!;

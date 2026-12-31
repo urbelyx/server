@@ -5,6 +5,7 @@ import { namesOf } from '../../people/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { titlesOf } from '../../services/index.ts';
 import { reasonsOf } from '../repo/handovers.ts';
+import { partnersOfWorks } from '../repo/partner-works.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, canView } from './access.ts';
 import { notVisible } from './moved.ts';
@@ -43,6 +44,8 @@ interface Reasons {
   handovers: Awaited<ReturnType<typeof reasonsOf>>;
   /** Основания решений об опасностях, по номерам. */
   bases: Map<string, string>;
+  /** Организации, которым отдавали работу, по номерам работ. */
+  partners: Map<string, string>;
 }
 
 const ENDED = ['tasks.emergency_resolved', 'tasks.emergency_dismissed', 'tasks.danger_resolved', 'tasks.danger_dismissed'];
@@ -58,6 +61,8 @@ function basisIds(r: JournalRow): string[] {
 function reasonOf(r: JournalRow, reasons: Reasons): string | null {
   const bases = new Set(basisIds(r).map((id) => reasons.bases.get(id)).filter((b): b is string => !!b));
   if (bases.size) return [...bases].join('; ');
+  if (r.action === 'tasks.partner_work') return reasons.partners.get(str(r.details.workId) ?? '') ?? null;
+  if (r.action === 'tasks.partner_work_ended') return str(r.details.outcome);
   const h = reasons.handovers.get(str(r.details.handoverId) ?? '');
   if (!h) return null;
   if (r.action === 'tasks.handover_requested') return h.reason;
@@ -88,7 +93,7 @@ function toItem(r: JournalRow, people: Map<string, string>, services: Map<string
   const assignee = str(d.assigneeId);
   const service = str(d.serviceId) ?? str(d.toServiceId);
   const created = short === 'created';
-  const statusChange = !['created', 'escalated', 'classify', 'possible_emergency', 'note', 'edit', 'complexity', ...DISPATCH].includes(short) && !short.includes('signal') && !short.includes('emergency') && !short.startsWith('danger') && !short.startsWith('triage') && !short.startsWith('handover_');
+  const statusChange = !['created', 'escalated', 'classify', 'partner_work', 'partner_work_ended', 'possible_emergency', 'note', 'edit', 'complexity', ...DISPATCH].includes(short) && !short.includes('signal') && !short.includes('emergency') && !short.startsWith('danger') && !short.startsWith('triage') && !short.startsWith('handover_');
   return {
     at: new Date(r.at).toISOString(),
     action: ACTION[short] ?? short,
@@ -113,7 +118,7 @@ export async function history(db: PoolClient, me: Principal, id: string): Promis
   const handovers = await reasonsOf(db, id);
   const chooses = allows(me, 'tasks.assign', task);
   const rows = (await entriesFor(db, 'task', id)).filter((r) => !HIDDEN.includes(r.action) && (chooses || !DISPATCH.includes(r.action.replace(/^tasks\./, ''))));
-  const reasons = { handovers, bases: await basesOf(db, rows.flatMap(basisIds)) };
+  const reasons = { handovers, partners: await partnersOfWorks(db, id), bases: await basesOf(db, rows.flatMap(basisIds)) };
   const ids = (k: string[]) => [...new Set(rows.flatMap((r) => k.map((x) => str(r.details[x]))).filter((v): v is string => !!v))];
   const people = await namesOf(db, [...new Set([...rows.map((r) => r.actorId).filter((v): v is string => !!v), ...ids(['assigneeId']), ...rows.flatMap((r) => list(r.details.personIds))])]);
   const services = await titlesOf(db, ids(['serviceId', 'toServiceId']));
