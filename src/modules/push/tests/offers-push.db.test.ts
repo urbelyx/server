@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { url } from '../../../testing/db.ts';
 import { Kit } from '../../../testing/dispatch-kit.ts';
+import { visible } from '../../../testing/visible.ts';
 import { runPushFor, type Sender } from '../index.ts';
 
 const k = new Kit(['w1', 'w2', 'w3']);
@@ -57,7 +58,7 @@ describe.skipIf(!url)('уведомления подбора', () => {
     await push();
     all.push(...sent);
     expect(all.map((s) => s.type)).toEqual(expect.arrayContaining(['offer', 'offer_closed', 'assigned']));
-    expect(JSON.stringify(all)).not.toMatch(/Скрытая|кв\.|Иванова|Секретный|1234/);
+    expect(visible(all)).not.toMatch(/Скрытая|кв\.|Иванова|Секретный|1234/);
   });
 
   it('взяли раньше, чем ушло уведомление, — предложение никому не шлётся', async () => {

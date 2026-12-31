@@ -4,6 +4,7 @@ import { issueAgentKey } from '../../auth/index.ts';
 import { setOwnSections, setScopeRules } from '../../houses/index.ts';
 import { withOrg } from '../../../db/pool.ts';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
+import { visible } from '../../../testing/visible.ts';
 
 let t: TestDb;
 let orgId: string;
@@ -64,7 +65,7 @@ describe.skipIf(!url)('рабочий до принятия', () => {
     const replies = [brief, await asWorker('GET', `/tasks/${task.id}`), await asWorker('GET', '/tasks'), await asWorker('GET', '/tasks?available=true'),
       await asWorker('GET', '/tasks?q=1234'), await asWorker('GET', `/houses/${house.uk}/standing`), await asWorker('GET', `/houses/${house.uk}/card`),
       await asWorker('POST', `/tasks/${task.id}/referral`, { kind: 'contacts', partnerId: id.uk })];
-    for (const r of replies) expect(JSON.stringify(r.body)).not.toMatch(SECRET);
+    for (const r of replies) expect(visible(r.body)).not.toMatch(SECRET);
     expect([replies[1]!.status, replies[7]!.status]).toEqual([404, 403]);
     for (const who of ['disp', 'chief']) expect((await call(who, 'GET', `/tasks/${task.id}`)).body).toMatchObject(PRIVATE);
     expect((await asWorker('POST', `/tasks/${task.id}/take`)).body).toMatchObject({ applicantPhone: PRIVATE.applicantPhone, address: { premise: 'кв. 5' } });
@@ -78,7 +79,7 @@ describe.skipIf(!url)('рабочий до принятия', () => {
     expect((await send()).body).toMatchObject({ resolution: 'passed_to_partner', referral: { acceptedBy: 'Кузнецова' } });
     const { rows } = await t.admin.query(`select response::text r from core.operation_keys where org_id = $1 and key = 'key-referral-0001'`, [orgId]);
     expect(rows).toHaveLength(1);
-    expect(rows[0].r).not.toMatch(SECRET);
+    expect(visible(rows[0].r)).not.toMatch(SECRET);
     // Диспетчер заявку видит — повтор отдаёт ему всё.
     expect(await send()).toMatchObject({ status: 200, body: { referral: { acceptedBy: 'Кузнецова', note: 'Секретная заметка' }, applicantPhone: PRIVATE.applicantPhone } });
   });
