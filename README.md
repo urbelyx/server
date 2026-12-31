@@ -53,4 +53,4 @@ npm run agent-key -- issue <orgId> <название>   # ключ агента 
 npm run agent-key -- issue <orgId> <название> messenger   # ключ бота мессенджера
 npm run reference -- import <orgId> <файл.json>   # справка бота из файла (файл с телефонами — вне репозитория)
 ```
-Окружение: `PORT`, `HOST`, `DATABASE_URL`, `APP_VERSION`; для миграций ещё `APP_DB_ROLE`. Значения — только на сервере, не в репозитории.
+Окружение: `PORT`, `HOST`, `DATABASE_URL`, `APP_VERSION`, `BRAND_NAME` (название программы в текстах сотрудникам, `src/brand.ts`; пусто — Urbelyx); для миграций ещё `APP_DB_ROLE`. Значения — только на сервере, не в репозитории.

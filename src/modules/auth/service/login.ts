@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import type { PoolClient } from 'pg';
+import { brandName } from '../../../brand.ts';
 import { withOrg } from '../../../db/pool.ts';
 import { HttpError } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
@@ -18,7 +19,7 @@ export interface LoginInput {
   login: string;
   password: string;
   client: Client;
-  /** Код второго шага (панель): из приложения Urbelyx или приложения-аутентификатора. */
+  /** Код второго шага (панель): из нашего приложения или приложения-аутентификатора. */
   code?: string;
   deviceId?: string;
   deviceName?: string;
@@ -49,7 +50,7 @@ export const wrongCode = () => new HttpError(401, 'invalid_code', 'Код не �
 const locked = () => new HttpError(429, 'locked', 'Вход временно закрыт после неверных попыток. Попробуйте через 15 минут');
 const noDevice = (pending: boolean) => pending
   ? new HttpError(403, 'device_pending', 'Ваш телефон ждёт подтверждения начальника. После подтверждения войдите снова')
-  : new HttpError(403, 'trusted_device_required', 'Сначала войдите в приложение Urbelyx на телефоне — начальник подтвердит телефон');
+  : new HttpError(403, 'trusted_device_required', `Сначала войдите в приложение «${brandName()}» на телефоне — начальник подтвердит телефон`);
 
 type Who = { orgId: string; personId: string };
 
