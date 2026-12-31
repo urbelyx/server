@@ -15,7 +15,8 @@ export async function list(db: PoolClient, me: Principal, serviceId: string, fro
   const start = from ?? new Date().toISOString();
   const end = to ?? new Date(Date.parse(start) + WEEK).toISOString();
   if (Date.parse(end) <= Date.parse(start)) throw badRequest('Конец периода раньше начала');
-  return repo.listShifts(db, serviceId, start, end);
+  // Имена — только тому, кому видны сотрудники службы: работник чужих имён в графике не видел и раньше.
+  return repo.listShifts(db, serviceId, start, end, allowsService(me, 'people.view', serviceId));
 }
 
 /** Смены сейчас без отсутствующих (отпуск, больничный и т. п. важнее графика). */
@@ -45,8 +46,8 @@ export async function create(db: PoolClient, me: Principal, serviceId: string, s
   if (!allowsService(me, 'duty.manage', serviceId)) throw forbidden();
   const span = Date.parse(s.endsAt) - Date.parse(s.startsAt);
   if (!(span > 0 && span <= WEEK)) throw badRequest('Смена должна заканчиваться позже начала и быть не длиннее 7 суток');
-  if (!(await membershipOf(db, s.personId, serviceId))) throw conflict('Сотрудник не состоит в этой службе или неактивен');
   await lockSchedule(db, s.personId);
+  if (!(await membershipOf(db, s.personId, serviceId))) throw conflict('Сотрудник не состоит в этой службе или неактивен');
   const same = await repo.sameShift(db, { serviceId, ...s });
   if (same) return same;
   const shift = await repo.insertShift(db, me.orgId, { serviceId, ...s }).catch((e) => Promise.reject(fromDbError(e) ?? e));

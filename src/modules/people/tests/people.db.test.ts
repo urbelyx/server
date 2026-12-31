@@ -56,7 +56,7 @@ describe.skipIf(!url)('сотрудники, службы и дежурства 
 });
 
 describe.skipIf(!url)('сотрудники: смены, служба по умолчанию, журнал', () => {
-  it('из службы со сменами убрать нельзя, после удаления смены — можно', async () => {
+  it('из службы, где он сейчас на смене, без подтверждения убрать нельзя', async () => {
     expect((await call('admin', 'PATCH', `/people/${ids.w1}`, { memberships: [], reason: 'Проверка' })).status).toBe(409);
     expect((await call('chief', 'DELETE', `/services/${ids.s1}/duty/${ids.shift}`)).status).toBe(204);
     const res = await call('admin', 'PATCH', `/people/${ids.w1}`, { memberships: [], active: false, reason: 'Проверка' });

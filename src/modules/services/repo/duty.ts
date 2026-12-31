@@ -6,26 +6,30 @@ export interface DutyShift {
   personId: string;
   startsAt: string;
   endsAt: string;
+  /** Только в графике за период: переведённого в другую службу в списке сотрудников прежней уже нет. */
+  personName?: string;
 }
 
 const COLS = `id, service_id as "serviceId", person_id as "personId", starts_at as "startsAt", ends_at as "endsAt"`;
 
 /** Смены, которые пересекаются с периодом. */
-export async function listShifts(db: Queryable, serviceId: string, from: string, to: string): Promise<DutyShift[]> {
+export async function listShifts(db: Queryable, serviceId: string, from: string, to: string, names = false): Promise<DutyShift[]> {
   const { rows } = await db.query<DutyShift>(
-    `select ${COLS} from core.duty_shifts
-     where service_id = $1 and starts_at < $3 and ends_at > $2 order by starts_at, id`,
+    `select s.*${names ? ', p.name as "personName"' : ''} from (select ${COLS} from core.duty_shifts
+       where service_id = $1 and starts_at < $3 and ends_at > $2) s
+     join core.people p on p.id = s."personId" order by s."startsAt", s.id`,
     [serviceId, from, to],
   );
   return rows;
 }
 
-/** Кто дежурит в момент времени: только активные сотрудники, первым — кто заступил раньше. */
+/** Кто дежурит в момент времени: только активные сотрудники этой службы, первым — кто заступил раньше. */
 export async function onDutyAt(db: Queryable, serviceId: string, at: string): Promise<DutyShift[]> {
   const { rows } = await db.query<DutyShift>(
     `select s.id, s.service_id as "serviceId", s.person_id as "personId", s.starts_at as "startsAt",
        s.ends_at as "endsAt" from core.duty_shifts s
      join core.people p on p.id = s.person_id and p.active
+     join core.service_members m on m.person_id = s.person_id and m.service_id = s.service_id
      where s.service_id = $1 and s.starts_at <= $2 and s.ends_at > $2 order by s.starts_at, s.id`,
     [serviceId, at],
   );
@@ -100,4 +104,23 @@ export async function deleteAhead(db: Queryable, serviceId: string, personId: st
     [serviceId, personId, ids],
   );
   return { gone, started: rows[0]!.n };
+}
+
+/** Смены человека в этих службах, которые ещё идут или впереди. */
+export async function countAhead(db: Queryable, personId: string, serviceIds: string[], now: string): Promise<number> {
+  const { rows } = await db.query<{ n: number }>(
+    `select count(*)::int as n from core.duty_shifts where person_id = $1 and service_id = any($2::uuid[]) and ends_at > $3`,
+    [personId, serviceIds, now],
+  );
+  return rows[0]!.n;
+}
+
+/** Человек ушёл из служб: будущие смены убрать, идущую закончить сейчас, отработанные не трогать. */
+export async function endAhead(db: Queryable, personId: string, serviceIds: string[], now: string): Promise<{ removed: number; cut: number }> {
+  const gone = await db.query(
+    `delete from core.duty_shifts where person_id = $1 and service_id = any($2::uuid[]) and starts_at >= $3`, [personId, serviceIds, now]);
+  const cut = await db.query(
+    `update core.duty_shifts set ends_at = $3 where person_id = $1 and service_id = any($2::uuid[]) and starts_at < $3 and ends_at > $3`,
+    [personId, serviceIds, now]);
+  return { removed: gone.rowCount ?? 0, cut: cut.rowCount ?? 0 };
 }
