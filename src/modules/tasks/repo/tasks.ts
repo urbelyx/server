@@ -4,6 +4,7 @@ import { EXTERNAL_ROUTE, REFERRAL_JSON } from './referrals.ts';
 import type { HazardKind } from '../../hazard/index.ts';
 import type { DispatchReason, DispatchState } from '../service/dispatch-rules.ts';
 import type { TaskStatus } from '../service/rules.ts';
+import { PARTNER_WORK_JSON, type PartnerWork } from './partner-works.ts';
 import { SIGNAL_FIELDS, type ReviewState } from './signal-fields.ts';
 import { WAIT_JSON, type TaskWait } from './waits.ts';
 
@@ -72,6 +73,8 @@ export interface Task {
   dispatch: { state: DispatchState; waitingUntil: string | null; reason: DispatchReason | null; pending: number } | null;
   /** Отложена: чего ждёт и до какого дня. */
   wait: TaskWait | null;
+  /** Работу делает другая организация; заявка открыта и остаётся у службы. */
+  partnerWork: PartnerWork | null;
   complexity: number;
   /** Сложность поправил человек. */
   complexityManual: boolean;
@@ -107,7 +110,7 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
   (select json_build_object('id', h.id, 'state', h.state, 'toServiceId', h.to_service_id, 'respondBy', h.respond_by,
      'toServiceName', (select s.title from core.services s where s.id = h.to_service_id))
    from core.task_handovers h where h.task_id = core.tasks.id and h.state in ('waiting', 'dispute')) as handover,
-  ${REFERRAL_JSON} as referral, ${EXTERNAL_ROUTE} as "externalRoute", ${WAIT_JSON} as wait,
+  ${REFERRAL_JSON} as referral, ${EXTERNAL_ROUTE} as "externalRoute", ${WAIT_JSON} as wait, ${PARTNER_WORK_JSON} as "partnerWork",
   coalesce(complexity, (select w.complexity from core.work_types w where w.id = core.tasks.work_type_id), 2)::int as complexity,
   complexity is not null as "complexityManual",
   (select json_build_object('state', d.state, 'waitingUntil', d.waiting_until, 'reason', d.reason, 'pending',
@@ -119,7 +122,7 @@ export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
   | 'emergencyGroup' | 'quiet' | 'residentWaiting' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'outage' | 'cancelReason'
-  | 'returnReason' | 'transferReason' | 'fieldWork' | 'handover' | 'referral' | 'externalRoute' | 'dispatch' | 'wait' | 'complexity' | 'complexityManual' | 'hazard' | 'emergency' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
+  | 'returnReason' | 'transferReason' | 'fieldWork' | 'handover' | 'referral' | 'externalRoute' | 'dispatch' | 'wait' | 'partnerWork' | 'complexity' | 'complexityManual' | 'hazard' | 'emergency' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
 > & {
   createdAt: string;
   aiCreated?: boolean;
@@ -201,32 +204,6 @@ export async function updateTask(db: Queryable, id: string, c: TaskChange): Prom
      where id = $1`,
     [id, c.status, 'assigneeId' in c, c.assigneeId ?? null, c.needsAttention ?? null, c.resultNote ?? null,
       c.cancelReason ?? null, c.closed ?? false, c.started ?? false, c.resolution ?? null, c.returnReason ?? null],
-  );
-}
-
-export interface Classification {
-  workTypeId: string;
-  serviceId: string;
-  dueAt: string;
-  status: TaskStatus;
-  assigneeId: string | null;
-  needsAttention: boolean;
-  attentionReason: string | null;
-  /** Новый заголовок; не указан — прежний. */
-  title?: string;
-  quiet?: boolean;
-}
-
-/** Указать вид работ и службу задачи (после нераспознанной темы): срок и доставка заново. */
-export async function setClassification(db: Queryable, id: string, c: Classification): Promise<void> {
-  await db.query(
-    `update core.tasks set work_type_id = $2, service_id = $3, due_at = $4, status = $5, assignee_id = $6,
-       needs_attention = $7, attention_reason = $8, escalation_level = 0, escalated_at = null,
-       title = coalesce($9, title), quiet = $10, triage_by = null, triage_at = null,
-       emergency_group = case when $10 then null else emergency_group end, updated_at = now()
-     where id = $1`,
-    [id, c.workTypeId, c.serviceId, c.dueAt, c.status, c.assigneeId, c.needsAttention, c.attentionReason,
-      c.title ?? null, c.quiet ?? false],
   );
 }
 

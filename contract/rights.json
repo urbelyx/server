@@ -1,5 +1,5 @@
 {
-  "contract": "0.53.1",
+  "contract": "0.54.0",
   "permissions": [
     {
       "code": "self.view",
@@ -1459,6 +1459,13 @@
       "operationId": "referTask",
       "method": "POST",
       "path": "/tasks/{taskId}/referral",
+      "permission": "tasks.resolve",
+      "public": false
+    },
+    {
+      "operationId": "endPartnerWork",
+      "method": "POST",
+      "path": "/tasks/{taskId}/partner-work/end",
       "permission": "tasks.resolve",
       "public": false
     },

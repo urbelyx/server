@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Договор платформы",
-    "version": "0.53.1",
+    "version": "0.54.0",
     "description": "Общий список запросов и ответов между клиентами (панель, приложение) и ядром.\nКаждый запрос либо открыт (`x-public: true`), либо требует право (`x-permission`).\nПрава и роли — в папке `rights/`. Сначала меняется договор, потом код.\n\nПриложение присылает в каждом запросе заголовок `X-App-Build` — номер своей сборки (versionCode).\nЕсли он ниже минимальной сборки (`GET /app/version`), ядро отвечает 426 `app_update_required`\nс телом `UpdateRequired` (где взять новую версию). Без заголовка (веб-панель) проверки нет.\n\nВторой шаг входа — через приложение Urbelyx, без сторонних приложений (роли из `secondFactorRoles` и те,\nкто подключил приложение-аутентификатор): доверенный телефон (`/me/trusted-device`, подтверждает начальник,\nдо этого 403 `device_approval_required`) и подтверждение входа в панель на нём (`POST /auth/login` → 202,\n`POST /auth/login/confirm`). Нет способа подтвердить — 403 `trusted_device_required`.\n`mustSetUpSecondFactor` больше не выставляется (всегда false).\n\nВход в приложении действует 30 дней и продлевается на 30 дней при каждом использовании (не чаще раза\nв 5 минут): кто пользуется приложением, тот не выходит. Вход в панели — 12 часов без продления.\n"
   },
   "security": [
@@ -4991,7 +4991,7 @@
       "post": {
         "operationId": "referTask",
         "summary": "Дать контакты или передать другой организации",
-        "description": "Закрывает задачу без нашего ремонта, результат — `contacts_given` или `passed_to_partner`. Из статусов new и assigned.\n`contacts` — жителю дали телефон организации; телефон должен быть проверен (иначе 409 `contact_not_checked`).\nДом наш, а эта организация такие работы на нём по записи не делает — 409 `own_house`.\n`passed` — обращение приняла другая организация; нужна действующая договорённость с передачей\nпо этому дому и виду работ (иначе 409 `no_agreement`) и кто принял.\nВозможную аварию так закрыть нельзя (409 `emergency_task`).\n",
+        "description": "Дом не наш — закрывает задачу без нашего ремонта, результат — `contacts_given` или `passed_to_partner`. Из статусов new и assigned.\n`contacts` — жителю дали телефон организации; телефон должен быть проверен (иначе 409 `contact_not_checked`).\nДом наш, а эта организация такие работы на нём по записи не делает — 409 `own_house`.\n`passed` — обращение приняла другая организация; нужна действующая договорённость с передачей\nпо этому дому и виду работ (иначе 409 `no_agreement`) и кто принял.\nДом наш или неясно чей, `passed` (0.54.0) — заявка НЕ закрывается: статус, служба, исполнитель и срок прежние, в `partnerWork` видно,\nкакая организация делает работу. Результат проверяет наш сотрудник и сдаёт обычным порядком. Можно и из in_progress.\nОрганизация уже работает по заявке — 409 `partner_works`: сначала `POST /tasks/{taskId}/partner-work/end`.\nВозможную аварию отдать нельзя (409 `emergency_task`).\n",
         "tags": [
           "tasks"
         ],
@@ -5016,7 +5016,66 @@
         },
         "responses": {
           "200": {
-            "description": "Задача закрыта",
+            "description": "Задача после действия — закрыта, а на нашем доме открыта и с `partnerWork`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/partner-work/end": {
+      "post": {
+        "operationId": "endPartnerWork",
+        "summary": "Организация закончила, отказалась или не отвечает",
+        "description": "Снимает `partnerWork`. Заявка остаётся открытой у ответственной службы в прежнем статусе: `finished` — это слова организации,\nсделанное проверяет и сдаёт наш сотрудник. После отказа или молчания заявку можно отдать другой организации или сделать самим.\nПо заявке никто не работает — 409 `no_partner_work`. Сдача, закрытие и отмена заявки заканчивают работу организации сами.\n",
+        "tags": [
+          "tasks"
+        ],
+        "x-permission": "tasks.resolve",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerWorkEnd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Задача после действия",
             "content": {
               "application/json": {
                 "schema": {
@@ -16023,6 +16082,64 @@
         ],
         "description": "Чего ждёт заявка (`POST /tasks/{taskId}/wait`); пусто — не ждёт"
       },
+      "PartnerWork": {
+        "type": "object",
+        "description": "Кто сейчас делает работу. «Просрочено» и «не взяли» идут как обычно; отложить заявку можно с причиной `contractor`",
+        "required": [
+          "partnerId",
+          "partnerTitle",
+          "acceptedBy",
+          "acceptedAt",
+          "note",
+          "at",
+          "byName"
+        ],
+        "properties": {
+          "partnerId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "partnerTitle": {
+            "type": "string"
+          },
+          "acceptedBy": {
+            "type": "string",
+            "description": "Кто принял работу в той организации"
+          },
+          "acceptedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Когда отдали"
+          },
+          "byName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Кто отдал"
+          }
+        }
+      },
+      "PartnerWorkOrNull": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PartnerWork"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Работу делает другая организация, заявка при этом открыта и остаётся у службы; пусто — делаем сами"
+      },
       "PowerKind": {
         "type": "string",
         "description": "`cutoff` — приостановить (отключить), `restore` — возобновить (подключить)",
@@ -16548,6 +16665,9 @@
           "wait": {
             "$ref": "#/components/schemas/TaskWaitOrNull"
           },
+          "partnerWork": {
+            "$ref": "#/components/schemas/PartnerWorkOrNull"
+          },
           "dueAt": {
             "type": "string",
             "format": "date-time",
@@ -16972,7 +17092,7 @@
           },
           "action": {
             "type": "string",
-            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\noutage_check (совпало с отключением), outage_off (связь снята: исправили адрес, описание или вид работ),\noutage_link (связь подтверждена), outage_repair (направлена на ремонт),\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\nhandover_request (попросили другую службу), handover_decline (служба отказалась), handover_dispute (нет ответа\nв срок, решает диспетчер), handover_withdraw (просьбу отозвали), handover_keep (диспетчер оставил у прежней службы),\nhandover_close (просьба закрыта вместе с задачей); принятая передача — transfer,\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\nreport_received, report_held, report_confirmed, report_other_work, report_taken, report_opinion, report_accepted,\nreport_rejected, report_recheck (отчёт с телефона, см. `GET /tasks/{taskId}/reports`),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed (не авария),\nemergency_resolved (авария устранена), danger_resolved и danger_dismissed (устранена или снята одна из опасностей, авария идёт),\ndangers_merged (человек решил, что опасность одна), danger_split (что их несколько),\nwait (отложили: причина и день возврата), wait_ended (ожидание кончилось само или нажали «Продолжить»)\n"
+            "description": "created, assign, take, start, complete, confirm, return, resolve, referral, transfer, cancel, classify, escalate,\noutage_check (совпало с отключением), outage_off (связь снята: исправили адрес, описание или вид работ),\noutage_link (связь подтверждена), outage_repair (направлена на ремонт),\nnote (промежуточный отчёт; текст — в `GET /tasks/{taskId}/notes`), edit (исправили адрес или описание),\nhandover_request (попросили другую службу), handover_decline (служба отказалась), handover_dispute (нет ответа\nв срок, решает диспетчер), handover_withdraw (просьбу отозвали), handover_keep (диспетчер оставил у прежней службы),\nhandover_close (просьба закрыта вместе с задачей); принятая передача — transfer,\noffered (предложили исполнителям), offer_declined (отказ), offers_closed (предложения отозваны),\ndispatch_waiting (ждёт начала смены), dispatch_alerted (подбору нужен человек), complexity (поправили сложность),\nreport_received, report_held, report_confirmed, report_other_work, report_taken, report_opinion, report_accepted,\nreport_rejected, report_recheck (отчёт с телефона, см. `GET /tasks/{taskId}/reports`),\ntriage, triage_release (взяли на разбор, вернули), signal_accepted, signal_released, signal_handover (сигнал приняли,\nпередали, передан со сменой), emergency_confirmed, emergency_dismissed (не авария),\nemergency_resolved (авария устранена), danger_resolved и danger_dismissed (устранена или снята одна из опасностей, авария идёт),\ndangers_merged (человек решил, что опасность одна), danger_split (что их несколько),\nwait (отложили: причина и день возврата), wait_ended (ожидание кончилось само или нажали «Продолжить»),\npartner_work (работу отдали другой организации, заявка открыта), partner_work_ended (закончила, отказалась или не отвечает)\n"
           },
           "actorId": {
             "oneOf": [
@@ -17044,7 +17164,7 @@
               "string",
               "null"
             ],
-            "description": "Для передачи (transfer, handover_*) — причина словами: передачи, отказа или решения диспетчера.\nДля offer_declined (`DeclineReason`), dispatch_alerted (`DispatchReason`) и offers_closed — код причины.\nДля wait — `TaskWaitReason`; для wait_ended — returned (нажали «Продолжить»), expired (пришёл день), danger (авария)\n"
+            "description": "Для передачи (transfer, handover_*) — причина словами: передачи, отказа или решения диспетчера.\nДля offer_declined (`DeclineReason`), dispatch_alerted (`DispatchReason`) и offers_closed — код причины.\nДля wait — `TaskWaitReason`; для wait_ended — returned (нажали «Продолжить»), expired (пришёл день), danger (авария).\nДля partner_work — название организации; для partner_work_ended — `PartnerWorkOutcome`\n"
           },
           "until": {
             "type": [
@@ -17303,6 +17423,36 @@
           "note": {
             "type": "string",
             "maxLength": 2000
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/ExpectedVersion"
+          }
+        }
+      },
+      "PartnerWorkOutcome": {
+        "type": "string",
+        "description": "finished — организация сообщила, что закончила; refused — отказалась; silent — не отвечает",
+        "enum": [
+          "finished",
+          "refused",
+          "silent"
+        ]
+      },
+      "PartnerWorkEnd": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome"
+        ],
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/PartnerWorkOutcome"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "Что сказали. Остаётся записью в ходе заявки"
           },
           "expectedVersion": {
             "$ref": "#/components/schemas/ExpectedVersion"

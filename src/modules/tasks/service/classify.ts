@@ -4,6 +4,7 @@ import { record } from '../../journal/index.ts';
 import type { Service } from '../../services/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { getWorkType, type WorkType } from '../../worktypes/index.ts';
+import { setClassification } from '../repo/classify.ts';
 import * as repo from '../repo/tasks.ts';
 import { allows, ensure, ensureDirect } from './access.ts';
 import { closeOpen } from './handover-note.ts';
@@ -39,7 +40,7 @@ async function apply(
   // Заголовок — по новому виду работ (уточнение от прежнего вида работ к новому не относится).
   const title = titleWithHint(wt.title, extra?.hint);
   const danger = extra?.byPerson && !extra.quiet ? await noticeDanger(db, task, { title }) : null;
-  await repo.setClassification(db, task.id, {
+  await setClassification(db, task.id, {
     workTypeId: wt.id, serviceId: service.id, dueAt: dueAt(new Date(task.receivedAt), wt.dueMinutes), ...d,
     title, quiet: extra?.quiet ?? false,
   });

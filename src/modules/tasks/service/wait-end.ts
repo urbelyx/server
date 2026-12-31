@@ -2,6 +2,7 @@
 import type { PoolClient } from 'pg';
 import { record } from '../../journal/index.ts';
 import type { Task } from '../repo/tasks.ts';
+import { endPartnerWork } from '../repo/partner-works.ts';
 import { clearWaitOver, endWait, waitingAmong, type WaitEnd } from '../repo/waits.ts';
 import type { TaskStatus } from './rules.ts';
 
@@ -21,6 +22,8 @@ export function endedBy(before: Pick<Task, 'status' | 'assigneeId'>, after: Afte
 
 /** После действия человека с заявкой: лишнее ожидание кончить, пометку «день пришёл, а исполнителя нет» снять. Строка заявки уже занята. */
 export async function settleWait(db: PoolClient, task: Task, after: After, by: string | null): Promise<void> {
+  // Заявку сдали, закрыли или отменили — другой организации по ней делать больше нечего.
+  if (task.partnerWork && ['done', 'closed', 'cancelled'].includes(after.status)) await endPartnerWork(db, task.id, 'closed', by);
   if (task.attentionReason === 'wait_over') await clearWaitOver(db, task.id);
   const how = task.wait && endedBy(task, after);
   if (how) await endWait(db, task.id, how, by);
