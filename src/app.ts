@@ -108,9 +108,19 @@ function addErrorHandlers(app: FastifyInstance) {
   });
 }
 
+/** Ядро останавливается. Начатые запросы отвечают и закрывают за собой соединение: свободное, но открытое, держало бы остановку. */
+function stoppingOf(app: FastifyInstance): AbortSignal {
+  const stop = new AbortController();
+  app.addHook('preClose', async () => stop.abort());
+  app.addHook('onSend', async (_request, reply) => {
+    if (stop.signal.aborted) reply.header('connection', 'close');
+  });
+  return stop.signal;
+}
+
 export function buildApp(opts: AppOptions = {}): FastifyInstance {
   const app = Fastify({ logger: false, ajv: { customOptions: { strict: false } }, trustProxy: opts.trustProxy ?? false });
-  const ctx: ModuleContext = { pool: opts.pool ?? null };
+  const ctx: ModuleContext = { pool: opts.pool ?? null, stopping: stoppingOf(app) };
   app.addSchema(contractSchema());
   addJsonParser(app);
   const policy = opts.appVersion ?? policyFromEnv();

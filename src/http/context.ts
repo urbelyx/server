@@ -6,6 +6,8 @@ import type { Principal } from '../modules/rights/index.ts';
 /** Что получают модули с запросами: подключение к базе. Без базы запросы с данными отвечают ошибкой. */
 export interface ModuleContext {
   pool: pg.Pool | null;
+  /** Ядро останавливается: запросы, которые ждут работы для бота и помощника, отвечают сразу. */
+  stopping?: AbortSignal;
 }
 
 /**

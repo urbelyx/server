@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
+import { callerOf } from '../../../http/long-poll.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import type { ChatState } from '../repo/house-chats.ts';
 import { answerBatch, takeBatches, type BatchAnswer } from '../service/house-chat/batches.ts';
@@ -18,7 +19,7 @@ export async function houseChatRoutes(app: FastifyInstance, ctx: ModuleContext):
   );
   app.get<{ Querystring: { wait?: number; limit?: number } }>('/ai/house-batches', opts('takeHouseChatBatches'), async (req) => {
     if (!ctx.pool) throw new Error('База не подключена');
-    return { items: await takeBatches(ctx.pool, req.principal!.orgId, req.query.wait ?? 0, req.query.limit ?? 1) };
+    return { items: await takeBatches(ctx.pool, req.principal!.orgId, req.query.wait ?? 0, req.query.limit ?? 1, callerOf(ctx, req)) };
   });
   app.post<{ Params: { batchId: string }; Body: BatchAnswer }>('/ai/house-batches/:batchId/answer', opts('answerHouseChatBatch'), async (req) =>
     inOrg(ctx, req, (db, me) => answerBatch(db, me.orgId, me.userId, req.params.batchId, req.body)),

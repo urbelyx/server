@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { inOrg, type ModuleContext } from '../../../http/context.ts';
 import { notFound } from '../../../http/errors.ts';
+import { callerOf } from '../../../http/long-poll.ts';
 import { schemaFor } from '../../../http/schema.ts';
 import { settle } from '../repo/outbox.ts';
 import { receive } from '../service/incoming.ts';
@@ -34,7 +35,7 @@ export async function channelRoutes(app: FastifyInstance, ctx: ModuleContext): P
     const me = req.principal!;
     if (!ctx.pool) throw new Error('База не подключена');
     await inOrg(ctx, req, (db) => saveBotSeen(db, me.orgId, !(req.query.silent ?? false)));
-    const items = await pollOutbox(ctx.pool, me.orgId, me.userId, req.query.wait ?? 0, req.query.limit ?? 20, () => req.raw.socket.destroyed);
+    const items = await pollOutbox(ctx.pool, me.orgId, me.userId, req.query.wait ?? 0, req.query.limit ?? 20, callerOf(ctx, req));
     return { items };
   });
   app.post<{ Params: { messageId: string }; Body: Result }>('/channel/outbox/:messageId/result', opts('channelOutboxResult'), async (req, reply) => {
@@ -49,7 +50,7 @@ export async function channelRoutes(app: FastifyInstance, ctx: ModuleContext): P
   app.get<{ Querystring: { wait?: number; limit?: number } }>('/ai/requests', opts('takeAiRequests'), async (req) => {
     const me = req.principal!;
     if (!ctx.pool) throw new Error('База не подключена');
-    return { items: await takeRequests(ctx.pool, me.orgId, req.query.wait ?? 0, req.query.limit ?? 5) };
+    return { items: await takeRequests(ctx.pool, me.orgId, req.query.wait ?? 0, req.query.limit ?? 5, callerOf(ctx, req)) };
   });
   app.post<{ Params: { requestId: string }; Body: AiAnswer }>('/ai/requests/:requestId/answer', opts('answerAiRequest'), async (req) =>
     inOrg(ctx, req, (db) => acceptAnswer(db, req.params.requestId, req.body)),
