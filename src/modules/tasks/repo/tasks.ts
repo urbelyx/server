@@ -78,6 +78,8 @@ export interface Task {
   partnerWork: PartnerWork | null;
   /** Другие заявки из того же обращения. */
   linked: LinkedTask[];
+  /** Слова диспетчера для тех, кто заявку ещё не принял. */
+  offerNote: string | null;
   complexity: number;
   /** Сложность поправил человек. */
   complexityManual: boolean;
@@ -115,7 +117,7 @@ export const SELECT = `select id, number::int as number, version, org_id as "org
    from core.task_handovers h where h.task_id = core.tasks.id and h.state in ('waiting', 'dispute')) as handover,
   ${REFERRAL_JSON} as referral, ${EXTERNAL_ROUTE} as "externalRoute", ${WAIT_JSON} as wait, ${PARTNER_WORK_JSON} as "partnerWork", ${LINKED_JSON} as linked,
   coalesce(complexity, (select w.complexity from core.work_types w where w.id = core.tasks.work_type_id), 2)::int as complexity,
-  complexity is not null as "complexityManual",
+  complexity is not null as "complexityManual", offer_note as "offerNote",
   (select json_build_object('state', d.state, 'waitingUntil', d.waiting_until, 'reason', d.reason, 'pending',
      (select count(*)::int from core.task_offers o where o.task_id = d.task_id and o.status = 'offered'))
    from core.task_dispatch d where d.task_id = core.tasks.id and d.state <> 'closed') as dispatch
@@ -125,7 +127,7 @@ export type NewTask = Omit<
   Task,
   | 'id' | 'number' | 'version' | 'orgId' | 'createdAt' | 'closedAt' | 'resultNote' | 'escalationLevel' | 'escalatedAt' | 'startedAt'
   | 'emergencyGroup' | 'quiet' | 'residentWaiting' | 'workTypeTitle' | 'serviceName' | 'servicePhone' | 'assigneeName' | 'photoCount' | 'aiCreated' | 'reports' | 'resolution' | 'outage' | 'cancelReason'
-  | 'returnReason' | 'transferReason' | 'fieldWork' | 'handover' | 'referral' | 'externalRoute' | 'dispatch' | 'wait' | 'partnerWork' | 'linked' | 'complexity' | 'complexityManual' | 'hazard' | 'emergency' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
+  | 'returnReason' | 'transferReason' | 'fieldWork' | 'handover' | 'referral' | 'externalRoute' | 'dispatch' | 'wait' | 'partnerWork' | 'linked' | 'offerNote' | 'complexity' | 'complexityManual' | 'hazard' | 'emergency' | 'emergencyConfirmed' | 'originalText' | 'originalTopic' | 'triage' | 'doneAt' | 'review'
 > & {
   createdAt: string;
   aiCreated?: boolean;
@@ -263,6 +265,11 @@ export async function setTextFields(db: Queryable, id: string, address: TaskAddr
     `update core.tasks set address = $2, description = $3, version = version + 1, updated_at = now() where id = $1`,
     [id, address, description],
   );
+}
+
+/** Слова диспетчера для тех, кто заявку ещё не принял; null — убрать. */
+export async function setOfferNote(db: Queryable, id: string, note: string | null): Promise<void> {
+  await db.query('update core.tasks set offer_note = $2, updated_at = now() where id = $1', [id, note]);
 }
 
 /** Служба по новому дому для нетронутой новой задачи: доставка и подъём заново. */

@@ -11,7 +11,7 @@ import { viewOne } from './report-view.ts';
 /** Поля заявки с введённым текстом и сведениями о жителе: не запоминаются, на повтор берутся нынешние — тому, кто заявку видит. */
 const PRIVATE = [
   'title', 'description', 'address', 'applicantPhone', 'originalText', 'originalTopic', 'resultNote', 'cancelReason', 'returnReason',
-  'transferReason', 'fieldWork', 'referral', 'wait', 'partnerWork',
+  'transferReason', 'fieldWork', 'referral', 'wait', 'partnerWork', 'offerNote',
 ] as const satisfies readonly (keyof Task)[];
 
 /** Остальное: номера, состояния, времена, названия служб. Запоминается только этот список. */

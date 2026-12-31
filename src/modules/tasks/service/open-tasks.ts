@@ -63,7 +63,7 @@ async function free(round: Round, me: Principal, t: OpenTaskRow): Promise<boolea
 type Shown<T> = T & { categories: string[] };
 /** Наружу — только названные поля: новое поле запроса само в ответ не попадёт. */
 const shown = (t: Brief & Hidden): Shown<Brief> => ({
-  taskId: t.taskId, number: t.number, title: t.title, detail: t.detail, categories: titlesOfSpecialties(t.specialties), urgency: t.urgency,
+  taskId: t.taskId, number: t.number, title: t.title, detail: t.detail, note: t.note, categories: titlesOfSpecialties(t.specialties), urgency: t.urgency,
   serviceName: t.serviceName, address: t.address, dueAt: t.dueAt, complexity: t.complexity,
 });
 
