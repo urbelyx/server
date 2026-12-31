@@ -47,6 +47,16 @@ export async function getAbsence(db: Queryable, id: string): Promise<Absence | n
   return rows[0] ? clean(rows[0]) : null;
 }
 
+/** Кто из этих людей состоит в этих службах. */
+export async function membersAmong(db: Queryable, personIds: string[], serviceIds: string[]): Promise<Set<string>> {
+  if (personIds.length === 0 || serviceIds.length === 0) return new Set();
+  const { rows } = await db.query<{ id: string }>(
+    `select distinct person_id as id from core.service_members where person_id = any($1::uuid[]) and service_id = any($2::uuid[])`,
+    [personIds, serviceIds],
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
 /** Очередь изменений графика одного человека: без неё два одинаковых запроса сразу создали бы две записи. */
 export async function lockSchedule(db: Queryable, personId: string): Promise<void> {
   await db.query(`select pg_advisory_xact_lock(hashtextextended('schedule:' || $1, 0))`, [personId]);

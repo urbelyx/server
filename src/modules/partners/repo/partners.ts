@@ -31,6 +31,13 @@ export async function getPartner(db: Queryable, id: string, lock = false): Promi
   return rows[0] ?? null;
 }
 
+/** Названия по номерам, архивные тоже: старая ссылка должна читаться. */
+export async function partnerTitles(db: Queryable, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const { rows } = await db.query<{ id: string; title: string }>('select id, title from core.partner_orgs where id = any($1::uuid[])', [ids]);
+  return new Map(rows.map((r) => [r.id, r.title]));
+}
+
 export type PartnerFields = Omit<Partner, 'id' | 'contactCheckedAt'>;
 
 /** checked: true — телефон проверен сейчас, false — отметка снята, undefined — прежняя. */

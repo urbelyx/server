@@ -7,9 +7,10 @@ import { canonicalHouseId, isAreaService, placeOfHouse, resolveHouse } from '../
 import { record } from '../../journal/index.ts';
 import { getDefaultService, getService, type Service } from '../../services/index.ts';
 import type { WorkType } from '../../worktypes/index.ts';
+import { insertLink } from '../repo/links.ts';
 import * as repo from '../repo/tasks.ts';
 import { dangerOf, type Danger } from './danger.ts';
-import { checkEmergency, lockHousesForRecheck } from './emergency.ts';
+import { checkEmergency, joinPart, lockHousesForRecheck } from './emergency.ts';
 import { deliveryOf } from './deliver.ts';
 import { fits, keepWhole, shorten } from './long-text.ts';
 import { restartDispatch } from './dispatch.ts';
@@ -95,6 +96,10 @@ export interface Planned {
   fromReport?: boolean;
   /** Опасности отменённой заявки, которые эта ведёт дальше: записи прежние, а из текста они могут быть и не видны. */
   carries?: { taskId: string; dangers: { id: string; kind: HazardKind }[] };
+  /** Вторая неисправность того же обращения: новым обращением не считается, об опасности, которую уже ведёт авария subject, второй раз не зовёт. */
+  partOf?: { taskId: string; subject: string; by: string };
+  /** Слова диспетчера для тех, кто заявку ещё не принял. */
+  offerNote?: string | null;
   /** Обращение, каким оно пришло; не указано — описание и заголовок. */
   originalText?: string | null;
   originalTopic?: string | null;
@@ -106,7 +111,8 @@ export interface Planned {
  */
 function mentionsOf(p: Planned): Mention[] {
   if (p.ownWork || p.finalStatus) return [];
-  const said = saidMentions(p.originalText ?? p.description ?? '');
+  const text = saidMentions(p.originalText ?? p.description ?? '');
+  const said = [...text, ...saidMentions(p.offerNote ?? '').filter((m) => !text.some((t) => t.kind === m.kind))];
   const topic = detectHazards(p.originalTopic ?? p.title).filter((k) => !said.some((m) => m.kind === k));
   const found: Mention[] = [...said, ...topic.map((kind) => ({ kind, place: null, also: false }))];
   if (!found.length && p.hazard) return [{ kind: p.hazard, place: null, also: false }];
@@ -182,7 +188,9 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
       originalText: p.originalText ?? p.description, originalTopic: p.originalTopic ?? p.title,
     })
     .catch((e) => Promise.reject(fromDbError(e) ?? e));
+  if (p.offerNote) await repo.setOfferNote(db, id, p.offerNote);
   if (!fits(p.description)) await keepWhole(db, { orgId, id }, 'Полный текст', p.description!);
+  if (p.partOf) await insertLink(db, orgId, id, p.partOf.taskId, p.partOf.by);
   const danger = await keepDangers(db, orgId, id, p, mentions);
   const details = {
     serviceId: p.service.id, delivery: p.service.deliveryMode, assigneeId: d.assigneeId, source: p.source.kind,
@@ -192,6 +200,7 @@ export async function insertPlanned(db: PoolClient, orgId: string, actorId: stri
   };
   await record(db, { orgId, actorId, action: 'tasks.created', objectType: 'task', objectId: id, details });
   if (dispatch) await restartDispatch(db, orgId, actorId, id, true);
-  if (counted) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt, past: Boolean(p.history), worse: Boolean(p.carries) || worseForHouse(p.originalText ?? p.description) });
+  if (p.partOf) await joinPart(db, orgId, actorId, { id, houseId, worse: worseForHouse(p.description) }, p.partOf);
+  else if (counted) await checkEmergency(db, orgId, actorId, { id, houseId, receivedAt: p.receivedAt, past: Boolean(p.history), worse: Boolean(p.carries) || worseForHouse(p.originalText ?? p.description) });
   return id;
 }

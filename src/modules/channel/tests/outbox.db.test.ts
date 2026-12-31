@@ -135,4 +135,17 @@ describe.skipIf(!url)('MAX или наш интернет недоступны',
     await refused(k!.id, false);
     expect((await row(k!.id)).failed).toBe(true);
   });
+
+  it('неотправленный ответ бота о счёте: сотрудник без прав на деньги сумм не видит, копия жителю уходит целой', async () => {
+    const text = `Лицевой счёт 900001: ул. Выдуманная, 1, кв. 5\nКвитанция за ноябрь 2026: к оплате 5\u00a0400,17 ₽.\nЗадолженность: 12\u00a0345,60 ₽, не оплачено месяцев: 4.\n${'Счётчик: поверка до 01.01.2030. '.repeat(12)}`;
+    await t.admin.query(`insert into channel.outbox (org_id, channel, chat_id, text, failed_at) values ($1, 'max', 'chat-s', $2, now())`, [orgId, text]);
+    const seen = (await t.api.call('admin', 'GET', '/resident-messages/failed')).body.items.find((x: { text: string }) => x.text.startsWith('Лицевой счёт 900001'));
+    expect(seen.text).toContain('к оплате сумма скрыта.');
+    expect(seen.text).toContain('Задолженность: сумма скрыта, не оплачено месяцев: 4.');
+    expect(seen.text).toContain('Лицевой счёт 900001: ул. Выдуманная, 1, кв. 5');
+    expect(seen.text).not.toMatch(/₽|400|345/);
+    expect(seen.text.length).toBeLessThanOrEqual(300);
+    expect((await t.api.call('admin', 'POST', `/resident-messages/failed/${seen.id}/retry`)).status).toBe(204);
+    expect((await poll()).find((m) => m.chatId === 'chat-s')!.text).toBe(text);
+  });
 });

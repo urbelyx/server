@@ -16,11 +16,13 @@ export interface Person {
   active: boolean;
   availability: 'available' | 'offline';
   specialties: string[];
+  /** Где оформлен: организация из справочника; null — в своей. */
+  employerId: string | null;
   createdAt: string;
 }
 
 const SELECT = `select p.id, p.org_id as "orgId", p.name, p.phone,
-  p.roles, p.active, p.availability, p.specialties, p.created_at as "createdAt",
+  p.roles, p.active, p.availability, p.specialties, p.employer_id as "employerId", p.created_at as "createdAt",
   coalesce(json_agg(json_build_object('serviceId', m.service_id, 'position', m.position))
     filter (where m.service_id is not null), '[]') as memberships
   from core.people p left join core.service_members m on m.person_id = p.id`;
@@ -60,12 +62,13 @@ export interface PersonFields {
   phone?: string | null;
   roles?: string[];
   active?: boolean;
+  employerId?: string | null;
 }
 
 export async function insertPerson(db: Queryable, orgId: string, f: PersonFields): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `insert into core.people (org_id, name, phone, roles) values ($1, $2, $3, $4) returning id`,
-    [orgId, f.name, f.phone ?? null, f.roles ?? []],
+    `insert into core.people (org_id, name, phone, roles, employer_id) values ($1, $2, $3, $4, $5) returning id`,
+    [orgId, f.name, f.phone ?? null, f.roles ?? [], f.employerId ?? null],
   );
   return rows[0]!.id;
 }
@@ -76,9 +79,10 @@ export async function updatePerson(db: Queryable, id: string, f: PersonFields): 
        name = coalesce($2, name),
        phone = case when $3 then $4 else phone end,
        roles = coalesce($5, roles),
-       active = coalesce($6, active)
+       active = coalesce($6, active),
+       employer_id = case when $7 then $8::uuid else employer_id end
      where id = $1`,
-    [id, f.name ?? null, 'phone' in f, f.phone ?? null, f.roles ?? null, f.active ?? null],
+    [id, f.name ?? null, 'phone' in f, f.phone ?? null, f.roles ?? null, f.active ?? null, f.employerId !== undefined, f.employerId ?? null],
   );
 }
 

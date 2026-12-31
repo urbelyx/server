@@ -11,7 +11,7 @@ import { viewOne } from './report-view.ts';
 /** Поля заявки с введённым текстом и сведениями о жителе: не запоминаются, на повтор берутся нынешние — тому, кто заявку видит. */
 const PRIVATE = [
   'title', 'description', 'address', 'applicantPhone', 'originalText', 'originalTopic', 'resultNote', 'cancelReason', 'returnReason',
-  'transferReason', 'fieldWork', 'referral', 'wait', 'partnerWork',
+  'transferReason', 'fieldWork', 'referral', 'wait', 'partnerWork', 'offerNote',
 ] as const satisfies readonly (keyof Task)[];
 
 /** Остальное: номера, состояния, времена, названия служб. Запоминается только этот список. */
@@ -19,7 +19,7 @@ const PLAIN = [
   'id', 'number', 'version', 'orgId', 'workTypeId', 'workTypeTitle', 'serviceId', 'serviceName', 'servicePhone', 'assigneeId', 'assigneeName', 'status', 'source',
   'photoCount', 'aiCreated', 'reports', 'needsAttention', 'attentionReason', 'quiet', 'residentWaiting', 'escalationLevel', 'escalatedAt', 'startedAt', 'dueAt',
   'receivedAt', 'emergencyGroup', 'externalDueAt', 'externalState', 'externalRoute', 'resolution', 'outage', 'createdAt', 'closedAt', 'handover', 'dispatch',
-  'complexity', 'complexityManual', 'hazard', 'emergency', 'emergencyConfirmed', 'triage', 'doneAt', 'review',
+  'complexity', 'complexityManual', 'hazard', 'emergency', 'emergencyConfirmed', 'triage', 'doneAt', 'review', 'linked',
 ] as const satisfies readonly (keyof Task)[];
 
 /** Новое поле заявки, о котором не решили, текст в нём или нет, — ошибка сборки, а не утечка. */

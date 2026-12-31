@@ -4,11 +4,14 @@ import { OUTCOMES_JSON, type Outcome, type PowerKind } from '../service/field-ru
 
 const d = (col: string) => `to_char(${col}, 'YYYY-MM-DD')`;
 
-/** Поле fieldWork задачи — подзапросом в SELECT задач (null у обычных задач). */
+/**
+ * Поле fieldWork задачи — подзапросом в SELECT задач (null у обычных задач).
+ * Сумма долга — только в запросе того, у кого право debts.view (отметку ставит http/context.ts); решение владельца 31.12.
+ */
 export const FIELD_WORK_JSON = `(select json_build_object(
     'kind', f.kind,
     'action', case f.kind when 'cutoff' then 'Отключить электроэнергию' else 'Подключить электроэнергию' end,
-    'debt', f.debt::float8, 'months', f.months, 'powerOffSince', ${d('f.power_off_since')},
+    'debt', case when current_setting('app.sees_debts', true) = 'yes' then f.debt::float8 end, 'months', f.months, 'powerOffSince', ${d('f.power_off_since')},
     'noticeDeliveredOn', ${d('f.notice_delivered_on')}, 'noticeMethod', f.notice_method,
     'allowedFrom', ${d('f.notice_delivered_on + 20')},
     'requires', json_build_object('meterReading', true, 'sealNumber', f.kind = 'cutoff'),

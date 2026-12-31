@@ -37,8 +37,8 @@ const details = (serviceId: string, spans: repo.Span[]) => ({ serviceId, count: 
 export async function plan(db: PoolClient, me: Principal, serviceId: string, input: { personId: string; shifts: repo.Span[] }) {
   await ensureManages(db, me, serviceId);
   const spans = checked(input.shifts, await dbNow(db));
-  if (!(await membershipOf(db, input.personId, serviceId))) throw conflict('Сотрудник не состоит в этой службе или неактивен');
   await lockSchedule(db, input.personId);
+  if (!(await membershipOf(db, input.personId, serviceId))) throw conflict('Сотрудник не состоит в этой службе или неактивен');
   const fates = await repo.fates(db, serviceId, input.personId, spans);
   const free = spans.filter((_, i) => fates[i] === 'free');
   if (free.length) {

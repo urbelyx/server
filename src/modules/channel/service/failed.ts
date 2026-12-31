@@ -14,15 +14,21 @@ function reach(me: Principal): Reach | null {
   return null;
 }
 
-const view = (r: FailedRow) => ({
-  id: r.id, createdAt: r.createdAt, failedAt: r.failedAt, attempts: r.attempts, error: r.error, text: r.text,
+/** Ответ бота жителю о его счёте содержит суммы: сотруднику без прав на деньги жителей они не показываются. */
+const SUM = /[-−]?\d[\d\s]*(?:[.,]\d+)?\s*(?:₽|руб)/gu;
+const seesMoney = (me: Principal) => scopeOf(me, 'debts.view') === 'org' && scopeOf(me, 'receipts.view') === 'org';
+// Сначала скрыть, потом укоротить: обрезанная посередине сумма прошла бы мимо.
+const words = (me: Principal, text: string) => (seesMoney(me) ? text : text.replace(SUM, 'сумма скрыта')).slice(0, 300);
+
+const view = (me: Principal, r: FailedRow) => ({
+  id: r.id, createdAt: r.createdAt, failedAt: r.failedAt, attempts: r.attempts, error: r.error, text: words(me, r.text),
   taskId: r.taskId, taskNumber: r.taskNumber,
 });
 
 export async function failedMessages(db: PoolClient, me: Principal, limit: number) {
   const r = reach(me);
   if (!r) throw forbidden();
-  return { items: (await listFailed(db, r.serviceIds, r.withoutTask, limit)).map(view) };
+  return { items: (await listFailed(db, r.serviceIds, r.withoutTask, limit)).map((x) => view(me, x)) };
 }
 
 export async function retryMessage(db: PoolClient, me: Principal, id: string): Promise<void> {

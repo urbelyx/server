@@ -1,5 +1,5 @@
 // Краткий вид заявки для исполнителя до принятия: предложенные ему и те, что он может взять сам.
-// Только справочники и реестр домов. Квартиры, телефона, имени, фото и любого введённого текста (заголовок,
+// Только справочники, реестр домов и то, что диспетчер написал именно для этого вида (offer_note). Квартиры, телефона, имени, фото и любого введённого текста (заголовок,
 // описание, адрес из обращения) здесь нет — решение владельца 23.12, при любом порядке доставки в службе.
 import type { Queryable } from '../../../db/pool.ts';
 import { EMERGENCY_NOW } from '../../dangers/index.ts';
@@ -9,6 +9,8 @@ export interface Brief {
   number: number;
   title: string;
   detail: string | null;
+  /** Слова диспетчера для тех, кто ещё не принял. */
+  note: string | null;
   urgency: 'emergency' | 'raised' | 'normal';
   serviceName: string;
   address: string | null;
@@ -26,7 +28,7 @@ export interface Hidden { serviceId: string; workTypeId: string | null; specialt
 export const BRIEF_DETAIL = `(select h.label from integration.topic_hints h where t.title = w.title || ': ' || h.label limit 1)`;
 
 const BRIEF = `t.id as "taskId", t.number::int as number, coalesce(w.title, 'Вид работ уточняется') as title,
-  ${BRIEF_DETAIL} as detail,
+  ${BRIEF_DETAIL} as detail, t.offer_note as note,
   case when ${EMERGENCY_NOW()} then 'emergency'
        when t.escalation_level > 0 then 'raised' else 'normal' end as urgency,
   s.title as "serviceName", h.address->>'text' as address, t.due_at as "dueAt", coalesce(t.complexity, w.complexity, 2)::int as complexity,

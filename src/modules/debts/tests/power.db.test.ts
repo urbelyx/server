@@ -89,6 +89,24 @@ describe.skipIf(!url)('задача электромонтёру', () => {
   });
 });
 
+describe.skipIf(!url)('сумма долга', () => {
+  it('видна директору; остальным — что долг есть и сколько месяцев, ни в одном ответе суммы нет', async () => {
+    const card = async (who: string) => (await call(who, 'GET', `/tasks/${ids.task}`)).body;
+    expect((await card('dir')).fieldWork).toMatchObject({ debt: 5400, months: 4 });
+    expect((await card('dir')).description).toContain('Есть долг, месяцев: 4.');
+    for (const who of ['disp', 'chief', 'el']) {
+      expect((await card(who)).fieldWork, who).toMatchObject({ debt: null, months: 4 });
+      const list = (await call(who, 'GET', '/tasks?limit=50')).body;
+      expect(list.items.some((x: { id: string }) => x.id === ids.task), who).toBe(true);
+      expect(JSON.stringify([await card(who), list]), who).not.toMatch(/5\s?400/);
+      expect(JSON.stringify((await call(who, 'GET', `/tasks/${ids.task}/history`)).body), who).not.toMatch(/5\s?400/);
+    }
+    // Подключение к базе общее: после запроса директора отметка в нём не остаётся.
+    expect((await Promise.all(Array.from({ length: 12 }, (_, i) => card(i % 2 ? 'dir' : 'disp')))).map((x) => x.fieldWork.debt))
+      .toEqual(Array.from({ length: 12 }, (_, i) => (i % 2 ? 5400 : null)));
+  });
+});
+
 describe.skipIf(!url)('«возможная авария»', () => {
   it('работы по электроэнергии в доме не считаются обращениями', async () => {
     const { rows } = await t.admin.query(`select house_id from core.house_links l join core.services s on s.org_id = l.org_id where s.id = $1`, [ids.zheu]);
