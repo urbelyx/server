@@ -4,7 +4,7 @@
 export const JOURNAL_ACTIONS = [
   'absences.created', 'absences.updated', 'absences.deleted',
   'accounts.card_opened', 'accounts.link_confirmed', 'accounts.link_rejected', 'accounts.link_revoked',
-  'agreements.created', 'agreements.ended',
+  'agreements.created', 'agreements.ended', 'ai.budget_changed', 'ai.warned',
   'auth.login', 'auth.login_failed', 'auth.login_requested', 'auth.login_approved', 'auth.login_denied', 'auth.login_code_issued',
   'auth.password_changed', 'auth.credentials_set', 'auth.session_ended', 'auth.sessions_ended', 'auth.test_session_issued',
   'auth.device_pending', 'auth.device_approved', 'auth.device_removed',
