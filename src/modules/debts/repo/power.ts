@@ -12,7 +12,7 @@ const CANDIDATE = {
 export async function candidates(db: Queryable, q: { kind: 'cutoff' | 'restore'; serviceId?: string; limit: number; offset: number }) {
   const { rows } = await db.query(
     `${ROWS} select r.account_id as "accountId", r.house_id as "houseId", coalesce(r.address, '') as address, r.premise,
-       s.title as "serviceName", r.amount, r.m as months, to_char(r.power_off_since, 'YYYY-MM-DD') as "powerOffSince",
+       s.title as "serviceName", case when current_setting('app.sees_debts', true) = 'yes' then r.amount end as amount, r.m as months, to_char(r.power_off_since, 'YYYY-MM-DD') as "powerOffSince",
        (select t.number::int from core.task_field_work f join core.tasks t on t.id = f.task_id
         where f.account_id = r.account_id and f.kind = $2 and t.status in ('new', 'assigned', 'in_progress', 'done') limit 1) as "openTaskNumber",
        count(*) over () as total
@@ -23,7 +23,7 @@ export async function candidates(db: Queryable, q: { kind: 'cutoff' | 'restore';
   );
   const items = rows.map((x) => ({
     accountId: x.accountId, houseId: x.houseId, address: x.address, premise: x.premise, serviceName: x.serviceName,
-    amount: Math.round(Number(x.amount) * 100) / 100, months: Number(x.months), powerOffSince: x.powerOffSince, openTaskNumber: x.openTaskNumber,
+    amount: x.amount === null ? null : Math.round(Number(x.amount) * 100) / 100, months: Number(x.months), powerOffSince: x.powerOffSince, openTaskNumber: x.openTaskNumber,
   }));
   return { kind: q.kind, items, total: rows[0] ? Number(rows[0].total) : 0 };
 }

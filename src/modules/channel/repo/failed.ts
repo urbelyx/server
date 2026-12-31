@@ -14,7 +14,7 @@ export interface FailedRow {
   serviceId: string | null;
 }
 
-const COLS = `o.id, o.created_at as "createdAt", o.failed_at as "failedAt", o.attempts, o.error, left(o.text, 300) as text,
+const COLS = `o.id, o.created_at as "createdAt", o.failed_at as "failedAt", o.attempts, o.error, left(o.text, 600) as text,
   o.task_id as "taskId", t.number::int as "taskNumber", t.service_id as "serviceId"`;
 
 type DbRow = Omit<FailedRow, 'createdAt' | 'failedAt'> & { createdAt: Date; failedAt: Date };
