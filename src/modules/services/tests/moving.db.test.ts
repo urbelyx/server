@@ -5,7 +5,9 @@ import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 let t: TestDb;
 const ids: Record<string, string> = {};
 const call = (who: string, method: string, path: string, body?: unknown) => t.api.call(who, method, path, body);
-const at = (h: number) => new Date(Math.floor(Date.now() / 1000) * 1000 + h * 3600_000).toISOString();
+// Одно «сейчас» на весь прогон: иначе проверка падает, когда между созданием смены и сверкой сменилась секунда.
+const NOW = Math.floor(Date.now() / 1000) * 1000;
+const at = (h: number) => new Date(NOW + h * 3600_000).toISOString();
 const DUTY = () => `/services/${ids.old}/duty`;
 const month = () => `${DUTY()}?from=${at(-400)}&to=${at(400)}`;
 const move = (id: string, body: object = {}) =>
