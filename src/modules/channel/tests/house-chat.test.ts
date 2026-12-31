@@ -117,4 +117,19 @@ describe('разбор по правилам, если ИИ не ответил'
     expect(run('газом не пахнет, проверили').topics).toEqual([]);
     expect(run('всем привет, продам коляску', 'с новым годом!').topics).toEqual([]);
   });
+  it('взорвало и прорвало трубу — одна опасная тема, двух жителей хватает на задачу', () => {
+    const r = run('взорвало стояк', 'прорвало трубу в подъезде');
+    expect(r).toMatchObject({ topics: [{ problem: 'pipe_leak', hazard: true }], messages: [{ kind: 'hazard' }, { kind: 'hazard' }] });
+    expect(decide(fold(new Map(), from('a', 'b'), r, NOW)[0]!, cfg, 0, NOW)).toBe('create');
+  });
+  it('«не греет отопление» и «мокнет потолок» — жалобы, не опасность', () => {
+    const r = run('не греет отопление', 'мокнет потолок');
+    expect(r.messages.map((m) => m.kind)).toEqual(['complaint', 'complaint']);
+    expect(r.topics).toMatchObject([{ problem: 'no_heating', hazard: false }, { problem: 'roof_leak', hazard: false }]);
+  });
+  it('давний прорыв, шутка и починенное — ничего; рядом с давним новое — жалоба', () => {
+    expect(run('год назад прорвало трубу', 'трубу взорвало год назад', 'кран взорвал мозг', 'взорвало трубу, уже починили').topics).toEqual([]);
+    expect(run('год назад прорвало трубу, в подъезде не горит свет').topics).toMatchObject([{ problem: 'stairway_light', hazard: false }]);
+    expect(run('в прошлом году обещали ремонт, прорвало стояк').topics).toMatchObject([{ problem: 'pipe_leak', hazard: true }]);
+  });
 });
