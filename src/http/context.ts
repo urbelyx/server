@@ -21,5 +21,9 @@ export async function inOrg<T>(
 ): Promise<T> {
   if (!ctx.pool) throw new Error('База не подключена');
   const me = request.principal!;
-  return withOrgRetry(ctx.pool, me.orgId, (db) => fn(db, me));
+  return withOrgRetry(ctx.pool, me.orgId, async (db) => {
+    // Сумму долга из задачи отдаёт сама база (FIELD_WORK_JSON), и только после этой отметки: забыли её — сумма скрыта, а не видна.
+    if (request.seesDebts) await db.query(`select set_config('app.sees_debts', 'yes', true)`);
+    return fn(db, me);
+  });
 }

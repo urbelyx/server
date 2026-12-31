@@ -23,7 +23,7 @@ import { debtsRoutes } from './modules/debts/index.ts';
 import { healthRoutes } from './modules/health/index.ts';
 import { peopleRoutes } from './modules/people/index.ts';
 import { pushRoutes } from './modules/push/index.ts';
-import { authorize, rightsRoutes, runAs, type Principal } from './modules/rights/index.ts';
+import { authorize, rightsRoutes, runAs, scopeOf, type Principal } from './modules/rights/index.ts';
 import { getOrgSettings, settingsRoutes } from './modules/settings/index.ts';
 import { housesRoutes } from './modules/houses/index.ts';
 import { houseNowRoutes } from './modules/housenow/index.ts';
@@ -49,6 +49,8 @@ declare module 'fastify' {
   }
   interface FastifyRequest {
     principal: Principal | null;
+    /** Право debts.view: суммы долгов в задачах видны (http/context.ts). */
+    seesDebts: boolean;
   }
 }
 
@@ -72,8 +74,10 @@ const errorBody = (code: string, message: string, requestId: string) => ({ code,
 
 function addAccessHooks(app: FastifyInstance, authenticate: (r: FastifyRequest) => Promise<Principal | null>) {
   app.decorateRequest('principal', null);
+  app.decorateRequest('seesDebts', false);
   app.addHook('onRequest', async (request) => {
     request.principal = await authenticate(request);
+    request.seesDebts = request.principal !== null && scopeOf(request.principal, 'debts.view') === 'org';
   });
   app.addHook('preHandler', async (request, reply) => {
     if (request.is404) return;

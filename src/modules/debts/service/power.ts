@@ -12,12 +12,12 @@ export interface PowerJobInput {
   noticeMethod?: string;
 }
 
-const money = (n: number) => `${new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)} ₽`;
 const ru = (d: string) => d.split('-').reverse().join('.');
 
 function describe(kind: PowerKind, a: { amount: number; months: number; powerOffSince: string | null }, notice?: string): string {
   const lines = [`${POWER_ACTIONS[kind]}.`];
-  if (a.amount > 0) lines.push(`Долг на день выдачи: ${money(a.amount)}, месяцев: ${a.months}.`);
+  // Описание читают все, кто видит заявку, поэтому суммы в нём нет: она в поле fieldWork.debt и видна по праву debts.view.
+  if (a.amount > 0) lines.push(a.months > 0 ? `Есть долг, месяцев: ${a.months}.` : 'Есть долг.');
   if (kind === 'cutoff') {
     lines.push(`Уведомление доставлено ${ru(notice!)}. В отчёте укажите показания счётчика и номер пломбы.`);
   } else {
