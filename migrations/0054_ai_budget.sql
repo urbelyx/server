@@ -3,7 +3,8 @@
 create table channel.ai_budget (
   org_id uuid primary key references core.organizations (id),
   -- Токены ключа, как их считает кабинет ИИ-сервиса.
-  daily_tokens integer not null default 200000 check (daily_tokens between 1000 and 1000000000),
+  -- Миллион — от зацикливания, не ради экономии: слова одного жителя стоят около 400, в день большой аварии ИИ нужнее всего.
+  daily_tokens integer not null default 1000000 check (daily_tokens between 1000 and 1000000000),
   -- Сколько токенов ключа стоит один токен модели: 0,3 — у нынешней модели (GET /models сервиса, проверено 31.12.2026).
   token_rate double precision not null default 0.3 check (token_rate between 0.001 and 100),
   warn_percent integer not null default 20 check (warn_percent between 1 and 90),

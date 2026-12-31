@@ -20,10 +20,13 @@ const DAYS_LOW = 3;
 
 const today = async (db: PoolClient) => repo.spentToday(db, (await getOrgSettings(db)).botHours.timezone);
 
+/** Подсказки диспетчеру останавливаются на половине предела: остальное — словам жителей. О половине узнаёт администратор: обычный день до неё не доходит. */
+export const HINTS_SHARE = 0.5;
+
 /** Можно ли сегодня ещё звать ИИ. Нельзя — бот отвечает по правилам, домовые чаты разбирают правила, подсказок нет. */
-export async function mayAsk(db: PoolClient): Promise<boolean> {
+export async function mayAsk(db: PoolClient, share = 1): Promise<boolean> {
   const b = await repo.getBudget(db);
-  return (await today(db)) * b.tokenRate < b.dailyTokens;
+  return (await today(db)) * b.tokenRate < b.dailyTokens * share;
 }
 
 export async function spend(db: PoolClient): Promise<Spend> {

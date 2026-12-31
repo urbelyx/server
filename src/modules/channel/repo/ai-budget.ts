@@ -11,8 +11,8 @@ export interface Budget {
   serviceAt: Date | null;
 }
 
-/** Строки нет — как у новой строки в базе (0054). Предел — прежний, из старой системы. */
-const DEFAULTS: Budget = { dailyTokens: 200_000, tokenRate: 0.3, warnPercent: 20, balanceTokens: null, balanceAt: null, serviceTokens: null, serviceAt: null };
+/** Строки нет — как у новой строки в базе (0054). */
+const DEFAULTS: Budget = { dailyTokens: 1_000_000, tokenRate: 0.3, warnPercent: 20, balanceTokens: null, balanceAt: null, serviceTokens: null, serviceAt: null };
 
 export async function getBudget(db: Queryable): Promise<Budget> {
   const { rows } = await db.query<Budget>(

@@ -3,6 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { issueAgentKey } from '../../auth/index.ts';
 import type { Sender } from '../../push/index.ts';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
+import { withOrg } from '../../../db/pool.ts';
+import { HINTS_SHARE, mayAsk } from '../service/ai-budget.ts';
 import { runAiWarnings } from '../service/ai-warn.ts';
 
 let t: TestDb;
@@ -46,9 +48,9 @@ beforeEach(async () => {
 describe.skipIf(!url)('расход ИИ', () => {
   it('остаток не вписан — расход виден, заранее не предупреждаем; вписан — считаем от этого времени по цене модели', async () => {
     await usage({ ok: true, inputTokens: 900, outputTokens: 100 });
-    expect((await status()).spend).toMatchObject({ todayTokens: 300, dailyTokens: 200000, limited: false, leftTokens: null, low: false });
+    expect((await status()).spend).toMatchObject({ todayTokens: 300, dailyTokens: 1000000, limited: false, leftTokens: null, low: false });
     const s = (await budget({ balanceTokens: 10_000, tokenRate: 0.5 })).body.spend;
-    expect(s).toMatchObject({ todayTokens: 500, balanceTokens: 10_000, leftTokens: 10_000, tokenRate: 0.5, dailyTokens: 200000 });
+    expect(s).toMatchObject({ todayTokens: 500, balanceTokens: 10_000, leftTokens: 10_000, tokenRate: 0.5, dailyTokens: 1000000 });
     await usage({ ok: true, inputTokens: 1000, outputTokens: 0 });
     expect((await status()).spend).toMatchObject({ todayTokens: 1000, leftTokens: 9500 });
     expect((await budget({ balanceTokens: null })).body.spend).toMatchObject({ balanceTokens: null, balanceAt: null, leftTokens: null });
@@ -86,6 +88,22 @@ describe.skipIf(!url)('предупреждения о расходе ИИ', () 
     expect(await warn()).toBe(1);
   });
 
+  it('половина предела: подсказки остановлены, жителям ИИ отвечает; администратор узнаёт один раз, весь предел — отдельный повод', async () => {
+    await t.api.call('admin', 'PATCH', '/settings', { aiSuggestions: true });
+    await budget({ dailyTokens: 1000, tokenRate: 1 });
+    const hints = async () => (await withOrg(t.appPool, orgId, (db) => mayAsk(db, HINTS_SHARE)));
+    await usage({ ok: true, inputTokens: 499 });
+    expect([await hints(), await warn()]).toEqual([true, 0]);
+    await usage({ ok: true, inputTokens: 1 });
+    expect([await hints(), await warn(), await warn()]).toEqual([false, 1, 0]);
+    expect(await write('у нас батарея булькает и шипит')).toHaveLength(1);
+    await usage({ ok: true, inputTokens: 500 });
+    expect(await warn()).toBe(1);
+    expect(sent.map((x) => x.title)).toEqual(['Большой расход ИИ за день', 'ИИ на сегодня остановлен']);
+  });
+});
+
+describe.skipIf(!url)('остаток и отказ ИИ-сервиса', () => {
   it('остаток сообщает сам сервис: верим меньшему, напоминаем раз в день; старше суток не считаем', async () => {
     const said = (tokens: number) => t.api.raw('POST', '/ai/balance', { tokens }, ai);
     expect((await said(99_490_916)).status).toBe(204);
@@ -93,6 +111,7 @@ describe.skipIf(!url)('предупреждения о расходе ИИ', () 
     expect(await warn()).toBe(0);
     await budget({ balanceTokens: 700_000 });
     expect((await status()).spend).toMatchObject({ leftTokens: 700_000, low: false });
+    await budget({ dailyTokens: 200_000 });
     await said(500_000);
     expect((await status()).spend).toMatchObject({ leftTokens: 500_000, low: true });
     expect(await warn()).toBe(1);

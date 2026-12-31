@@ -10,6 +10,7 @@ import { sendToPerson, type PushLog, type Sender } from '../../push/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
 import { organizationIds } from '../../tasks/index.ts';
 import { claimWarning } from '../repo/ai-warnings.ts';
+import { HINTS_SHARE } from './ai-budget.ts';
 import { aiStatus, type AiStatus } from './ai-status.ts';
 
 const FROM_HOUR = 9;
@@ -36,6 +37,7 @@ export function warningOf(s: AiStatus, day: string): Warning | null {
     return { key: `low:${w.leftTokens === w.serviceTokens || !written ? day : written}`, title: 'Лимит ИИ заканчивается', body: `Осталось около ${w.leftTokens!.toLocaleString('ru-RU')} токенов${days(w.daysLeft)}` };
   }
   if (w.limited) return { key: `day:${day}`, title: 'ИИ на сегодня остановлен', body: 'Исчерпан предел расхода на сутки. До полуночи бот отвечает по своим правилам' };
+  if (w.todayTokens >= w.dailyTokens * HINTS_SHARE) return { key: `half:${day}`, title: 'Большой расход ИИ за день', body: 'Потрачена половина суточного предела. Подсказки в заявках остановлены до полуночи, жителям ИИ отвечает' };
   return null;
 }
 
