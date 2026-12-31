@@ -15,12 +15,16 @@ export interface NoteRow {
   sentAt: string | null;
 }
 
-/** Отчёт с телефона, из которого сделана запись, и его времена по часам телефона. */
-export interface NoteSource {
-  reportId: string;
-  performedAt: string;
+/** Когда запись составлена и отправлена, по часам телефона. */
+export interface PhoneTimes {
   composedAt: string;
   sentAt: string;
+}
+
+/** Отчёт с телефона, из которого сделана запись, и его времена по часам телефона. */
+export interface NoteSource extends PhoneTimes {
+  reportId: string;
+  performedAt: string;
 }
 
 const COLS = `id, kind, text, author_id as "authorId", created_at as "createdAt",
@@ -28,7 +32,7 @@ const COLS = `id, kind, text, author_id as "authorId", created_at as "createdAt"
 
 export async function insertNote(
   db: Queryable,
-  n: { orgId: string; taskId: string; authorId: string | null; kind: NoteKind; text: string; from?: NoteSource },
+  n: { orgId: string; taskId: string; authorId: string | null; kind: NoteKind; text: string; from?: PhoneTimes & Partial<NoteSource> },
 ): Promise<NoteRow> {
   const { rows } = await db.query<NoteRow>(
     `insert into core.task_notes (org_id, task_id, author_id, kind, text, report_id, performed_at, composed_at, sent_at)

@@ -20,9 +20,12 @@ export async function findOperation(db: Queryable, key: string): Promise<StoredO
   return rows[0] ?? null;
 }
 
-/** Запомнить ответ операции; ключи старше 7 дней убираются тут же (своя организация). */
+/**
+ * Запомнить ответ операции; ключи старше 30 дней убираются тут же (своя организация). Столько же живёт вход в приложение:
+ * телефон без связи не должен вернуться позже, чем ядро забудет его повтор.
+ */
 export async function saveOperation(db: Queryable, orgId: string, key: string, op: StoredOperation): Promise<void> {
-  await db.query(`delete from core.operation_keys where created_at < now() - interval '7 days'`);
+  await db.query(`delete from core.operation_keys where created_at < now() - interval '30 days'`);
   await db.query(
     `insert into core.operation_keys (org_id, key, person_id, operation, response) values ($1, $2, $3, $4, $5)`,
     [orgId, key, op.personId, op.operation, JSON.stringify(op.response)],

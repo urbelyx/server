@@ -82,3 +82,33 @@ describe.skipIf(!url)('ключ операции', () => {
     expect((await call('dispatcher', 'GET', `/tasks/${task.id}/notes`)).body.items).toHaveLength(1);
   });
 });
+
+describe.skipIf(!url)('телефон вернулся на связь через дни', () => {
+  it('ключ помнится 30 дней: телефон без связи две недели не создаёт вторую задачу', async () => {
+    const body = { workTypeId: ids.wt, title: 'Течь', address: { text: 'ул. Повтор, 30' } };
+    const first = await withKey('dispatcher', '/tasks', 'key-days-0001', body);
+    await t.admin.query(`update core.operation_keys set created_at = now() - interval '14 days' where key = 'key-days-0001'`);
+    await withKey('dispatcher', '/tasks', 'key-days-0002', { ...body, address: { text: 'ул. Повтор, 31' } });
+    expect((await withKey('dispatcher', '/tasks', 'key-days-0001', body)).body.id).toBe(first.body.id);
+    await t.admin.query(`update core.operation_keys set created_at = now() - interval '31 days' where key = 'key-days-0001'`);
+    await withKey('dispatcher', '/tasks', 'key-days-0003', { ...body, address: { text: 'ул. Повтор, 32' } });
+    expect((await t.admin.query(`select 1 from core.operation_keys where key = 'key-days-0001'`)).rowCount).toBe(0);
+  });
+
+  it('запись, ждавшая связи, хранит, когда её сделали; сбитые часы телефона не мешают', async () => {
+    const task = await create('ул. Повтор, 40');
+    await call('worker', 'POST', `/tasks/${task.id}/take`);
+    const path = `/tasks/${task.id}/notes`;
+    // Часы телефона отстают на годы: важна только разница между «записал» и «отправил».
+    const late = { text: 'Перекрыл стояк', composedAt: '2020-01-01T10:00:00Z', sentAt: '2020-01-01T12:00:00Z' };
+    const first = await withKey('worker', path, 'key-note-0001', late);
+    expect(first.status).toBe(201);
+    expect(Date.parse(first.body.createdAt) - Date.parse(first.body.writtenAt)).toBe(2 * 3600_000);
+    const again = await withKey('worker', path, 'key-note-0001', { ...late, sentAt: '2020-01-01T15:00:00Z' });
+    expect(again).toMatchObject({ status: 201, body: { id: first.body.id, writtenAt: first.body.writtenAt } });
+    expect((await withKey('worker', path, 'key-note-0002', { text: 'Жду прокладку' })).body.writtenAt).toBeNull();
+    const { items } = (await call('worker', 'GET', `/tasks/${task.id}/history`)).body;
+    const notes = items.filter((i: { action: string }) => i.action === 'note');
+    expect(notes.map((n: { writtenAt?: string }) => n.writtenAt)).toEqual([first.body.writtenAt, undefined]);
+  });
+});
