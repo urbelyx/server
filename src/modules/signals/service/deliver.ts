@@ -1,13 +1,12 @@
 // Сигнал на телефон. Отправка повторяется, пока не уйдёт или пока сигнал кто-то не примет: сбой Firebase его не теряет.
 // В уведомлении только номер и вид работ — без адреса, телефона и текста жителя.
 import type pg from 'pg';
-import type { PoolClient } from 'pg';
 import { withOrg } from '../../../db/pool.ts';
-import { sendToPerson, type PushLog, type Sender } from '../../push/index.ts';
+import { sendApart, type PushLog, type Sender } from '../../push/index.ts';
 import type { SignalKind } from '../../settings/index.ts';
 import { briefLine, pushBriefs, type PushBrief } from '../../tasks/index.ts';
 import { newsRounds } from '../repo/news.ts';
-import { claimTodo, setOutcome, type Todo } from '../repo/recipients.ts';
+import { claimTodo, putBack, setOutcome, type Todo } from '../repo/recipients.ts';
 
 const HOUR = 3600;
 const BATCH = 100;
@@ -58,26 +57,34 @@ function dataOf(t: Todo, task: PushBrief | undefined, now: Date, prefix: string)
   };
 }
 
-async function deliverOne(db: PoolClient, sender: Sender, t: Todo, data: Record<string, string>, log: PushLog, now: Date): Promise<boolean> {
+async function deliverOne(pool: pg.Pool, orgId: string, sender: Sender, t: Todo, data: Record<string, string>, log: PushLog, now: Date) {
   const urgent = t.kind === 'emergency';
   const how = { highPriority: urgent || t.kind !== 'review', ttlSeconds: urgent ? HOUR : 12 * HOUR };
-  const result = await sendToPerson(db, sender, t.personId, data, how, log);
-  if (result !== 'failed') await setOutcome(db, [t.id], result, now);
-  return result === 'sent';
+  return sendApart(pool, orgId, sender, { personId: t.personId, data, how }, log, async (db, r) => {
+    if (r === 'sent' || r === 'no_device') await setOutcome(db, [t.id], r, now);
+  });
 }
 
-/** Попытка записана отдельной транзакцией раньше самой отправки: её обрыв не отменит счёт попыток. */
+/**
+ * Попытка записана отдельной транзакцией раньше самой отправки: её обрыв не отменит счёт попыток. Итог каждой отправки тоже записан сразу:
+ * сбой на одной не разошлёт уже ушедшее второй раз. Firebase замолчал — проход кончается, остальные возвращаются в очередь:
+ * через две секунды следующий проход начнёт с них, аварии первыми.
+ */
 export async function deliver(pool: pg.Pool, orgId: string, sender: Sender, log: PushLog, now: Date): Promise<number> {
   const todo = await withOrg(pool, orgId, (db) => claimTodo(db, now, BATCH));
   if (!todo.length) return 0;
-  return withOrg(pool, orgId, async (db) => {
-    const tasks = await pushBriefs(db, [...new Set(todo.flatMap((t) => t.taskId ?? []))]);
-    const news = await newsRounds(db, [...new Set(todo.filter((t) => t.kind === 'emergency' && t.again).map((t) => t.signalId))]);
-    let sent = 0;
-    for (const t of todo) {
-      const data = dataOf(t, t.taskId ? tasks.get(t.taskId) : undefined, now, prefixOf(t, news));
-      if (await deliverOne(db, sender, t, data, log, now)) sent++;
+  const { tasks, news } = await withOrg(pool, orgId, async (db) => ({
+    tasks: await pushBriefs(db, [...new Set(todo.flatMap((t) => t.taskId ?? []))]),
+    news: await newsRounds(db, [...new Set(todo.filter((t) => t.kind === 'emergency' && t.again).map((t) => t.signalId))]),
+  }));
+  let sent = 0;
+  for (const [i, t] of todo.entries()) {
+    const r = await deliverOne(pool, orgId, sender, t, dataOf(t, t.taskId ? tasks.get(t.taskId) : undefined, now, prefixOf(t, news)), log, now);
+    if (r === 'sent') sent++;
+    if (r === 'down') {
+      await withOrg(pool, orgId, (db) => putBack(db, todo.slice(i + 1).map((x) => x.id), now));
+      break;
     }
-    return sent;
-  });
+  }
+  return sent;
 }

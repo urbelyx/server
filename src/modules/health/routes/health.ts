@@ -17,7 +17,7 @@ function inTime(work: Promise<void>): Promise<void> {
 }
 
 export async function healthRoutes(app: FastifyInstance, opts: HealthOptions): Promise<void> {
-  app.get('/health', { config: { operationId: 'getHealth' } }, async () => {
+  app.get('/health', { config: { operationId: 'getHealth' } }, async (_request, reply) => {
     let status: 'ok' | 'degraded' = 'ok';
     if (opts.pingDb) {
       try {
@@ -26,6 +26,7 @@ export async function healthRoutes(app: FastifyInstance, opts: HealthOptions): P
         status = 'degraded';
       }
     }
-    return { status, version: opts.version, contract: loadContract().contract };
+    // Кто смотрит только на код ответа (установка, проверка Docker, наблюдатель), иначе принял бы ядро без базы за исправное.
+    return reply.code(status === 'ok' ? 200 : 503).send({ status, version: opts.version, contract: loadContract().contract });
   });
 }

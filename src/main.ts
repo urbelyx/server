@@ -6,10 +6,13 @@ import { startJobs } from './jobs/scheduler.ts';
 import { recoverIncoming, stopIncoming } from './modules/channel/index.ts';
 import { adoptAll } from './modules/tasks/index.ts';
 import { shutDown } from './shutdown.ts';
+import { startReports, Traffic } from './http/traffic.ts';
 
 const config = readConfig();
 const pool = config.databaseUrl ? createServerPool(config.databaseUrl) : null;
+const traffic = new Traffic();
 const app = buildApp({
+  traffic,
   version: config.version,
   pool,
   trustProxy: config.trustProxy,
@@ -41,5 +44,6 @@ if (pool && !stopping) await recoverIncoming(pool).catch((err: unknown) => void 
 if (!stopping) {
   if (pool) stopJobs = startJobs(pool, (name, err) => process.stderr.write(`Фоновая проверка ${name} не удалась: ${whyFailed(err)}\n`));
   await app.listen({ host: config.host, port: config.port });
+  startReports(traffic, process.env.PHOTOS_DIR || '/');
   process.stdout.write(`Ядро ${config.version} слушает порт ${config.port}\n`);
 }

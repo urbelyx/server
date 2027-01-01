@@ -57,6 +57,12 @@ export async function claimTodo(db: Queryable, now: Date, limit: number): Promis
   return rows.sort((a, b) => Number(b.kind === 'emergency') - Number(a.kind === 'emergency'));
 }
 
+/** До этих очередь не дошла: Firebase замолчал на другом. Попытки у них не было, и ждать дольше они не должны. */
+export async function putBack(db: Queryable, ids: string[], now: Date): Promise<void> {
+  if (!ids.length) return;
+  await db.query(`update core.signal_recipients set attempts = greatest(0, attempts - 1), try_at = $2 where id = any($1::uuid[]) and outcome is null`, [ids, now.toISOString()]);
+}
+
 export async function setOutcome(db: Queryable, ids: string[], outcome: 'sent' | 'no_device', now: Date): Promise<void> {
   if (!ids.length) return;
   await db.query(
