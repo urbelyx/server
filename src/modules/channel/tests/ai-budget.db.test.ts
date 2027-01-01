@@ -5,6 +5,7 @@ import type { Sender } from '../../push/index.ts';
 import { seedOrg, setupDb, url, type TestDb } from '../../../testing/db.ts';
 import { withOrg } from '../../../db/pool.ts';
 import { HINTS_SHARE, mayAsk } from '../service/ai-budget.ts';
+import { ONE_PERSON_A_DAY } from '../service/assist.ts';
 import { runAiWarnings } from '../service/ai-warn.ts';
 
 let t: TestDb;
@@ -21,8 +22,8 @@ const status = async () => (await t.api.call('admin', 'GET', '/ai/status')).body
 const budget = (body: object) => t.api.call('admin', 'PATCH', '/ai/budget', body);
 const usage = (body: object) => t.api.raw('POST', '/ai/usage', body, ai);
 /** Каждый раз новый житель: разбор первого сообщения не зависит от прежнего разговора. */
-async function write(text: string) {
-  await t.api.raw('POST', '/channel/events', { eventId: `b${++n}`, channel: 'max', kind: 'message', chat: { id: `budget-${n}`, kind: 'dialog' }, sender: { id: `b${n}`, name: 'Тест' }, sentAt: new Date().toISOString(), text }, bot);
+async function write(text: string, who = String(++n)) {
+  await t.api.raw('POST', '/channel/events', { eventId: `b${who}-${++n}`, channel: 'max', kind: 'message', chat: { id: `budget-${who}`, kind: 'dialog' }, sender: { id: `b${who}`, name: 'Тест' }, sentAt: new Date().toISOString(), text }, bot);
   await t.admin.query(`update channel.dialogs set process_after = now() where org_id = $1 and process_after is not null and not (state ? 'ai')`, [orgId]);
   await t.api.raw('GET', '/channel/outbox?wait=0', undefined, bot);
   return (await t.api.raw('GET', '/ai/requests?wait=0', undefined, ai)).body.items as { id: string }[];
@@ -68,6 +69,22 @@ describe.skipIf(!url)('расход ИИ', () => {
     expect(await write('трубы гудят ночью')).toHaveLength(0);
     await budget({ dailyTokens: 5000 });
     expect(await write('а ещё стены в плесени')).toHaveLength(1);
+  });
+});
+
+describe.skipIf(!url)('расход ИИ на одного жителя', () => {
+  it('после предела за сутки ему отвечают правила, остальным ИИ отвечает; вчерашнее не считается', async () => {
+    expect(await write('у нас батарея булькает и шипит', 'many')).toHaveLength(1);
+    const more = (count: number, ago: string) => t.admin.query(
+      `insert into channel.ai_requests (org_id, dialog_id, batch, text, status, created_at, deadline_at, answered_at)
+       select org_id, id, 1, 'x', 'answered', now() - $3::interval, now(), now() from channel.dialogs, generate_series(1, $2) where org_id = $1 and chat_id = 'budget-many'`, [orgId, count, ago]);
+    /** Разговор с начала: прежний запрос помощнику его не держит. */
+    const again = (text: string) => t.admin.query(`update channel.dialogs set state = '{}', pending = '{}', process_after = null where org_id = $1 and chat_id = 'budget-many'`, [orgId]).then(() => write(text, 'many'));
+    await more(500, '25 hours');
+    await more(ONE_PERSON_A_DAY - 2, '1 hour');
+    expect(await again('трубы гудят ночью')).toHaveLength(1);
+    expect(await again('стены в плесени')).toHaveLength(0);
+    expect(await write('трубы гудят ночью', 'other')).toHaveLength(1);
   });
 });
 

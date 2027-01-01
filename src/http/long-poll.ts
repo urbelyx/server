@@ -10,10 +10,14 @@ export interface Caller {
   stopping: () => boolean;
 }
 
-export const callerOf = (ctx: ModuleContext, req: FastifyRequest): Caller => ({
-  gone: () => req.raw.socket.destroyed,
-  stopping: () => ctx.stopping?.aborted ?? false,
-});
+const waiting = new WeakSet<FastifyRequest>();
+/** Запрос был долгим опросом. */
+export const waitedForWork = (req: FastifyRequest): boolean => waiting.has(req);
+
+export function callerOf(ctx: ModuleContext, req: FastifyRequest): Caller {
+  waiting.add(req);
+  return { gone: () => req.raw.socket.destroyed, stopping: () => ctx.stopping?.aborted ?? false };
+}
 
 /** Пока выбирали работу, спросивший ушёл. */
 class Left extends Error {}

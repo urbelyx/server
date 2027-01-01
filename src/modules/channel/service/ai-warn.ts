@@ -6,7 +6,7 @@ import type { PoolClient } from 'pg';
 import { withOrg } from '../../../db/pool.ts';
 import { record } from '../../journal/index.ts';
 import { peopleWithRole } from '../../people/index.ts';
-import { sendToPerson, type PushLog, type Sender } from '../../push/index.ts';
+import { sendToPeople, type PushLog, type Sender } from '../../push/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
 import { organizationIds } from '../../tasks/index.ts';
 import { claimWarning } from '../repo/ai-warnings.ts';
@@ -50,11 +50,10 @@ async function warnOrg(db: PoolClient, orgId: string, sender: Sender, log: PushL
   const w = warningOf(s, new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(now));
   if (!w || hour < FROM_HOUR || hour >= TO_HOUR || !(await claimWarning(db, orgId, w.key))) return 0;
   const data = { type: 'ai_budget', channel: 'escalated', screen: 'home', title: w.title, body: w.body, lockText: w.title, sentAt: now.toISOString() };
-  const results = [];
-  for (const p of await peopleWithRole(db, 'admin')) results.push(await sendToPerson(db, sender, p.id, data, { highPriority: false, ttlSeconds: 12 * 3600 }, log));
-  const sent = results.filter((r) => r === 'sent').length;
-  if (!sent && results.includes('failed')) return 0;
-  await record(db, { orgId, actorId: null, action: 'ai.warned', objectType: 'organization', objectId: orgId, details: { key: w.key, recipients: results.length, sent } });
+  const admins = (await peopleWithRole(db, 'admin')).map((p) => p.id);
+  const { sent, failed } = await sendToPeople(db, sender, admins, data, { highPriority: false, ttlSeconds: 12 * 3600 }, log);
+  if (!sent && failed) return 0;
+  await record(db, { orgId, actorId: null, action: 'ai.warned', objectType: 'organization', objectId: orgId, details: { key: w.key, recipients: admins.length, sent } });
   return sent;
 }
 

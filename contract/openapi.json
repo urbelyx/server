@@ -96,7 +96,8 @@
     "/health": {
       "get": {
         "operationId": "getHealth",
-        "summary": "Сервер жив",
+        "summary": "Готов ли сервер работать",
+        "description": "Любой ответ с полем status — ядро запущено. 200 — и база отвечает, 503 — ядро запущено, а база нет.",
         "tags": [
           "system"
         ],
@@ -104,7 +105,17 @@
         "x-public": true,
         "responses": {
           "200": {
-            "description": "Сервер работает",
+            "description": "Ядро и база работают (status = ok)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Ядро запущено, база не отвечает (status = degraded)",
             "content": {
               "application/json": {
                 "schema": {
