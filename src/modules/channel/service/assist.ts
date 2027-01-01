@@ -32,6 +32,11 @@ const TICK_MS = 500;
 const SLOW_RUN = 3;
 /** Пока помощник тормозит, житель его не ждёт; раз в это время уходит пробный запрос, чтобы заметить, что он ожил. */
 const PROBE_MS = 60_000;
+/**
+ * Столько раз за сутки ИИ разбирает слова одного жителя. Дальше ему отвечают правила, опасность слышат по-прежнему: её разбирают раньше ИИ.
+ * Это около 24 000 токенов ключа, 2,4 % суточного предела: один человек не оставит без ИИ остальных, а самому ему для любой аварии хватит.
+ */
+export const ONE_PERSON_A_DAY = 60;
 
 export const INTENT_LABELS: { code: Hint['intent']; title: string }[] = [
   { code: 'problem', title: 'Сообщает о неисправности, протечке, отсутствии воды, тепла, света или об опасности сейчас — в квартире, доме, подъезде, во дворе' },
@@ -73,6 +78,7 @@ export async function assist(db: PoolClient, orgId: string, row: DialogRow, stat
   if (row.pending.every((t) => intentOf(normalize(t)) !== null)) return none;
   // Предел расхода на сутки исчерпан — дальше только правила.
   if (!(await mayAsk(db))) return none;
+  if ((await repo.askedLastDay(db, row.id)) >= ONE_PERSON_A_DAY) return none;
   const prepared = prepareForAssistant(text, await streetsInText(db, text));
   if (!prepared.ok) return none;
   if (await repo.assistantSlow(db, SLOW_RUN)) {
