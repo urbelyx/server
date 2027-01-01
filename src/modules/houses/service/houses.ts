@@ -34,10 +34,31 @@ export interface HouseInText {
  */
 export async function housesInText(db: Queryable, text: string): Promise<HouseInText[]> {
   const found = await housesFor(db, text);
+  if (found.length > 1) return withoutFloor(db, text, found);
   if (found.length > 0) return found;
   // «Ленина 15 у нас течёт»: одиночная буква после номера — предлог, а не литера дома «15у». Литеру пробуем первой.
   const apart = text.replace(/(\d)[\s,.;:]+([а-яё])(?![\p{L}])/giu, '$1 ');
   return apart === text ? found : housesFor(db, apart);
+}
+
+const ENDING = '(?:[йм]|ом|ем|ый|ий)';
+/** Сразу дальше число без своего «этаж/подъезд»: «Лесная 15 этаж 3». Тогда этаж здесь 3, а 15 — дом. */
+const OWN_NUMBER_NEXT = `\\s+\\d+(?!\\d)(?!\\s*-?\\s*${ENDING}?\\s+(?:этаж|подъезд))`;
+const numbered = (word: string) => new RegExp(`\\d+(?:\\s*-?\\s*${ENDING})?\\s+${word}\\p{L}*(?!\\p{L})(?!${OWN_NUMBER_NEXT})`, 'giu');
+const FLOOR_OR_ENTRANCE = numbered('(?:этаж|подъезд)');
+const FLOOR = numbered('этаж');
+
+/**
+ * «На 3 этаже, Лесная 15», «Лесная 15, 2 подъезд»: подошли и дом 15, и дом 3. Номер этажа и подъезда — не дом.
+ * Убираем его, только когда домов нашлось несколько: в «Лесная 15 подъезд» число — как раз дом.
+ */
+async function withoutFloor(db: Queryable, text: string, found: HouseInText[]): Promise<HouseInText[]> {
+  for (const part of [FLOOR_OR_ENTRANCE, FLOOR]) {
+    const left = text.replace(part, ' ');
+    const fewer = left === text ? [] : (await housesFor(db, left)).filter((h) => found.some((f) => f.id === h.id));
+    if (fewer.length > 0 && fewer.length < found.length) return fewer;
+  }
+  return found;
 }
 
 async function housesFor(db: Queryable, text: string): Promise<HouseInText[]> {
