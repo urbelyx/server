@@ -59,6 +59,13 @@ export async function requestedWithin(db: Queryable, ms: number): Promise<boolea
   return (rowCount ?? 0) > 0;
 }
 
+/** Сколько раз за последние сутки слова этого разговора отдавали помощнику. */
+export async function askedLastDay(db: Queryable, dialogId: string): Promise<number> {
+  const { rows } = await db.query<{ n: number }>(
+    `select count(*)::int as n from channel.ai_requests where dialog_id = $1 and created_at > clock_timestamp() - interval '24 hours'`, [dialogId]);
+  return rows[0]!.n;
+}
+
 /** Выдать помощнику ждущие запросы (каждый один раз). Просроченные помечаются «опоздал». */
 export async function takeWaiting(db: Queryable, limit: number): Promise<AiRequestRow[]> {
   await db.query(`update channel.ai_requests set status = 'late' where status = 'waiting' and deadline_at < clock_timestamp()`);

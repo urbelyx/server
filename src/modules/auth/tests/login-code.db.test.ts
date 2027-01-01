@@ -68,7 +68,7 @@ describe.skipIf(!url)('вход работника по коду от масте
       `select expires_at > now() + interval '29 days' as long from auth.sessions where person_id = $1 and revoked_at is null`, [ids.w]);
     expect(rows.every((r) => r.long)).toBe(true);
     const adminSessions = await t.admin.query(
-      `select max(expires_at) < now() + interval '13 hours' as short from auth.sessions where client = 'web'`);
+      `select max(expires_at) < now() + interval '15 hours' as short from auth.sessions where client = 'web'`);
     expect(adminSessions.rows[0].short).toBe(true);
   });
 });

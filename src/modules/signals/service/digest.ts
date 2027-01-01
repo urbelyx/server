@@ -6,7 +6,7 @@ import { withOrg } from '../../../db/pool.ts';
 import { forbidden } from '../../../http/errors.ts';
 import { record } from '../../journal/index.ts';
 import { peopleWithRole } from '../../people/index.ts';
-import { sendToPerson, type PushLog, type Sender } from '../../push/index.ts';
+import { sendToPeople, type PushLog, type Sender } from '../../push/index.ts';
 import { roleScopeOf, type Principal } from '../../rights/index.ts';
 import { absentNow } from '../../services/index.ts';
 import { getOrgSettings, type SignalRules } from '../../settings/index.ts';
@@ -59,10 +59,8 @@ export async function sendDigest(pool: pg.Pool, orgId: string, sender: Sender, l
     const data = {
       type: 'digest', channel: 'escalated', screen: 'home', title: 'Сводка за день', body: text(d), lockText: 'Сводка за день', sentAt: now.toISOString(),
     };
-    const results = [];
-    for (const id of to) results.push(await sendToPerson(db, sender, id, data, { highPriority: false, ttlSeconds: 12 * 3600 }, log));
-    const sent = results.filter((r) => r === 'sent').length;
-    if (!sent && results.includes('failed')) {
+    const { sent, failed } = await sendToPeople(db, sender, to, data, { highPriority: false, ttlSeconds: 12 * 3600 }, log);
+    if (!sent && failed) {
       retryAt.set(orgId, now.getTime() + RETRY_MS);
       return 0;
     }

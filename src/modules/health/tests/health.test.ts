@@ -14,7 +14,7 @@ describe('GET /health', () => {
       throw new Error('нет связи');
     };
     const res = await buildApp({ pingDb }).inject('/health');
-    expect(res.json().status).toBe('degraded');
+    expect([res.statusCode, res.json().status]).toEqual([503, 'degraded']);
   });
 
   it('[5-26] зависшая база не вешает и проверку: ответ degraded за три секунды', async () => {

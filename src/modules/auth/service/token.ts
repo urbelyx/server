@@ -8,7 +8,8 @@ export function newToken(): { token: string; hash: Buffer } {
 
 export const hashToken = (token: string): Buffer => createHash('sha256').update(token).digest();
 
-const TTL_HOURS = { web: 12, android: 24 * 30 } as const;
+/** Панель: смена 12 часов и запас на пересменку, чтобы вход не кончился посреди смены. */
+const TTL_HOURS = { web: 14, android: 24 * 30 } as const;
 export type Client = keyof typeof TTL_HOURS;
 
 export function expiresAt(client: Client, now = new Date()): string {

@@ -10,7 +10,7 @@ import { withOrg } from '../../../db/pool.ts';
 import { liveSessionIds } from '../../auth/index.ts';
 import { recentEntries, type RecentEntry } from '../../journal/index.ts';
 import { organizationIds, pushBriefs, type PushBrief } from '../../tasks/index.ts';
-import { devicesOf, removeDevices } from '../repo/devices.ts';
+import { devicesOf, removeDevices, type Device } from '../repo/devices.ts';
 import { claim, forgetOld, handledSince, release, setResult } from '../repo/handled.ts';
 import { ACTIONS, deliveryFor, type Delivery } from './audience.ts';
 import { REPORT_ACTIONS, reportDeliveries } from './audience-reports.ts';
@@ -27,7 +27,8 @@ export interface PushLog {
   warn(message: string): void;
 }
 
-export type PersonResult = 'sent' | 'no_device' | 'failed';
+/** down — Firebase не отвечает вовсе: остальным в этот проход не дойдёт тоже. */
+export type PersonResult = 'sent' | 'no_device' | 'failed' | 'down';
 
 interface HowToSend { highPriority: boolean; ttlSeconds: number }
 
@@ -54,13 +55,17 @@ async function sendOne(sender: Sender, m: Parameters<Sender['send']>[0], log: Pu
   }
 }
 
-/** Отправить на все живые телефоны людей. got — телефоны, на которые это уже ушло: их пропускаем, новые дописываем. */
-async function sendAll(db: PoolClient, sender: Sender, people: string[], data: Record<string, string>, how: HowToSend, log: PushLog, got = new Set<string>()): Promise<Sent> {
-  const devices = (await devicesOf(db, people)).filter((d) => !got.has(d.id));
+/** Живые телефоны людей; остальные — от закрытых входов, их пора убрать. */
+async function phonesOf(db: PoolClient, people: string[]): Promise<{ phones: Device[]; dead: string[] }> {
+  const devices = await devicesOf(db, people);
   const live = await liveSessionIds(db, devices.map((d) => d.sessionId));
-  const dead = devices.filter((d) => !live.has(d.sessionId)).map((d) => d.id);
+  return { phones: devices.filter((d) => live.has(d.sessionId)), dead: devices.filter((d) => !live.has(d.sessionId)).map((d) => d.id) };
+}
+
+/** Сама отправка, без базы. got — телефоны, на которые это уже ушло: их пропускаем, новые дописываем. dead — сюда же ключи, которые больше не действуют. */
+async function sendEach(sender: Sender, phones: Device[], data: Record<string, string>, how: HowToSend, log: PushLog, dead: string[], got: Set<string>): Promise<Sent> {
   const total = nothing();
-  for (const device of devices.filter((d) => live.has(d.sessionId))) {
+  for (const device of phones.filter((d) => !got.has(d.id))) {
     const r = await sendOne(sender, { token: device.token, data, highPriority: how.highPriority, ttlSeconds: how.ttlSeconds }, log);
     if (r.dead) dead.push(device.id);
     else if (!r.ok) total.failed++;
@@ -72,15 +77,54 @@ async function sendAll(db: PoolClient, sender: Sender, people: string[], data: R
     total.down = r.down === true;
     if (total.down) break;
   }
+  return total;
+}
+
+/** Отправить на все живые телефоны людей. */
+async function sendAll(db: PoolClient, sender: Sender, people: string[], data: Record<string, string>, how: HowToSend, log: PushLog, got = new Set<string>()): Promise<Sent> {
+  const { phones, dead } = await phonesOf(db, people);
+  const total = await sendEach(sender, phones, data, how, log, dead, got);
   await removeDevices(db, dead);
   return total;
 }
 
-/** Одному человеку, с ответом для повтора: не ушло из-за сбоя — failed, живого телефона нет — no_device. */
-export async function sendToPerson(db: PoolClient, sender: Sender, personId: string, data: Record<string, string>, how: HowToSend, log: PushLog): Promise<PersonResult> {
-  const r = await sendAll(db, sender, [personId], data, how, log);
+function resultOf(r: Sent): PersonResult {
   if (r.sent) return 'sent';
+  if (r.down) return 'down';
   return r.failed ? 'failed' : 'no_device';
+}
+
+/** Одному человеку, с ответом для повтора: не ушло из-за сбоя — failed или down, живого телефона нет — no_device. */
+export const sendToPerson = async (db: PoolClient, sender: Sender, personId: string, data: Record<string, string>, how: HowToSend, log: PushLog): Promise<PersonResult> =>
+  resultOf(await sendAll(db, sender, [personId], data, how, log));
+
+/** Нескольким по очереди. Firebase замолчал — остальным не шлём: на каждом ждали бы по 10 секунд. */
+export async function sendToPeople(db: PoolClient, sender: Sender, people: string[], data: Record<string, string>, how: HowToSend, log: PushLog) {
+  let sent = 0;
+  let failed = false;
+  for (const id of people) {
+    const r = await sendToPerson(db, sender, id, data, how, log);
+    if (r === 'sent') sent++;
+    if (r === 'down') return { sent, failed: true };
+    if (r === 'failed') failed = true;
+  }
+  return { sent, failed };
+}
+
+/**
+ * То же одному человеку, но пока ждём Firebase, подключение к базе свободно: их всего десять на всё ядро.
+ * done — записать итог вместе с уборкой мёртвых ключей.
+ */
+export async function sendApart(
+  pool: pg.Pool, orgId: string, sender: Sender, m: { personId: string; data: Record<string, string>; how: HowToSend }, log: PushLog, done: (db: PoolClient, r: PersonResult) => Promise<void>,
+): Promise<PersonResult> {
+  const { phones, dead } = await withOrg(pool, orgId, (db) => phonesOf(db, [m.personId]));
+  const r = resultOf(await sendEach(sender, phones, m.data, m.how, log, dead, new Set()));
+  await withOrg(pool, orgId, async (db) => {
+    await removeDevices(db, dead);
+    await done(db, r);
+  });
+  return r;
 }
 
 export const sendTo = (db: PoolClient, sender: Sender, people: string[], data: Record<string, string>, kind: keyof typeof KINDS, log: PushLog, got: Set<string>) =>
