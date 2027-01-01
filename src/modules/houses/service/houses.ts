@@ -41,12 +41,19 @@ export async function housesInText(db: Queryable, text: string): Promise<HouseIn
   return apart === text ? found : housesFor(db, apart);
 }
 
+const ENDING = '(?:[йм]|ом|ем|ый|ий)';
+/** Сразу дальше число без своего «этаж/подъезд»: «Лесная 15 этаж 3». Тогда этаж здесь 3, а 15 — дом. */
+const OWN_NUMBER_NEXT = `\\s+\\d+(?!\\d)(?!\\s*-?\\s*${ENDING}?\\s+(?:этаж|подъезд))`;
+const numbered = (word: string) => new RegExp(`\\d+(?:\\s*-?\\s*${ENDING})?\\s+${word}\\p{L}*(?!\\p{L})(?!${OWN_NUMBER_NEXT})`, 'giu');
+const FLOOR_OR_ENTRANCE = numbered('(?:этаж|подъезд)');
+const FLOOR = numbered('этаж');
+
 /**
  * «На 3 этаже, Лесная 15», «Лесная 15, 2 подъезд»: подошли и дом 15, и дом 3. Номер этажа и подъезда — не дом.
  * Убираем его, только когда домов нашлось несколько: в «Лесная 15 подъезд» число — как раз дом.
  */
 async function withoutFloor(db: Queryable, text: string, found: HouseInText[]): Promise<HouseInText[]> {
-  for (const part of [/\d+(?:\s*-?\s*(?:[йм]|ом|ем|ый|ий))?\s+(?:этаж|подъезд)\p{L}*/giu, /\d+(?:\s*-?\s*(?:[йм]|ом|ем|ый|ий))?\s+этаж\p{L}*/giu]) {
+  for (const part of [FLOOR_OR_ENTRANCE, FLOOR]) {
     const left = text.replace(part, ' ');
     const fewer = left === text ? [] : (await housesFor(db, left)).filter((h) => found.some((f) => f.id === h.id));
     if (fewer.length > 0 && fewer.length < found.length) return fewer;
