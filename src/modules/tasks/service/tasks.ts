@@ -61,6 +61,7 @@ export async function get(db: PoolClient, me: Principal, id: string): Promise<re
 export interface ListInput extends TaskFilters {
   available?: boolean;
   sort?: 'created' | 'due';
+  total?: boolean;
   limit: number;
   cursor?: string;
 }

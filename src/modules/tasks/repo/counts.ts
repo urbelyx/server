@@ -20,11 +20,17 @@ export interface TaskCounts {
 }
 
 const OPEN = `status in ('new', 'assigned', 'in_progress')`;
+/**
+ * Закрытые и отменённые ни в один счётчик не входят, а их со временем почти вся таблица. Условие записано двумя частями намеренно:
+ * так база берёт строки по индексам tasks_open_due и tasks_done_waiting, а не читает все заявки.
+ */
+const LIVE = `(${OPEN} or status = 'done')`;
 
 /** Счётчики вкладок одним проходом, без «тихих» задач. */
 export async function countTasks(db: Queryable, scope: ListScope, me: string, serviceId?: string): Promise<TaskCounts> {
   const w = new Where();
   scopeWhere(w, scope);
+  w.add(() => LIVE);
   w.add(() => 'not quiet');
   if (serviceId) w.add((n) => `service_id = ${n(serviceId)}`);
   const meParam = `$${w.values.push(me)}`;
