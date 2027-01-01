@@ -34,10 +34,24 @@ export interface HouseInText {
  */
 export async function housesInText(db: Queryable, text: string): Promise<HouseInText[]> {
   const found = await housesFor(db, text);
+  if (found.length > 1) return withoutFloor(db, text, found);
   if (found.length > 0) return found;
   // «Ленина 15 у нас течёт»: одиночная буква после номера — предлог, а не литера дома «15у». Литеру пробуем первой.
   const apart = text.replace(/(\d)[\s,.;:]+([а-яё])(?![\p{L}])/giu, '$1 ');
   return apart === text ? found : housesFor(db, apart);
+}
+
+/**
+ * «На 3 этаже, Лесная 15», «Лесная 15, 2 подъезд»: подошли и дом 15, и дом 3. Номер этажа и подъезда — не дом.
+ * Убираем его, только когда домов нашлось несколько: в «Лесная 15 подъезд» число — как раз дом.
+ */
+async function withoutFloor(db: Queryable, text: string, found: HouseInText[]): Promise<HouseInText[]> {
+  for (const part of [/\d+(?:\s*-?\s*(?:[йм]|ом|ем|ый|ий))?\s+(?:этаж|подъезд)\p{L}*/giu, /\d+(?:\s*-?\s*(?:[йм]|ом|ем|ый|ий))?\s+этаж\p{L}*/giu]) {
+    const left = text.replace(part, ' ');
+    const fewer = left === text ? [] : (await housesFor(db, left)).filter((h) => found.some((f) => f.id === h.id));
+    if (fewer.length > 0 && fewer.length < found.length) return fewer;
+  }
+  return found;
 }
 
 async function housesFor(db: Queryable, text: string): Promise<HouseInText[]> {
