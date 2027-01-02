@@ -1,5 +1,6 @@
 import { buildApp } from './app.ts';
 import { readConfig } from './config.ts';
+import { waitForFarServers } from './http/far.ts';
 import { createServerPool } from './db/pool.ts';
 import { whyFailed } from './http/failure.ts';
 import { startJobs } from './jobs/scheduler.ts';
@@ -8,6 +9,7 @@ import { adoptAll } from './modules/tasks/index.ts';
 import { shutDown } from './shutdown.ts';
 import { startReports, Traffic } from './http/traffic.ts';
 
+waitForFarServers();
 const config = readConfig();
 const pool = config.databaseUrl ? createServerPool(config.databaseUrl) : null;
 const traffic = new Traffic();

@@ -51,7 +51,7 @@ function dataOf(t: Todo, task: PushBrief | undefined, now: Date, prefix: string)
     type: look.type, channel: look.channel, screen: task ? 'task' : 'home', signalId: t.signalId, signalKind: t.kind,
     title: `${prefix}${look.title}${task ? ` №${task.number}` : ''}`,
     body: `${task ? briefLine(task, 'Откройте, чтобы принять') : 'Откройте, чтобы принять'}${many}`,
-    lockText: look.lock, sentAt: now.toISOString(),
+    lockText: look.lock, sentAt: now.toISOString(), calledAt: new Date(t.calledAt).toISOString(),
     ...(task ? { taskId: task.id, number: String(task.number) } : {}),
     ...(ABOUT_REPORT.includes(t.kind) ? { screen: 'report', reportId: t.subjectId } : {}),
   };
