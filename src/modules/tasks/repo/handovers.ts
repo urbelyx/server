@@ -61,10 +61,16 @@ export async function lockOpen(db: Queryable, taskId: string): Promise<Handover 
   return rows[0] ?? null;
 }
 
-/** Была ли по задаче передача, на которую уже ответили (отозванные не считаются). */
+/**
+ * Просили ли уже о передаче и получили ответ (отозванные не считаются). Передал сам диспетчер — спора между службами не было,
+ * и всё, что было до этого, его решением закончено: обратная просьба идёт службе, а не снова к нему.
+ */
 export async function answeredBefore(db: Queryable, taskId: string): Promise<boolean> {
   const { rowCount } = await db.query(
-    `select 1 from core.task_handovers where task_id = $1 and (state in ('accepted', 'settled') or cause is not null) limit 1`, [taskId]);
+    `select 1 from core.task_handovers h where h.task_id = $1 and h.cause is distinct from 'direct'
+       and (h.state in ('accepted', 'settled') or h.cause is not null)
+       and not exists (select 1 from core.task_handovers d where d.task_id = $1 and d.cause = 'direct' and d.requested_at > h.requested_at)
+     limit 1`, [taskId]);
   return (rowCount ?? 0) > 0;
 }
 

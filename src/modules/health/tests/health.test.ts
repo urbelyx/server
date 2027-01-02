@@ -22,6 +22,12 @@ describe('GET /health', () => {
     expect(res.json().status).toBe('degraded');
   });
 
+  it('с ключом входа и при зависшей базе отвечает так же быстро', async () => {
+    const app = buildApp({ pingDb: () => new Promise(() => undefined), authenticate: () => new Promise(() => undefined) });
+    const res = await app.inject({ url: '/health', headers: { authorization: 'Bearer any' } });
+    expect([res.statusCode, res.json().status]).toEqual([503, 'degraded']);
+  });
+
   it('неизвестный адрес — 404 в общем виде ошибки', async () => {
     const res = await buildApp().inject('/nope');
     expect(res.statusCode).toBe(404);

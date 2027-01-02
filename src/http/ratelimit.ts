@@ -88,6 +88,9 @@ export function addRateLimit(app: FastifyInstance, limits: RateLimits): void {
     if (wait > 0) return tooMany(reply, request.id, wait);
   });
   app.addHook('preHandler', async (request) => {
+    const op = request.routeOptions.config.operationId;
+    // Здесь ключ не проверяли: признанным он остаётся.
+    if (op && EXEMPT.has(op)) return;
     const key = connectorKey(request);
     if (!key) return;
     if (request.principal) known.add(key);

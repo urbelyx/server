@@ -60,7 +60,7 @@ export async function changeTerms(db: PoolClient, me: Principal, id: string, inp
   checkPeriod(next);
   if (changes.some((c) => c.field !== 'reason')) {
     await repo.lockResource(db, me.orgId, o.resource);
-    await ensureUnique(db, o.resource, o.places.filter((p) => !p.restoredAt), next, id);
+    await ensureUnique(db, o.resource, o.places.filter((p) => !p.restoredAt), next, o);
   }
   await repo.updateFields(db, id, next);
   if (changes.some((c) => c.field === 'plannedEndAt')) await settled(db, id, 'terms');

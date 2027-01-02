@@ -139,6 +139,9 @@ describe.skipIf(!url)('отключения по адресу', () => {
     expect((await now('disp', 'h4')).outages).toEqual([]);
     await k.ok('lead', 'POST', `/outages/${water.id}/restore`, { places: [{ houseId: k.ids.h1, entrances: ['2'] }], expectedVersion: water.version });
     expect((await now('disp')).outages.map((o: { resource: string }) => o.resource)).toEqual(['gas', 'electricity']);
-    expect((await now('disp', 'h2')).outages[0]).toMatchObject({ resource: 'cold_water', places: [] });
+    expect((await now('disp', 'h2')).outages[0]).toMatchObject({ resource: 'cold_water', places: [], except: [] });
+    const left = (await now('disp', 'h2')).outages[0];
+    await k.ok('lead', 'POST', `/outages/${left.id}/restore`, { places: [{ houseId: k.ids.h2, entrances: ['3'] }] });
+    expect((await now('disp', 'h2')).outages[0]).toMatchObject({ state: 'active', places: [], except: ['подъезд 3'] });
   });
 });

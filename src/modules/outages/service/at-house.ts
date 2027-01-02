@@ -4,7 +4,7 @@ import { scopeOf, type Principal } from '../../rights/index.ts';
 import { openOutagesAt } from '../repo/list.ts';
 import type { OutageFull, Resource } from '../repo/outages.ts';
 import { viewScope } from './access.ts';
-import { startOf, type Part } from './places.ts';
+import { startOf, type Part, type Unit } from './places.ts';
 import { isOverdue, started } from './view.ts';
 
 export interface OutageAtHouse {
@@ -16,19 +16,25 @@ export interface OutageAtHouse {
   endsAt: Date | null;
   overdue: boolean;
   places: string[];
+  /** Отключён весь дом, а эти его части уже восстановили. */
+  except: string[];
 }
 
 const PART: Record<Exclude<Part, 'house'>, string> = { entrance: 'подъезд', riser: 'стояк' };
+
+const nameOf = (p: Unit): string => `${PART[p.part as keyof typeof PART]} ${p.name}`;
 
 function brief(o: OutageFull, houseIds: string[]): OutageAtHouse {
   const here = o.places.filter((p) => houseIds.includes(p.houseId) && !p.restoredAt);
   const known = here.filter((p) => p.confirmedAt);
   const sure = o.state === 'confirmed' && known.length > 0;
   const shown = sure ? known : here;
+  const whole = shown.some((p) => p.part === 'house');
+  const back = whole ? o.places.filter((p) => houseIds.includes(p.houseId) && p.restoredAt && p.part !== 'house') : [];
   return {
     id: o.id, resource: o.resource, kind: o.kind, state: !sure ? 'unconfirmed' : started(o) ? 'active' : 'planned',
     startsAt: startOf(o), endsAt: o.plannedEndAt, overdue: isOverdue(o),
-    places: shown.some((p) => p.part === 'house') ? [] : shown.map((p) => `${PART[p.part as keyof typeof PART]} ${p.name}`),
+    places: whole ? [] : shown.map(nameOf), except: back.map(nameOf),
   };
 }
 

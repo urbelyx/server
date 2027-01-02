@@ -46,11 +46,14 @@ export const CAUSES = {
 
 type TaskKind = keyof typeof CAUSES;
 
+/** Просят передать и сданную работу: ответ на просьбу нужен, пока её не приняли. */
+const MOVABLE = `t.status in ('new', 'assigned', 'in_progress', 'done') and not t.quiet`;
+
 /** Открывают другие части ядра; здесь — только закрытие, когда задача сама вышла из этого состояния. */
 const OUTSIDE = {
   not_accepted: `t.status = 'new' and t.assignee_id is null`,
-  transfer_request: OPEN,
-  transfer_dispute: OPEN,
+  transfer_request: MOVABLE,
+  transfer_dispute: MOVABLE,
 };
 
 async function openTaskSignals(db: Queryable, kind: TaskKind, at: string): Promise<void> {

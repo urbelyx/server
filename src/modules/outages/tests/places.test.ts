@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitOf, intersects, overlap, unitsOf, type PlaceState } from '../service/places.ts';
+import { fitOf, intersects, overlap, partlyRestored, unitsOf, type PlaceState } from '../service/places.ts';
 
 const now = new Date('2026-12-23T10:00:00Z');
 const hour = (h: number) => new Date(now.getTime() + h * 3600_000);
@@ -24,10 +24,24 @@ describe('места', () => {
 describe('действует ли по адресу', () => {
   it('весь дом, но подъезд 2 уже восстановлен', () => {
     const places = [row('house', null), row('entrance', '2', hour(-1))];
-    expect(fitOf(places, 'h', null, now)).toBe('whole');
+    expect(fitOf(places, 'h', null, now)).toBe('part');
+    expect(fitOf(places, 'h', null, hour(-1.5))).toBe('whole');
     expect(fitOf(places, 'h', 'подъезд 2', now)).toBeNull();
     expect(fitOf(places, 'h', '1', now)).toBe('whole');
     expect(fitOf(places, 'x', null, now)).toBeNull();
+  });
+
+  it('включён один стояк: где он проходит, неизвестно, решает человек', () => {
+    const house = [row('house', null), row('riser', 'кухня', hour(-1))];
+    expect(fitOf(house, 'h', '1', now)).toBe('part');
+    expect(fitOf(house, 'h', null, now)).toBe('part');
+    const porch = (riser: Date | null, entrance: Date | null) => [row('entrance', '2', entrance), row('riser', 'кухня', riser)];
+    expect(fitOf(porch(hour(-1), null), 'h', '2', now)).toBe('part');
+    expect(fitOf(porch(null, hour(-1)), 'h', '2', now)).toBe('part');
+    expect(fitOf(porch(hour(-1), hour(-1)), 'h', '2', now)).toBeNull();
+    expect(partlyRestored(house, 'h', now)).toBe(true);
+    expect(partlyRestored([row('house', null, hour(-1))], 'h', now)).toBe(false);
+    expect(partlyRestored(house, 'x', now)).toBe(false);
   });
 
   it('только подъезд: другой подъезд не попадает, неизвестный — под вопросом', () => {

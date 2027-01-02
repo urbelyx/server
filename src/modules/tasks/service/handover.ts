@@ -8,7 +8,7 @@ import { dutyChain, getService } from '../../services/index.ts';
 import { getOrgSettings } from '../../settings/index.ts';
 import * as repo from '../repo/handovers.ts';
 import { getTaskForUpdate, type Task } from '../repo/tasks.ts';
-import { canHandOver, settlesHandovers } from './access.ts';
+import { canAccept, canHandOver, settlesHandovers } from './access.ts';
 import { lockVisible } from './actions.ts';
 import { noticeDanger } from './danger.ts';
 import { isUrgent } from './dispatch-rules.ts';
@@ -21,9 +21,10 @@ import { statusRu } from './rules.ts';
 const OPEN = ['new', 'assigned', 'in_progress'];
 const MINUTE = 60_000;
 
-export function ensureMovable(task: Task): void {
+/** reviewed — передаёт тот, кто вправе и вернуть сданную работу: ремонт после аварийной бригады уходит дальше без возврата на доработку. */
+export function ensureMovable(task: Task, reviewed = false): void {
   if (task.quiet) throw conflict('Задача из прошлого — только учёт: её можно отменить, но не передать', 'quiet_task');
-  if (!OPEN.includes(task.status)) throw conflict(`Задача ${statusRu(task.status)} — передать нельзя`, 'bad_status');
+  if (!OPEN.includes(task.status) && !(reviewed && task.status === 'done')) throw conflict(`Задача ${statusRu(task.status)} — передать нельзя`, 'bad_status');
   ensureNotWaiting(task);
 }
 
@@ -42,7 +43,7 @@ async function someoneAnswers(db: PoolClient, serviceId: string): Promise<boolea
 export async function request(db: PoolClient, me: Principal, taskId: string, input: HandoverInput): Promise<string> {
   const task = await lockVisible(db, me, taskId, input.expectedVersion);
   if (!canHandOver(me, task.serviceId)) throw forbidden();
-  ensureMovable(task);
+  ensureMovable(task, canAccept(me, task));
   const service = await getService(db, input.serviceId);
   if (!service) throw badRequest('Служба не найдена');
   if (service.id === task.serviceId) throw conflict('Задача уже в этой службе', 'same_service');
@@ -88,7 +89,7 @@ async function lockAnswer(db: PoolClient, me: Principal, id: string, side: 'from
 
 export async function accept(db: PoolClient, me: Principal, id: string): Promise<void> {
   const { h, task } = await lockAnswer(db, me, id, 'toServiceId');
-  ensureMovable(task);
+  ensureMovable(task, true);
   const service = (await getService(db, h.toServiceId))!;
   // За время ожидания дом могли признать чужим: тогда решает диспетчер.
   await refuseArea(db, service, task.address.houseId, task.workTypeId);
@@ -122,7 +123,7 @@ export async function settle(db: PoolClient, me: Principal, id: string, input: {
   await repo.setDecision(db, id, me.userId, service.id, reason);
   await signal(db, me.orgId, h, task.id, 'settled');
   if (service.id !== task.serviceId) {
-    ensureMovable(task);
+    ensureMovable(task, true);
     await moveToService(db, me, task, { service, reason, handoverId: id, said: reason });
   } else await note(db, me, h, h.taskId, 'kept', { requestedBy: h.requestedBy, ...((await noticeDanger(db, task, { said: reason })) ?? {}) });
 }
