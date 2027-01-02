@@ -131,6 +131,34 @@ describe.skipIf(!url)('взять себе, возврат, закрыть бе�
 
 });
 
+describe.skipIf(!url)('решения о приёмке и взятии', () => {
+  it('работу вернули на доработку: «без выезда» диспетчеру отказ, начальник закрывает (решение 15)', async () => {
+    const task = await create('ул. Обходная, 6');
+    await call('worker', 'POST', `/tasks/${task.id}/take`);
+    await call('worker', 'POST', `/tasks/${task.id}/complete`, { note: 'Сделал' });
+    await call('chief', 'POST', `/tasks/${task.id}/return`, { reason: 'Течь осталась' });
+    const phone = { kind: 'solved_by_phone', note: 'Житель доволен' };
+    expect(await call('dispatcher', 'POST', `/tasks/${task.id}/resolve`, phone)).toMatchObject({ status: 403, body: { code: 'needs_acceptance' } });
+    expect((await call('chief', 'POST', `/tasks/${task.id}/resolve`, phone)).body).toMatchObject({ status: 'closed', resolution: 'solved_by_phone' });
+  });
+
+  it('отсутствующий и «не на связи» заявку сам не берёт и в свободных не видит; пустой график не мешает (решение 38)', async () => {
+    const task = await create('ул. Больничная, 1');
+    const open = async () => (await call('worker2', 'GET', '/me/offers')).body.open.map((x: { taskId: string }) => x.taskId);
+    const take = () => call('worker2', 'POST', `/tasks/${task.id}/take`);
+    expect(await open()).toContain(task.id);
+    const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+    const sick = (await call('admin', 'POST', '/absences', { personId: ids.w2, kind: 'sick', startsAt: at(-1), endsAt: at(24) })).body.id;
+    expect(await open()).not.toContain(task.id);
+    expect(await take()).toMatchObject({ status: 409, body: { code: 'unavailable' } });
+    await call('admin', 'DELETE', `/absences/${sick}`);
+    await call('admin', 'PUT', `/people/${ids.w2}/availability`, { availability: 'offline' });
+    expect(await take()).toMatchObject({ status: 409, body: { code: 'unavailable' } });
+    await call('admin', 'PUT', `/people/${ids.w2}/availability`, { availability: 'available' });
+    expect((await take()).body).toMatchObject({ status: 'assigned', assigneeId: ids.w2 });
+  });
+});
+
 describe.skipIf(!url)('передача, история, ключ операции', () => {
   it('передача в Аварийную снимает исполнителя; история показывает ход', async () => {
     const task = await create('ул. Авария, 10');

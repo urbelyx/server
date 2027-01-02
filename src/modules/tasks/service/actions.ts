@@ -1,9 +1,10 @@
 import type { PoolClient } from 'pg';
 import { conflict, forbidden, HttpError } from '../../../http/errors.ts';
-import { lastActorOf, record } from '../../journal/index.ts';
+import { lastActionAt, lastActorOf, record } from '../../journal/index.ts';
 import type { Principal } from '../../rights/index.ts';
 import { acceptedAs } from '../../services/index.ts';
 import { lockSubject } from '../repo/dangers.ts';
+import { workClaimed } from '../repo/claimed.ts';
 import * as repo from '../repo/tasks.ts';
 import { canAccept, canView, ensure, inQueue } from './access.ts';
 import { closeOpen } from './handover-note.ts';
@@ -19,6 +20,8 @@ import { checkResult, type FieldResult } from './field-rules.ts';
 import { nextStatus, type Action } from './rules.ts';
 import { ensureStillWorking } from './still-working.ts';
 import { settleWait } from './wait-end.ts';
+
+const NO_KEY = { action: '', key: '' };
 
 const PERMISSION: Record<Exclude<Action, 'take'>, string> = {
   assign: 'tasks.assign',
@@ -157,9 +160,23 @@ export const returnTask = (db: PoolClient, me: Principal, id: string, reason: st
     return { returnReason: reason };
   }, reason);
 
+/**
+ * По заявке уже был отчёт о работе или работает либо закончила организация: «без выезда» закрыло бы её в обход приёмки.
+ * Поэтому закрывает только тот, кто принимает работу, и не свою (решения владельца 23.12 о приёмке и 25.12.2026 о подрядчике).
+ */
+async function ensureNotPastAcceptance(db: PoolClient, me: Principal, task: repo.Task): Promise<void> {
+  const worked = (await lastActionAt(db, 'task', [task.id], ['tasks.complete'], NO_KEY)).size > 0 || (await workClaimed(db, task.id));
+  if (!worked) return;
+  if (!canAccept(me, task)) {
+    throw new HttpError(403, 'needs_acceptance', 'По заявке уже работали: закрыть её без выезда может начальник службы или его заместитель');
+  }
+  await ensureNotOwnWork(db, me, task);
+}
+
 /** Закрыть без выезда: консультация или решено по телефону. */
 export const resolve = (db: PoolClient, me: Principal, id: string, kind: repo.ResolutionKind, note: string, v?: V) =>
   act(db, me, id, 'resolve', v, async (task) => {
+    await ensureNotPastAcceptance(db, me, task);
     await ensureNoEmergency(db, id);
     await ensureNoDangerSaid(db, task, note);
     return { resolution: kind, resultNote: note, closed: true, needsAttention: false };
