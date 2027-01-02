@@ -79,6 +79,8 @@ function addAccessHooks(app: FastifyInstance, authenticate: (r: FastifyRequest) 
   app.decorateRequest('principal', null);
   app.decorateRequest('seesDebts', false);
   app.addHook('onRequest', async (request) => {
+    // Проверка «живо ли ядро» от входа не зависит: при зависшей базе ключ проверялся бы дольше, чем ждут ответа.
+    if (request.routeOptions.config.operationId === 'getHealth') return;
     request.principal = await authenticate(request);
     request.seesDebts = request.principal !== null && scopeOf(request.principal, 'debts.view') === 'org';
   });

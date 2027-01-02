@@ -141,7 +141,7 @@ export async function update(db: PoolClient, me: Principal, id: string, input: P
   const places: Placed[] = input.places ? await placed(db, input.places) : before.places;
   await ensureRight(db, me, 'outages.register', { serviceId: next.serviceId, places });
   await repo.lockResource(db, me.orgId, next.resource);
-  await ensureUnique(db, next.resource, places, next, id);
+  await ensureUnique(db, next.resource, places, next, before);
   await repo.updateFields(db, id, next);
   if (input.places) {
     await repo.clearDraftPlaces(db, id);
@@ -161,9 +161,12 @@ export async function addPlaces(db: PoolClient, me: Principal, id: string, input
   await ensureRight(db, me, 'outages.register', { serviceId: o.serviceId, places: [...o.places, ...all] });
   const whole = (u: Unit) => o.places.some((p) => p.houseId === u.houseId && p.part === 'house' && !p.restoredAt);
   const fresh = all.filter((u) => !whole(u) && !o.places.some((p) => sameUnit(p, u)));
-  if (!fresh.length) throw conflict('Эти места в записи уже есть', 'nothing_new');
+  if (!fresh.length) {
+    const back = all.some((u) => o.places.some((p) => p.restoredAt && sameUnit(p, u)));
+    throw conflict(back ? 'Здесь уже отметили восстановление. Пропало снова — зарегистрируйте новое отключение' : 'Эти места в записи уже есть', 'nothing_new');
+  }
   await repo.lockResource(db, me.orgId, o.resource);
-  await ensureUnique(db, o.resource, fresh, o, id);
+  await ensureUnique(db, o.resource, fresh, o, o);
   await repo.insertPlaces(db, me.orgId, id, fresh);
   await repo.touch(db, id);
   await addHistory(db, me.orgId, id, me.userId, 'places_added', { places: fresh.map(placeRef) });

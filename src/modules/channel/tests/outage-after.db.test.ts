@@ -28,9 +28,9 @@ beforeAll(async () => {
 afterAll(async () => k?.close());
 
 /** Житель, чьё обращение бот сам закрыл отключением. */
-async function closed() {
+async function closed(house = '15') {
   const p = new Resident(k, bot);
-  await p.text('Выдуманная 15 кв 3, нет холодной воды');
+  await p.text(`Выдуманная ${house} кв 3, нет холодной воды`);
   await p.press('out:house');
   const [old] = await p.tasks();
   expect(old).toMatchObject({ status: 'closed', resolution: 'outage' });
@@ -78,7 +78,6 @@ describe.skipIf(!url)('дописал к закрытому отключение
     expect(await p.text('Какие часы приёма?')).not.toContain('Записал');
     expect((await now()).status).toBe('closed');
   });
-
 });
 
 describe.skipIf(!url)('дописал после закрытия: порядок и время', () => {
@@ -111,5 +110,19 @@ describe.skipIf(!url)('дописал после закрытия: порядо�
     await p.press(`add:${old.number}`);
     expect(await p.text('Холодной воды так и нет')).toContain('Вернул его в работу');
     expect(await now()).toMatchObject({ id: old.id, status: 'new', outage: null });
+  });
+});
+
+describe.skipIf(!url)('часть дома уже включили', () => {
+  it('подъезд неизвестен: «воды всё нет» и новая жалоба — диспетчеру, сами не закрываются', async () => {
+    const part = await k.outage('lead', [k.place('h2')]);
+    const { p, now } = await closed('16');
+    await k.ok('lead', 'POST', `/outages/${part.id}/restore`, { places: [k.place('h2', { entrances: ['2'] })] });
+    await p.text('Холодной воды всё ещё нет');
+    expect(await now()).toMatchObject({ status: 'new', outage: { id: part.id, link: 'check' }, attentionReason: 'outage_check' });
+    const other = new Resident(k, bot);
+    expect(await other.text('Выдуманная 16 кв 8, нет холодной воды')).toContain('В части вашего дома сейчас');
+    await other.press('out:house');
+    expect((await other.tasks()).map((t: { status: string }) => t.status)).not.toContain('closed');
   });
 });

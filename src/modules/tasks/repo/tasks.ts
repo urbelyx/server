@@ -250,7 +250,7 @@ export async function setTransfer(db: Queryable, id: string, t: Transfer): Promi
        escalation_level = case when escalation_level >= 2 then escalation_level else 0 end,
        escalated_at = case when escalation_level >= 2 then escalated_at end,
        return_reason = case when service_id = $2 then return_reason end,
-       started_at = null, triage_by = null, triage_at = null, updated_at = now()
+       started_at = null, done_at = null, triage_by = null, triage_at = null, updated_at = now()
      where id = $1`,
     [id, t.serviceId, t.workTypeId, t.title, t.dueAt, t.status, t.assigneeId, t.needsAttention, t.attentionReason, t.reason],
   );

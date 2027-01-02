@@ -114,6 +114,22 @@ describe.skipIf(!url)('восстановление по частям и ист�
     expect(items[2]).toMatchObject({ actorName: 'Тест lead', places: ['ул. Выдуманная, 16, подъезд 1'] });
   });
 
+  it('в восстановленном подъезде новое отключение; срок прежнего всё равно можно сдвинуть', async () => {
+    const o = await k.outage('lead', [k.place('h1')], { plannedEndAt: at(60) });
+    await k.ok('lead', 'POST', `/outages/${o.id}/restore`, { places: [k.place('h1', { entrances: ['2'] })] });
+    const again = await k.call('lead', 'POST', `/outages/${o.id}/places`, { places: [k.place('h1', { entrances: ['2'] })] });
+    expect(again.body).toMatchObject({ code: 'nothing_new', message: expect.stringContaining('зарегистрируйте новое') });
+    const second = await k.outage('lead', [k.place('h1', { entrances: ['2'] })]);
+    expect(second.id).not.toBe(o.id);
+    await k.ok('lead', 'POST', `/outages/${o.id}/terms`, { plannedEndAt: at(180) });
+    await k.ok('lead', 'POST', `/outages/${second.id}/terms`, { plannedEndAt: at(180) });
+    // В остальном доме повтор по-прежнему не заводится.
+    const spec = { resource: 'cold_water', kind: 'emergency', reason: 'Порыв', source: { kind: 'dispatcher' }, serviceId: k.ids.a };
+    expect((await k.call('lead', 'POST', '/outages', { ...spec, places: [k.place('h1', { entrances: ['3'] })] })).body.code).toBe('outage_exists');
+    await done(o.id);
+    await done(second.id);
+  });
+
   it('смена срока и причины — прежнее и новое значение остаются в истории', async () => {
     const o = await k.outage('lead', [k.place('h1')], { plannedEndAt: at(60) });
     await k.ok('lead', 'POST', `/outages/${o.id}/terms`, { plannedEndAt: at(120), reason: 'Замена задвижки', note: 'Нет детали' });

@@ -2,7 +2,7 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { HttpError } from '../../../http/errors.ts';
 import { openAt, type OutageFull, type Resource } from '../repo/outages.ts';
-import { intersects, overlap, sameUnit, type Period, type Unit } from './places.ts';
+import { intersects, overlap, sameUnit, type Period, type PlaceState, type Unit } from './places.ts';
 
 export class OutageExists extends HttpError {
   readonly existing: OutageFull[];
@@ -12,16 +12,27 @@ export class OutageExists extends HttpError {
   }
 }
 
-/** Место, которое здесь уже отметили восстановленным, свободно: ресурс мог пропасть там снова. */
-const conflictsAt = (o: OutageFull, u: Unit): boolean =>
-  !o.places.some((p) => p.restoredAt && sameUnit(p, u)) && o.places.some((p) => !p.restoredAt && intersects(p, u));
+/**
+ * Место, которое уже отметили восстановленным, свободно: ресурс мог пропасть там снова. Это верно с обеих сторон:
+ * back — места, восстановленные в самой исправляемой записи, и новое отключение в них ей не мешает.
+ */
+const conflictsAt = (o: OutageFull, u: Unit, back: Unit[]): boolean =>
+  !o.places.some((p) => p.restoredAt && sameUnit(p, u))
+  && o.places.some((p) => !p.restoredAt && intersects(p, u) && !back.some((b) => sameUnit(b, p)));
 
-/** Вызывать под lockResource. except — сама запись, если её исправляют. */
-export async function ensureUnique(db: Queryable, resource: Resource, units: Unit[], period: Period, except?: string): Promise<void> {
+/** Запись, которую исправляют: с самой собой она не спорит. */
+interface Own {
+  id: string;
+  places: PlaceState[];
+}
+
+/** Вызывать под lockResource. */
+export async function ensureUnique(db: Queryable, resource: Resource, units: Unit[], period: Period, own?: Own): Promise<void> {
+  const back = (own?.places ?? []).filter((p) => p.restoredAt);
   const now = new Date();
   const houses = [...new Set(units.map((u) => u.houseId))];
   const found = (await openAt(db, resource, houses)).filter((o) =>
-    o.id !== except && overlap(o, period, now)
-    && units.some((u) => conflictsAt(o, u)));
+    o.id !== own?.id && overlap(o, period, now)
+    && units.some((u) => conflictsAt(o, u, back)));
   if (found.length) throw new OutageExists(found.slice(0, 10));
 }

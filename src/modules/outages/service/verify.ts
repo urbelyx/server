@@ -2,7 +2,7 @@
 import type { Queryable } from '../../../db/pool.ts';
 import { getOutage, type OutageFull } from '../repo/outages.ts';
 import { matches, type OutageMatch, type Where } from './match.ts';
-import { fitOf, startOf, type Fit } from './places.ts';
+import { fitOf, partlyRestored, startOf, type Fit } from './places.ts';
 import { complaintOf, type Addition } from './words.ts';
 
 /** Обращение глазами отключения. */
@@ -56,7 +56,10 @@ export async function afterLink(db: Queryable, outageId: string, where: Omit<Whe
   const waits = o.plannedEndAt && o.plannedEndAt < now ? 'outage_overdue' : 'outage_check';
   if (added.unclear) return waits;
   if (!added.water && !added.resources?.length) return 'stays';
-  if (o.state !== 'confirmed' || !fitOf(o.places, where.houseId, where.entrance ?? null, now)) return 'repair';
+  const fit = o.state === 'confirmed' ? fitOf(o.places, where.houseId, where.entrance ?? null, now) : null;
+  if (!fit) return 'repair';
+  // Часть дома уже включили: у жителя может быть своя неисправность, а может, до него ещё не дошли.
+  if (fit === 'part' && partlyRestored(o.places, where.houseId, now)) return waits;
   return waits === 'outage_overdue' ? waits : 'stays';
 }
 

@@ -49,18 +49,27 @@ export function intersects(a: Unit, b: Unit): boolean {
 
 export type Fit = 'whole' | 'part';
 
+const isOff = (p: PlaceState, at: Date) => p.restoredAt === null || new Date(p.restoredAt) > at;
+
+/** В доме к этому времени что-то уже включили: о квартире без подъезда или стояка нельзя сказать, в какой она части. */
+export const partlyRestored = (places: PlaceState[], houseId: string, at: Date): boolean =>
+  places.some((p) => p.houseId === houseId && p.confirmedAt !== null && p.part !== 'house' && !isOff(p, at));
+
 /**
  * Действует ли отключение на адрес в момент at. whole — на весь дом или именно на этот подъезд;
  * part — только на часть дома, и попадает ли в неё адрес, неизвестно; null — не действует.
+ * Где проходит стояк, реестр не знает: один стояк включён, а другой нет — про квартиру решает человек.
  */
 export function fitOf(places: PlaceState[], houseId: string, entrance: string | null, at: Date): Fit | null {
   const here = places.filter((p) => p.houseId === houseId && p.confirmedAt !== null);
-  const off = (p: PlaceState) => p.restoredAt === null || new Date(p.restoredAt) > at;
   const name = entrance ? entranceName(entrance) : null;
   const exact = name ? here.find((p) => p.part === 'entrance' && same(p.name, name)) : undefined;
-  if (exact) return off(exact) ? 'whole' : null;
-  if (here.some((p) => p.part === 'house' && off(p))) return 'whole';
-  const rest = here.filter((p) => p.part !== 'house' && off(p));
+  const risers = here.filter((p) => p.part === 'riser');
+  const riserBack = risers.some((p) => !isOff(p, at));
+  if (exact && !isOff(exact, at)) return risers.some((p) => isOff(p, at)) ? 'part' : null;
+  if (exact) return riserBack ? 'part' : 'whole';
+  if (here.some((p) => p.part === 'house' && isOff(p, at))) return riserBack || (!name && partlyRestored(here, houseId, at)) ? 'part' : 'whole';
+  const rest = here.filter((p) => p.part !== 'house' && isOff(p, at));
   if (!rest.length) return null;
   return name && rest.every((p) => p.part === 'entrance') ? null : 'part';
 }

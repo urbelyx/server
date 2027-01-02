@@ -245,7 +245,8 @@ describe.skipIf(!url)('закрытие и одновременность', () =
     expect(h.state).toBe('waiting');
     expect((await call('workera', 'POST', `/tasks/${x.id}/complete`, { note: 'Готово' })).body).toMatchObject({ status: 'done', handover: null });
     expect((await answer('chiefb', h.id, 'accept')).body.code).toBe('handover_closed');
-    expect((await ask('chiefa', x.id)).body.code).toBe('bad_status');
+    // Просьба закрылась вместе со сдачей, но её можно подать снова: теперь уже о сданной работе.
+    expect((await ask('chiefa', x.id)).body).toMatchObject({ state: 'waiting' });
   });
 
   it('отчёт прежнего исполнителя ждёт решения новой службы; приняли — просьба дальше закрыта вместе с заявкой', async () => {
