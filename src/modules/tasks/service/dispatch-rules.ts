@@ -94,6 +94,10 @@ export function whyUnfit(need: WorkNeed | null, w: Worker | undefined, at: Date)
   return enough(mergeSpans(w.shifts), now, 0) ? 'unavailable' : 'off_shift';
 }
 
+/** Прямо отмечен отсутствующим или «не на связи». Пустой график и незаполненная специальность отметкой не считаются. */
+export const markedAway = (w: Pick<Worker, 'offline' | 'absences'> | undefined, at: Date): boolean =>
+  w !== undefined && (w.offline || enough(w.absences, at.getTime(), 0));
+
 function nextStart(w: Worker, now: number, minMs: number): number | null {
   const starts = workWindows(w).filter((s) => s.from > now && s.to - s.from >= minMs).map((s) => s.from);
   return starts.length ? Math.min(...starts) : null;

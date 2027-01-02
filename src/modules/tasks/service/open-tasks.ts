@@ -8,7 +8,7 @@ import { getDispatchForUpdate } from '../repo/dispatch.ts';
 import { offersOf } from '../repo/offers.ts';
 import type { Task } from '../repo/tasks.ts';
 import { Round } from './dispatch.ts';
-import { outsideDispatch, selfTakeBar, whyUnfit, type Unfit } from './dispatch-rules.ts';
+import { markedAway, outsideDispatch, selfTakeBar, whyUnfit, type Unfit } from './dispatch-rules.ts';
 
 /** Больше за раз не показываем: общее число — отдельно. */
 const OPEN_LIMIT = 200;
@@ -38,10 +38,17 @@ export async function unfitNow(round: Round, me: Principal, t: { serviceId: stri
   return whyUnfit(await round.work(t.workTypeId), worker, round.now);
 }
 
+const awayNow = async (round: Round, me: Principal, serviceId: string): Promise<boolean> =>
+  markedAway((await round.workersIn(serviceId)).find((w) => w.id === me.userId), round.now);
+
 /** Взять без предложения: условия подбора под блокировкой заявки. Кто вправе назначать, назначает и себя. */
 export async function ensureSelfTake(db: PoolClient, me: Principal, task: Task): Promise<void> {
-  if (outsideDispatch(task)) return;
   const round = new Round(db, me.orgId, new Date());
+  // Служба раздаёт не предложениями: график и специальность могут быть не заполнены, но отсутствующий не берёт нигде (решение владельца 23.12).
+  if (outsideDispatch(task)) {
+    if (await awayNow(round, me, task.serviceId)) throw new UnfitError('unavailable');
+    return;
+  }
   const d = (await getDispatchForUpdate(db, task.id))!;
   const bar = selfTakeBar(d, (await round.rulesOf(task.serviceId)).alertMinutes, round.now);
   if (bar === 'offers_active') throw conflict(BAR[bar], bar);
@@ -54,7 +61,7 @@ export async function ensureSelfTake(db: PoolClient, me: Principal, task: Task):
 }
 
 async function free(round: Round, me: Principal, t: OpenTaskRow): Promise<boolean> {
-  if (outsideDispatch(t)) return true;
+  if (outsideDispatch(t)) return !(await awayNow(round, me, t.serviceId));
   const alertMinutes = (await round.rulesOf(t.serviceId)).alertMinutes;
   if (t.declined || selfTakeBar({ ...t.dispatch!, startedAt: t.startedAt! }, alertMinutes, round.now)) return false;
   return (await unfitNow(round, me, t)) === null;

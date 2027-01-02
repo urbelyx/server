@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { notFound } from '../../../http/errors.ts';
-import { allowsService, hasPermission, serviceFilter, type Principal } from '../../rights/index.ts';
+import { allowsService, hasPermission, roleScopeOf, serviceFilter, type Principal } from '../../rights/index.ts';
 import type { SignalKind } from '../../settings/index.ts';
 import { briefTitles } from '../../tasks/index.ts';
 import type { HeldReport } from '../repo/dangers.ts';
@@ -14,9 +14,12 @@ const TITLE: Partial<Record<SignalKind, string>> = { outage_check: 'Уточни
 const isMine = (me: Principal, s: repo.ListedSignal) => s.acceptedBy?.id === me.userId || s.recipients.some((r) => r.personId === me.userId);
 const sees = (me: Principal, s: { assigneeId: string | null; serviceId: string }) => s.assigneeId === me.userId || allowsService(me, 'tasks.view', s.serviceId);
 
-/** Принять может получатель или тот, кто вправе назначать в службе. */
+/** Видит работу всей организации, но никого не назначает: наблюдает и вызовы не останавливает (решение владельца 25.12.2026 о директоре). */
+const observes = (me: Principal): boolean => roleScopeOf(me, 'tasks.view') === 'org' && !hasPermission(me.roles, 'tasks.assign');
+
+/** Принять может тот, кто вправе назначать в службе, или получатель, кроме наблюдателя. */
 export const mayAccept = (me: Principal, s: { serviceId: string }, recipient: boolean): boolean =>
-  recipient || allowsService(me, 'tasks.assign', s.serviceId);
+  allowsService(me, 'tasks.assign', s.serviceId) || (recipient && !observes(me));
 
 /** Что видит сотрудник: заголовок и адрес — только у задачи, которая ему и так видна, иначе вид работ; кнопки — по праву и состоянию. */
 function present(me: Principal, s: repo.ListedSignal, brief: Map<string, string>, works: object[]) {

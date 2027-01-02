@@ -38,6 +38,9 @@ describe.skipIf(!url)('аварийный сигнал', () => {
     expect(await k.run(4)).toEqual([]);
     expect(await k.run(6)).toEqual(['chief:emergency', 'deputy:emergency', 'duty:emergency', 'next:emergency']);
     expect(await k.run(17)).toEqual(['boss:emergency']);
+    // Директор наблюдает: видит аварию, но вызовы не останавливает (решение 67).
+    expect((await k.call('boss', 'GET', '/signals')).body.items[0]).toMatchObject({ id, mine: true, state: 'open', canAccept: false, canRelease: false });
+    expect((await k.call('boss', 'POST', `/signals/${id}/accept`)).status).toBe(403);
     expect(await k.run(28)).toHaveLength(5);
     expect(await k.run(39)).toHaveLength(5);
   });

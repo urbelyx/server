@@ -21,8 +21,9 @@ import { mayAccept, one } from './view.ts';
 async function lock(db: PoolClient, me: Principal, id: string): Promise<repo.SignalRow> {
   const s = await repo.lockSignal(db, id);
   const recipient = s ? s.acceptedBy === me.userId || (await isRecipient(db, s.id, me.userId)) : false;
-  if (!s || !(mayAccept(me, s, recipient) || allowsService(me, 'tasks.view', s.serviceId))) throw notFound();
-  if (!mayAccept(me, s, recipient)) throw forbidden();
+  if (!s || !(recipient || mayAccept(me, s, recipient) || allowsService(me, 'tasks.view', s.serviceId))) throw notFound();
+  // Принятое раньше можно передать дальше, даже если принять это сейчас уже нельзя.
+  if (!mayAccept(me, s, recipient) && s.acceptedBy !== me.userId) throw forbidden();
   if (s.endedAt) throw conflict('Сигнал уже закончился', 'signal_ended');
   return s;
 }

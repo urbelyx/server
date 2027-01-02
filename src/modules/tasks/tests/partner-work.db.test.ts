@@ -115,3 +115,20 @@ describe.skipIf(!url)('работа подрядчика: отказы и гон
     expect((await end(gas.id, { outcome: 'silent', note: 'В подъезде сильный запах газа' })).body).toMatchObject({ partnerWork: null, hazard: 'gas' });
   });
 });
+
+describe.skipIf(!url)('работа подрядчика и приёмка', () => {
+  it('«без выезда» приёмку не обходит: пока организация работает и после «закончила» диспетчеру отказ, начальник может (решения 15 и 96)', async () => {
+    const task = await create();
+    const phone = { kind: 'solved_by_phone', note: 'Сказали, что всё сделали' };
+    await pass(task.id);
+    expect(code(await call('disp', 'POST', `/tasks/${task.id}/resolve`, phone))).toEqual([403, 'needs_acceptance']);
+    await end(task.id, { outcome: 'finished' });
+    expect(code(await call('disp', 'POST', `/tasks/${task.id}/resolve`, phone))).toEqual([403, 'needs_acceptance']);
+    expect(await get(task.id)).toMatchObject({ status: 'new', resolution: null });
+    expect((await call('chief', 'POST', `/tasks/${task.id}/resolve`, phone)).body).toMatchObject({ status: 'closed', resolution: 'solved_by_phone' });
+    const silent = await create();
+    await pass(silent.id);
+    await end(silent.id, { outcome: 'silent' });
+    expect((await call('disp', 'POST', `/tasks/${silent.id}/resolve`, phone)).body.status).toBe('closed');
+  });
+});
